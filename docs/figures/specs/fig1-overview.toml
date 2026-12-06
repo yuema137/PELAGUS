@@ -1,0 +1,533 @@
+# Figure 1: PELAGUS at a glance.
+# Key message: building an agent team is two decisions (the roles, then how they
+# cooperate). Artifacts are written for agents; each one has an aligned human mirror.
+
+[canvas]
+name = "fig1-overview"
+width = 1260
+height = 1670
+background = "paper"
+title = "PELAGUS at a glance"
+desc = "Nodes are the team roles: each has an input and output schema with required or optional fields. Work is done by LLM nodes (API call, SDK, pi, Claude Code / Codex, each with its own integration), by deterministic nodes (scripts, simulation, HPC jobs), or by a person standing in for any node. Contracts connect nodes in any shape: a compatibility check at the entry, then a decision step that shapes what happens next. Run order comes from non-leaf nodes, which hold a subgraph and are the only tier that may call nodes, by a fixed workflow or by live orchestration; leaf nodes do the work and call no one. Every input, output and message is an artifact written for agents, with a human mirror for the frontend that is checked against it. The framework maintainers build PELAGUS, collaboration teams build templates such as pelagus-xe, and users use or extend those templates and propose template changes by pull request."
+
+[[elements]]
+type = "text"
+id = "title"
+x = 44
+y = 92
+text = "PELAGUS"
+size = "title"
+bold = true
+role = "title"
+layer = "annotations"
+
+[[elements]]
+type = "text"
+id = "subtitle"
+x = 44
+y = 132
+text = "Build an agent team in two steps: define the roles, then how they work together."
+size = "subtitle"
+color = "muted_text"
+layer = "annotations"
+
+# ---------------------------------------------------------------- 1 nodes
+[[elements]]
+type = "step"
+id = "step-nodes"
+x = 64
+y = 200
+number = 1
+label = "Nodes · who is on the team"
+
+[[elements]]
+type = "rect"
+id = "node-card"
+x = 40
+y = 230
+w = 570
+h = 520
+fill = "white"
+stroke = "navy"
+stroke_width = 3
+
+[[elements]]
+type = "entry"
+id = "node-schema"
+x = 70
+y = 262
+title = "Input + output schema"
+sub = "each field required or optional"
+icon = "doc"
+fill = "teal"
+container = "node-card"
+max_width = 440
+
+[[elements]]
+type = "text"
+id = "node-kinds-label"
+x = 70
+y = 378
+text = "Who does the work"
+size = "small"
+bold = true
+color = "muted_text"
+container = "node-card"
+[[elements]]
+type = "entry"
+id = "node-llm"
+x = 70
+y = 400
+title = "LLM node"
+sub = "API call · SDK · pi · Claude Code / Codex"
+icon = "robot"
+fill = "gold_tint"
+icon_color = "navy"
+icon_accent = "coral"
+container = "node-card"
+max_width = 440
+[[elements]]
+type = "entry"
+id = "node-det"
+x = 70
+y = 485
+title = "Deterministic node"
+sub = "scripts, simulation, HPC jobs; no LLM"
+icon = "code"
+fill = "navy"
+container = "node-card"
+max_width = 440
+[[elements]]
+type = "entry"
+id = "node-human"
+x = 70
+y = 570
+title = "A person"
+sub = "can stand in for any node"
+icon = "person"
+fill = "teal"
+container = "node-card"
+max_width = 440
+[[elements]]
+type = "text"
+id = "node-note"
+x = 70
+y = 690
+text = ["LLM and deterministic nodes are managed separately;", "each LLM backend has its own integration."]
+size = "small"
+color = "muted_text"
+container = "node-card"
+[[elements]]
+type = "step"
+id = "step-contracts"
+x = 674
+y = 200
+number = 2
+label = "Contracts · how they cooperate"
+
+[[elements]]
+type = "rect"
+id = "contract-card"
+x = 650
+y = 230
+w = 570
+h = 520
+fill = "white"
+stroke = "navy"
+stroke_width = 3
+
+[[elements]]
+type = "chip"
+id = "contract-out-a"
+x = 723
+y = 256
+w = 112
+text = "output A"
+anchor = "middle"
+fill = "coral_tint"
+stroke = "coral"
+
+[[elements]]
+type = "chip"
+id = "contract-out-b"
+x = 845
+y = 256
+w = 112
+text = "output B"
+anchor = "middle"
+fill = "coral_tint"
+stroke = "coral"
+
+[[elements]]
+type = "chip"
+id = "contract-out-c"
+x = 967
+y = 256
+w = 112
+text = "output C"
+anchor = "middle"
+fill = "coral_tint"
+stroke = "coral"
+
+[[elements]]
+type = "arrow"
+id = "arrow-a-compat"
+from = [737, 300]
+to = [813, 358]
+
+[[elements]]
+type = "arrow"
+id = "arrow-b-compat"
+from = [845, 300]
+to = [845, 356]
+
+[[elements]]
+type = "arrow"
+id = "arrow-c-compat"
+from = [953, 300]
+to = [877, 358]
+
+[[elements]]
+type = "rect"
+id = "contract-compat"
+x = 680
+y = 365
+w = 330
+h = 110
+fill = "white"
+stroke = "teal"
+stroke_width = 2.5
+
+[[elements]]
+type = "entry"
+id = "contract-compat-entry"
+x = 700
+y = 392
+title = "Compatibility"
+sub = "fits the input schema?"
+icon = "magnifier"
+fill = "teal"
+container = "contract-compat"
+max_width = 220
+
+[[elements]]
+type = "arrow"
+id = "arrow-reject"
+from = [1014, 420]
+to = [1050, 420]
+color = "coral"
+
+[[elements]]
+type = "chip"
+id = "contract-rejected"
+x = 1058
+y = 399
+text = "rejected"
+fill = "white"
+stroke = "coral"
+color = "coral"
+bold = true
+
+[[elements]]
+type = "arrow"
+id = "arrow-compat-decision"
+from = [845, 479]
+to = [845, 537]
+color = "teal"
+label = "passes"
+label_at = [863, 514]
+label_anchor = "start"
+label_color = "teal"
+
+[[elements]]
+type = "rect"
+id = "contract-decision"
+x = 680
+y = 545
+w = 330
+h = 110
+fill = "white"
+stroke = "plum"
+stroke_width = 2.5
+
+[[elements]]
+type = "entry"
+id = "contract-decision-entry"
+x = 700
+y = 572
+title = "Decision"
+sub = "e.g. keep the best one"
+icon = "podium"
+fill = "plum"
+container = "contract-decision"
+max_width = 220
+
+[[elements]]
+type = "arrow"
+id = "arrow-decision-next"
+from = [1014, 600]
+to = [1050, 600]
+
+[[elements]]
+type = "chip"
+id = "contract-next"
+x = 1058
+y = 579
+text = "next step"
+fill = "navy"
+stroke = "navy"
+color = "white"
+bold = true
+
+[[elements]]
+type = "text"
+id = "contract-shapes"
+x = 680
+y = 702
+text = "Any shape: 1→1 · 1→N · N→1 · N→M"
+size = "small"
+bold = true
+container = "contract-card"
+
+[[elements]]
+type = "text"
+id = "contract-orchestrator"
+x = 680
+y = 731
+text = "Who runs next is not part of a contract (see 3)"
+size = "small"
+color = "muted_text"
+container = "contract-card"
+
+# ---------------------------------------------------------------- 3 artifacts
+[[elements]]
+# ---------------------------------------------------------------- 3 run order
+type = "step"
+id = "step-run-order"
+x = 64
+y = 800
+number = 3
+label = "Run order · who calls whom"
+[[elements]]
+type = "rect"
+id = "tier-card"
+x = 40
+y = 830
+w = 1180
+h = 180
+fill = "white"
+stroke = "navy"
+stroke_width = 3
+[[elements]]
+type = "entry"
+id = "tier-orchestrator"
+x = 70
+y = 856
+title = "Non-leaf node"
+sub = "holds a subgraph; only tier that calls nodes"
+icon = "hub"
+fill = "navy"
+icon_accent = "gold"
+container = "tier-card"
+max_width = 440
+[[elements]]
+type = "chip"
+id = "tier-workflow"
+x = 70
+y = 950
+text = "workflow · fixed order"
+fill = "white"
+stroke = "plum"
+[[elements]]
+type = "chip"
+id = "tier-orchestration"
+x = 322
+y = 950
+text = "orchestration · decided live"
+fill = "white"
+stroke = "plum"
+[[elements]]
+type = "arrow"
+id = "arrow-calls-1"
+from = [600, 884]
+to = [836, 869]
+label = "calls"
+label_at = [700, 864]
+[[elements]]
+type = "arrow"
+id = "arrow-calls-2"
+from = [600, 892]
+to = [836, 921]
+[[elements]]
+type = "arrow"
+id = "arrow-calls-3"
+from = [600, 900]
+to = [836, 973]
+[[elements]]
+type = "chip"
+id = "tier-leaf-1"
+x = 850
+y = 848
+w = 150
+text = "leaf node"
+fill = "teal_tint"
+stroke = "teal"
+[[elements]]
+type = "chip"
+id = "tier-leaf-2"
+x = 850
+y = 900
+w = 150
+text = "leaf node"
+fill = "teal_tint"
+stroke = "teal"
+[[elements]]
+type = "chip"
+id = "tier-leaf-3"
+x = 850
+y = 952
+w = 150
+text = "leaf node"
+fill = "teal_tint"
+stroke = "teal"
+[[elements]]
+type = "text"
+id = "tier-leaf-note"
+x = 1022
+y = 912
+text = ["does the work,", "calls no one"]
+size = "small"
+bold = true
+color = "teal"
+container = "tier-card"
+
+[[elements]]
+type = "step"
+id = "step-artifacts"
+x = 64
+y = 1060
+number = 4
+label = "Artifacts · everything they exchange"
+
+[[elements]]
+type = "rect"
+id = "artifact-card"
+x = 40
+y = 1090
+w = 1180
+h = 170
+fill = "white"
+stroke = "navy"
+stroke_width = 3
+
+[[elements]]
+type = "entry"
+id = "artifact-record"
+x = 70
+y = 1122
+title = "Artifact · for agents"
+sub = "complete, consistent, traceable"
+icon = "doc"
+fill = "navy"
+icon_accent = "gold"
+container = "artifact-card"
+max_width = 400
+[[elements]]
+type = "arrow"
+id = "arrow-mirror"
+from = [572, 1150]
+to = [702, 1150]
+label = "mirrored"
+label_at = [637, 1134]
+[[elements]]
+type = "entry"
+id = "artifact-mirror"
+x = 720
+y = 1122
+title = "Human mirror · for people"
+sub = "meaning first, shown in the frontend"
+icon = "person"
+fill = "teal"
+container = "artifact-card"
+max_width = 400
+[[elements]]
+type = "arrow"
+id = "arrow-align"
+from = [748, 1190]
+to = [98, 1190]
+via = [[748, 1228], [98, 1228]]
+dashed = true
+color = "teal"
+label = "alignment check: same facts, status and limits"
+label_at = [423, 1215]
+label_color = "teal"
+[[elements]]
+type = "step"
+id = "step-roles"
+x = 64
+y = 1310
+number = 5
+label = "Who builds what"
+[[elements]]
+type = "rect"
+id = "roles-card"
+x = 40
+y = 1340
+w = 1180
+h = 140
+fill = "white"
+stroke = "navy"
+stroke_width = 3
+[[elements]]
+type = "entry"
+id = "role-framework"
+x = 70
+y = 1378
+title = "Framework"
+sub = "PELAGUS maintainers: types, memory…"
+icon = "package"
+fill = "navy"
+container = "roles-card"
+max_width = 250
+[[elements]]
+type = "arrow"
+id = "arrow-framework-templates"
+from = [402, 1406]
+to = [442, 1406]
+[[elements]]
+type = "entry"
+id = "role-templates"
+x = 452
+y = 1378
+title = "Templates"
+sub = "by a collaboration, like pelagus-xe"
+icon = "atom"
+fill = "plum"
+icon_accent = "gold"
+container = "roles-card"
+max_width = 250
+[[elements]]
+type = "arrow"
+id = "arrow-templates-instances"
+from = [784, 1406]
+to = [824, 1406]
+[[elements]]
+type = "entry"
+id = "role-instances"
+x = 834
+y = 1378
+title = "Instances"
+sub = "users: use or extend; change templates by PR"
+icon = "person"
+fill = "teal"
+container = "roles-card"
+max_width = 250
+[[elements]]
+type = "callout"
+id = "takeaway"
+x = 40
+y = 1520
+w = 1180
+h = 110
+lines = ["Define the roles. Define the contracts.", "Agents read artifacts; people read mirrors."]
+size = 24

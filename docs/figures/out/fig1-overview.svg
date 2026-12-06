@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 1670" width="1260" height="1670" role="img" aria-labelledby="fig1-overview-title fig1-overview-desc" font-family="Helvetica, Arial, 'DejaVu Sans', sans-serif">
+  <title id="fig1-overview-title">PELAGUS at a glance</title>
+  <desc id="fig1-overview-desc">Nodes are the team roles: each has an input and output schema with required or optional fields. Work is done by LLM nodes (API call, SDK, pi, Claude Code / Codex, each with its own integration), by deterministic nodes (scripts, simulation, HPC jobs), or by a person standing in for any node. Contracts connect nodes in any shape: a compatibility check at the entry, then a decision step that shapes what happens next. Run order comes from non-leaf nodes, which hold a subgraph and are the only tier that may call nodes, by a fixed workflow or by live orchestration; leaf nodes do the work and call no one. Every input, output and message is an artifact written for agents, with a human mirror for the frontend that is checked against it. The framework maintainers build PELAGUS, collaboration teams build templates such as pelagus-xe, and users use or extend those templates and propose template changes by pull request.</desc>
+  <defs>
+    <marker id="arrowhead-navy" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2E2A4F"/></marker>
+    <marker id="arrowhead-coral" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#E07A52"/></marker>
+    <marker id="arrowhead-teal" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3F8A8C"/></marker>
+  </defs>
+  <g id="layer-background">
+    <rect id="fig1-overview-background" width="1260" height="1670" fill="#F7F6FB"/>
+  </g>
+  <g id="layer-cards">
+    <rect id="node-card" x="40" y="230" width="570" height="520" rx="18" fill="#FFFFFF" stroke="#2E2A4F" stroke-width="3"/>
+    <rect id="node-schema-tile" x="70" y="262" width="56" height="56" rx="12" fill="#3F8A8C"/>
+    <rect id="node-llm-tile" x="70" y="400" width="56" height="56" rx="12" fill="#FDF0D3"/>
+    <rect id="node-det-tile" x="70" y="485" width="56" height="56" rx="12" fill="#2E2A4F"/>
+    <rect id="node-human-tile" x="70" y="570" width="56" height="56" rx="12" fill="#3F8A8C"/>
+    <rect id="contract-card" x="650" y="230" width="570" height="520" rx="18" fill="#FFFFFF" stroke="#2E2A4F" stroke-width="3"/>
+    <rect id="contract-out-a-pill" x="667" y="256" width="112" height="42" rx="21" fill="#FBE3D8" stroke="#E07A52" stroke-width="2"/>
+    <rect id="contract-out-b-pill" x="789" y="256" width="112" height="42" rx="21" fill="#FBE3D8" stroke="#E07A52" stroke-width="2"/>
+    <rect id="contract-out-c-pill" x="911" y="256" width="112" height="42" rx="21" fill="#FBE3D8" stroke="#E07A52" stroke-width="2"/>
+    <rect id="contract-compat" x="680" y="365" width="330" height="110" rx="18" fill="#FFFFFF" stroke="#3F8A8C" stroke-width="2.5"/>
+    <rect id="contract-compat-entry-tile" x="700" y="392" width="56" height="56" rx="12" fill="#3F8A8C"/>
+    <rect id="contract-rejected-pill" x="1058" y="399" width="120.5" height="42" rx="21" fill="#FFFFFF" stroke="#E07A52" stroke-width="2"/>
+    <rect id="contract-decision" x="680" y="545" width="330" height="110" rx="18" fill="#FFFFFF" stroke="#4B4577" stroke-width="2.5"/>
+    <rect id="contract-decision-entry-tile" x="700" y="572" width="56" height="56" rx="12" fill="#4B4577"/>
+    <rect id="contract-next-pill" x="1058" y="579" width="133.2" height="42" rx="21" fill="#2E2A4F" stroke="#2E2A4F" stroke-width="2"/>
+    <rect id="tier-card" x="40" y="830" width="1180" height="180" rx="18" fill="#FFFFFF" stroke="#2E2A4F" stroke-width="3"/>
+    <rect id="tier-orchestrator-tile" x="70" y="856" width="56" height="56" rx="12" fill="#2E2A4F"/>
+    <rect id="tier-workflow-pill" x="70" y="950" width="238.4" height="42" rx="21" fill="#FFFFFF" stroke="#4B4577" stroke-width="2"/>
+    <rect id="tier-orchestration-pill" x="322" y="950" width="291.4" height="42" rx="21" fill="#FFFFFF" stroke="#4B4577" stroke-width="2"/>
+    <rect id="tier-leaf-1-pill" x="850" y="848" width="150" height="42" rx="21" fill="#E1EFEF" stroke="#3F8A8C" stroke-width="2"/>
+    <rect id="tier-leaf-2-pill" x="850" y="900" width="150" height="42" rx="21" fill="#E1EFEF" stroke="#3F8A8C" stroke-width="2"/>
+    <rect id="tier-leaf-3-pill" x="850" y="952" width="150" height="42" rx="21" fill="#E1EFEF" stroke="#3F8A8C" stroke-width="2"/>
+    <rect id="artifact-card" x="40" y="1090" width="1180" height="170" rx="18" fill="#FFFFFF" stroke="#2E2A4F" stroke-width="3"/>
+    <rect id="artifact-record-tile" x="70" y="1122" width="56" height="56" rx="12" fill="#2E2A4F"/>
+    <rect id="artifact-mirror-tile" x="720" y="1122" width="56" height="56" rx="12" fill="#3F8A8C"/>
+    <rect id="roles-card" x="40" y="1340" width="1180" height="140" rx="18" fill="#FFFFFF" stroke="#2E2A4F" stroke-width="3"/>
+    <rect id="role-framework-tile" x="70" y="1378" width="56" height="56" rx="12" fill="#2E2A4F"/>
+    <rect id="role-templates-tile" x="452" y="1378" width="56" height="56" rx="12" fill="#4B4577"/>
+    <rect id="role-instances-tile" x="834" y="1378" width="56" height="56" rx="12" fill="#3F8A8C"/>
+    <rect id="takeaway" x="40" y="1520" width="1180" height="110" rx="16" fill="#FFFFFF" stroke="#E07A52" stroke-width="3"/>
+    <rect id="takeaway-bar" x="40" y="1520" width="14" height="110" rx="7" fill="#E07A52"/>
+  </g>
+  <g id="layer-icons">
+    <circle id="step-nodes-disc" cx="64" cy="200" r="20" fill="#2E2A4F"/>
+    <g id="node-schema-icon" transform="translate(80.6 272.6) scale(0.3472)"><path d="M24,8 H60 L80,28 V92 H24 Z" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/><path d="M58,8 V30 H80" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/><path d="M36,50 H68 M36,64 H68 M36,78 H56" stroke="#F7D3BF" stroke-width="7" stroke-linecap="round"/></g>
+    <g id="node-llm-icon" transform="translate(80.6 410.6) scale(0.3472)"><line x1="50" y1="10" x2="50" y2="24" stroke="#2E2A4F" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="9" r="6" fill="#E07A52"/><rect x="16" y="24" width="68" height="54" rx="16" fill="#2E2A4F"/><rect x="8" y="42" width="8" height="18" rx="3" fill="#2E2A4F"/><rect x="84" y="42" width="8" height="18" rx="3" fill="#2E2A4F"/><circle cx="37" cy="47" r="7" fill="#FFFFFF"/><circle cx="63" cy="47" r="7" fill="#FFFFFF"/><rect x="36" y="62" width="28" height="5" rx="2.5" fill="#FFFFFF"/></g>
+    <g id="node-det-icon" transform="translate(80.6 495.6) scale(0.3472)"><path d="M32,24 L8,50 L32,76 M68,24 L92,50 L68,76" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M58,16 L42,84" stroke="#F7D3BF" stroke-width="8" stroke-linecap="round"/></g>
+    <g id="node-human-icon" transform="translate(80.6 580.6) scale(0.3472)"><circle cx="50" cy="30" r="18" fill="#FFFFFF"/><path d="M16,90 Q16,56 50,56 Q84,56 84,90 Z" fill="#FFFFFF"/></g>
+    <circle id="step-contracts-disc" cx="674" cy="200" r="20" fill="#2E2A4F"/>
+    <g id="contract-compat-entry-icon" transform="translate(710.6 402.6) scale(0.3472)"><circle cx="42" cy="42" r="26" fill="#F7D3BF" stroke="#FFFFFF" stroke-width="8"/><path d="M61,61 L86,86" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round"/></g>
+    <g id="contract-decision-entry-icon" transform="translate(710.6 582.6) scale(0.3472)"><rect x="12" y="52" width="24" height="36" rx="3" fill="#FFFFFF"/><rect x="38" y="30" width="24" height="58" rx="3" fill="#F7D3BF"/><rect x="64" y="64" width="24" height="24" rx="3" fill="#FFFFFF"/></g>
+    <circle id="step-run-order-disc" cx="64" cy="800" r="20" fill="#2E2A4F"/>
+    <g id="tier-orchestrator-icon" transform="translate(80.6 866.6) scale(0.3472)"><path d="M50,50 L18,20 M50,50 L86,30 M50,50 L40,88" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/><circle cx="18" cy="20" r="10" fill="#FFFFFF"/><circle cx="86" cy="30" r="10" fill="#FFFFFF"/><circle cx="40" cy="88" r="10" fill="#FFFFFF"/><circle cx="50" cy="50" r="17" fill="#F2B84B" stroke="#FFFFFF" stroke-width="6"/></g>
+    <circle id="step-artifacts-disc" cx="64" cy="1060" r="20" fill="#2E2A4F"/>
+    <g id="artifact-record-icon" transform="translate(80.6 1132.6) scale(0.3472)"><path d="M24,8 H60 L80,28 V92 H24 Z" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/><path d="M58,8 V30 H80" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/><path d="M36,50 H68 M36,64 H68 M36,78 H56" stroke="#F2B84B" stroke-width="7" stroke-linecap="round"/></g>
+    <g id="artifact-mirror-icon" transform="translate(730.6 1132.6) scale(0.3472)"><circle cx="50" cy="30" r="18" fill="#FFFFFF"/><path d="M16,90 Q16,56 50,56 Q84,56 84,90 Z" fill="#FFFFFF"/></g>
+    <circle id="step-roles-disc" cx="64" cy="1310" r="20" fill="#2E2A4F"/>
+    <g id="role-framework-icon" transform="translate(80.6 1388.6) scale(0.3472)"><path d="M50,8 L88,28 V72 L50,92 L12,72 V28 Z" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/><path d="M12,28 L50,48 L88,28 M50,48 V92" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/><path d="M31,18 L69,38" stroke="#F7D3BF" stroke-width="7" stroke-linecap="round"/></g>
+    <g id="role-templates-icon" transform="translate(462.6 1388.6) scale(0.3472)"><ellipse cx="50" cy="50" rx="40" ry="15" fill="none" stroke="#FFFFFF" stroke-width="6"/><ellipse cx="50" cy="50" rx="40" ry="15" fill="none" stroke="#FFFFFF" stroke-width="6" transform="rotate(60 50 50)"/><ellipse cx="50" cy="50" rx="40" ry="15" fill="none" stroke="#FFFFFF" stroke-width="6" transform="rotate(-60 50 50)"/><circle cx="50" cy="50" r="9" fill="#F2B84B"/></g>
+    <g id="role-instances-icon" transform="translate(844.6 1388.6) scale(0.3472)"><circle cx="50" cy="30" r="18" fill="#FFFFFF"/><path d="M16,90 Q16,56 50,56 Q84,56 84,90 Z" fill="#FFFFFF"/></g>
+  </g>
+  <g id="layer-flow">
+    <path id="arrow-a-compat" d="M737,300 L813,358" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-b-compat" d="M845,300 L845,356" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-c-compat" d="M953,300 L877,358" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-reject" d="M1014,420 L1050,420" fill="none" stroke="#E07A52" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-coral)"/>
+    <path id="arrow-compat-decision" d="M845,479 L845,537" fill="none" stroke="#3F8A8C" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-teal)"/>
+    <path id="arrow-decision-next" d="M1014,600 L1050,600" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-calls-1" d="M600,884 L836,869" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-calls-2" d="M600,892 L836,921" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-calls-3" d="M600,900 L836,973" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-mirror" d="M572,1150 L702,1150" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-align" d="M748,1190 L748,1228 L98,1228 L98,1190" fill="none" stroke="#3F8A8C" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="11 9" marker-end="url(#arrowhead-teal)"/>
+    <path id="arrow-framework-templates" d="M402,1406 L442,1406" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+    <path id="arrow-templates-instances" d="M784,1406 L824,1406" fill="none" stroke="#2E2A4F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrowhead-navy)"/>
+  </g>
+  <g id="layer-labels">
+    <text id="node-schema-title" x="142" y="285.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Input + output schema</text>
+    <text id="node-schema-sub" x="142" y="314.4" font-size="19" fill="#5F5B7A" text-anchor="start">each field required or optional</text>
+    <text id="node-kinds-label" x="70" y="378" font-size="19" font-weight="700" fill="#5F5B7A" text-anchor="start">Who does the work</text>
+    <text id="node-llm-title" x="142" y="423.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">LLM node</text>
+    <text id="node-llm-sub" x="142" y="452.4" font-size="19" fill="#5F5B7A" text-anchor="start">API call · SDK · pi · Claude Code / Codex</text>
+    <text id="node-det-title" x="142" y="508.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Deterministic node</text>
+    <text id="node-det-sub" x="142" y="537.4" font-size="19" fill="#5F5B7A" text-anchor="start">scripts, simulation, HPC jobs; no LLM</text>
+    <text id="node-human-title" x="142" y="593.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">A person</text>
+    <text id="node-human-sub" x="142" y="622.4" font-size="19" fill="#5F5B7A" text-anchor="start">can stand in for any node</text>
+    <g id="node-note"><text id="node-note-line1" x="70" y="690" font-size="19" fill="#5F5B7A" text-anchor="start">LLM and deterministic nodes are managed separately;</text><text id="node-note-line2" x="70" y="715.1" font-size="19" fill="#5F5B7A" text-anchor="start">each LLM backend has its own integration.</text></g>
+    <text id="contract-out-a-text" x="723" y="283.5" font-size="19" fill="#2E2A4F" text-anchor="middle">output A</text>
+    <text id="contract-out-b-text" x="845" y="283.5" font-size="19" fill="#2E2A4F" text-anchor="middle">output B</text>
+    <text id="contract-out-c-text" x="967" y="283.5" font-size="19" fill="#2E2A4F" text-anchor="middle">output C</text>
+    <text id="contract-compat-entry-title" x="772" y="415.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Compatibility</text>
+    <text id="contract-compat-entry-sub" x="772" y="444.4" font-size="19" fill="#5F5B7A" text-anchor="start">fits the input schema?</text>
+    <text id="contract-rejected-text" x="1118.2" y="426.5" font-size="19" font-weight="700" fill="#E07A52" text-anchor="middle">rejected</text>
+    <text id="arrow-compat-decision-label" x="863" y="514" font-size="19" font-weight="700" fill="#3F8A8C" text-anchor="start">passes</text>
+    <text id="contract-decision-entry-title" x="772" y="595.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Decision</text>
+    <text id="contract-decision-entry-sub" x="772" y="624.4" font-size="19" fill="#5F5B7A" text-anchor="start">e.g. keep the best one</text>
+    <text id="contract-next-text" x="1124.6" y="606.5" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">next step</text>
+    <text id="contract-shapes" x="680" y="702" font-size="19" font-weight="700" fill="#2E2A4F" text-anchor="start">Any shape: 1→1 · 1→N · N→1 · N→M</text>
+    <text id="contract-orchestrator" x="680" y="731" font-size="19" fill="#5F5B7A" text-anchor="start">Who runs next is not part of a contract (see 3)</text>
+    <text id="tier-orchestrator-title" x="142" y="879.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Non-leaf node</text>
+    <text id="tier-orchestrator-sub" x="142" y="908.4" font-size="19" fill="#5F5B7A" text-anchor="start">holds a subgraph; only tier that calls nodes</text>
+    <text id="tier-workflow-text" x="189.2" y="977.5" font-size="19" fill="#2E2A4F" text-anchor="middle">workflow · fixed order</text>
+    <text id="tier-orchestration-text" x="467.7" y="977.5" font-size="19" fill="#2E2A4F" text-anchor="middle">orchestration · decided live</text>
+    <text id="arrow-calls-1-label" x="700" y="864" font-size="19" font-weight="700" fill="#2E2A4F" text-anchor="middle">calls</text>
+    <text id="tier-leaf-1-text" x="925" y="875.5" font-size="19" fill="#2E2A4F" text-anchor="middle">leaf node</text>
+    <text id="tier-leaf-2-text" x="925" y="927.5" font-size="19" fill="#2E2A4F" text-anchor="middle">leaf node</text>
+    <text id="tier-leaf-3-text" x="925" y="979.5" font-size="19" fill="#2E2A4F" text-anchor="middle">leaf node</text>
+    <g id="tier-leaf-note"><text id="tier-leaf-note-line1" x="1022" y="912" font-size="19" font-weight="700" fill="#3F8A8C" text-anchor="start">does the work,</text><text id="tier-leaf-note-line2" x="1022" y="937.1" font-size="19" font-weight="700" fill="#3F8A8C" text-anchor="start">calls no one</text></g>
+    <text id="artifact-record-title" x="142" y="1145.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Artifact · for agents</text>
+    <text id="artifact-record-sub" x="142" y="1174.4" font-size="19" fill="#5F5B7A" text-anchor="start">complete, consistent, traceable</text>
+    <text id="arrow-mirror-label" x="637" y="1134" font-size="19" font-weight="700" fill="#2E2A4F" text-anchor="middle">mirrored</text>
+    <text id="artifact-mirror-title" x="792" y="1145.8" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Human mirror · for people</text>
+    <text id="artifact-mirror-sub" x="792" y="1174.4" font-size="19" fill="#5F5B7A" text-anchor="start">meaning first, shown in the frontend</text>
+    <text id="arrow-align-label" x="423" y="1215" font-size="19" font-weight="700" fill="#3F8A8C" text-anchor="middle">alignment check: same facts, status and limits</text>
+    <text id="role-framework-title" x="142" y="1395.3" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Framework</text>
+    <g id="role-framework-sub"><text id="role-framework-sub-line1" x="142" y="1423.9" font-size="19" fill="#5F5B7A" text-anchor="start">PELAGUS maintainers:</text><text id="role-framework-sub-line2" x="142" y="1449" font-size="19" fill="#5F5B7A" text-anchor="start">types, memory…</text></g>
+    <text id="role-templates-title" x="524" y="1395.3" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Templates</text>
+    <g id="role-templates-sub"><text id="role-templates-sub-line1" x="524" y="1423.9" font-size="19" fill="#5F5B7A" text-anchor="start">by a collaboration, like</text><text id="role-templates-sub-line2" x="524" y="1449" font-size="19" fill="#5F5B7A" text-anchor="start">pelagus-xe</text></g>
+    <text id="role-instances-title" x="906" y="1395.3" font-size="22" font-weight="700" fill="#2E2A4F" text-anchor="start">Instances</text>
+    <g id="role-instances-sub"><text id="role-instances-sub-line1" x="906" y="1423.9" font-size="19" fill="#5F5B7A" text-anchor="start">users: use or extend;</text><text id="role-instances-sub-line2" x="906" y="1449" font-size="19" fill="#5F5B7A" text-anchor="start">change templates by PR</text></g>
+    <text id="takeaway-line1" x="82" y="1564.9" font-size="24" font-weight="700" fill="#2E2A4F" text-anchor="start">Define the roles. Define the contracts.</text>
+    <text id="takeaway-line2" x="82" y="1602.1" font-size="24" font-weight="700" fill="#E07A52" text-anchor="start">Agents read artifacts; people read mirrors.</text>
+  </g>
+  <g id="layer-annotations">
+    <text id="title" x="44" y="92" font-size="36" font-weight="700" fill="#2E2A4F" text-anchor="start">PELAGUS</text>
+    <text id="subtitle" x="44" y="132" font-size="21" fill="#5F5B7A" text-anchor="start">Build an agent team in two steps: define the roles, then how they work together.</text>
+    <text id="step-nodes-num" x="64" y="206.5" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+    <text id="step-nodes-label" x="98" y="209" font-size="25" font-weight="700" fill="#2E2A4F" text-anchor="start">Nodes · who is on the team</text>
+    <text id="step-contracts-num" x="674" y="206.5" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+    <text id="step-contracts-label" x="708" y="209" font-size="25" font-weight="700" fill="#2E2A4F" text-anchor="start">Contracts · how they cooperate</text>
+    <text id="step-run-order-num" x="64" y="806.5" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+    <text id="step-run-order-label" x="98" y="809" font-size="25" font-weight="700" fill="#2E2A4F" text-anchor="start">Run order · who calls whom</text>
+    <text id="step-artifacts-num" x="64" y="1066.5" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+    <text id="step-artifacts-label" x="98" y="1069" font-size="25" font-weight="700" fill="#2E2A4F" text-anchor="start">Artifacts · everything they exchange</text>
+    <text id="step-roles-num" x="64" y="1316.5" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+    <text id="step-roles-label" x="98" y="1319" font-size="25" font-weight="700" fill="#2E2A4F" text-anchor="start">Who builds what</text>
+  </g>
+</svg>

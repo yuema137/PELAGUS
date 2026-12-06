@@ -1,0 +1,20 @@
+{
+  "name": "pelagus",
+  "private": true,
+  "type": "module",
+  "description": "Composable agent teams for experimental physics.",
+  "workspaces": [
+    "packages/spec",
+    "packages/engine"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b packages/spec packages/engine",
+    "clean": "tsc -b --clean packages/spec packages/engine"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

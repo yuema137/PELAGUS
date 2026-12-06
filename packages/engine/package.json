@@ -1,0 +1,16 @@
+{
+  "name": "@pelagus/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PELAGUS runtime: loads a team, runs contracts and records artifacts.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@pelagus/spec": "*"
+  }
+}
