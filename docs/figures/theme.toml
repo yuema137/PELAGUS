@@ -1,0 +1,47 @@
+# Shared palette, fonts and sizes for all README figures.
+# Colors may be referenced by name in the figure specs; a raw hex value also works.
+
+[colors]
+navy = "#2E2A4F"
+plum = "#4B4577"
+teal = "#3F8A8C"
+coral = "#E07A52"
+gold = "#F2B84B"
+peach = "#F7D3BF"
+lightblue = "#DCECF1"
+white = "#FFFFFF"
+paper = "#F7F6FB"
+line = "#C9C6D9"
+muted = "#8A86A3"
+muted_text = "#5F5B7A"
+teal_tint = "#E1EFEF"
+coral_tint = "#FBE3D8"
+gold_tint = "#FDF0D3"
+navy_tint = "#E9E7F2"
+
+[font]
+# Text is rendered by the viewer with the first available family.
+family = "Helvetica, Arial, 'DejaVu Sans', sans-serif"
+# Several paths may be listed; the first existing one is used, then matplotlib's bundled copy.
+# The layout check measures with DejaVu Sans, which is wider than Helvetica,
+# so a layout that passes here also fits with narrower fonts.
+regular = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf"]
+bold = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"]
+line_height = 1.32
+
+[sizes]
+title = 36
+subtitle = 21
+heading = 25
+card_title = 24
+body = 20
+small = 19
+chip = 19
+
+[layout]
+margin = 40          # minimum distance from any element to the canvas border
+text_pad = 8         # minimum padding between text and the container that holds it
+min_body = 19        # smallest allowed text size in canvas pixels
+min_title = 22       # smallest allowed size for text with role = "title"
+display_width = 880  # approximate width at which GitHub shows README images
+min_effective = 13.0 # smallest allowed displayed text size in pixels
