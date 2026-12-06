@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "PELAGUS runtime: loads a team, runs contracts and records artifacts.",
+  "license": "MIT",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

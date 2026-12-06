@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Composable agent teams for experimental physics.",
+  "license": "MIT",
   "workspaces": [
     "packages/spec",
     "packages/engine"

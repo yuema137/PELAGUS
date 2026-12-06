@@ -3,6 +3,7 @@ name = "pelagus-sdk"
 version = "0.0.0"
 description = "Thin Python SDK for writing PELAGUS nodes and plugins."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.10"
 dependencies = []
 

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "PELAGUS core types and their JSON Schema export.",
+  "license": "MIT",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

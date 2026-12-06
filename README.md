@@ -77,3 +77,7 @@ Building the TypeScript packages needs Node.js 22 or newer:
 npm install
 npm run build
 ```
+
+## License
+
+[MIT](LICENSE).
