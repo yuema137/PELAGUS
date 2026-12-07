@@ -6,8 +6,8 @@
 
 *Searching for the unseen in an ocean of data.*
 
-PELAGUS is a framework for building teams of AI agents that help large physics
-collaborations with simulation and data analysis. You build a team the way you
+PELAGUS is a framework for building teams of AI agents that help scientific
+collaborations with work such as simulation and data analysis. You build a team the way you
 would staff a project: first decide who is on the team, then decide how they
 work together. PELAGUS keeps every hand-off checkable by machines and readable
 by people.
@@ -48,11 +48,12 @@ and approves it before anything builds on it.
 A runnable, synthetic version of this pattern, with simple programs instead of
 agents, is in [`examples/best-of-three`](examples/best-of-three).
 
-## PELAGUS and experiment instances
+## PELAGUS and collaboration instances
 
-PELAGUS itself is experiment-agnostic and contains only small synthetic
-examples, never experiment data. Each collaboration builds its own instance on
-top of it, in a separate repository, much as straxen builds on strax:
+PELAGUS itself is general: it is not tied to any field or experiment, and it
+contains only small synthetic examples, never a collaboration's data. Each
+collaboration builds its own instance on top of it, in a separate repository,
+much as straxen builds on strax:
 
 - **PELAGUS** provides the framework: nodes, contracts, artifacts, the engine
   and the dashboard.
