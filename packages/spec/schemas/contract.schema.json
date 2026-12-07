@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "from",
+    "decision"
+  ],
+  "properties": {
+    "from": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+      },
+      "minItems": 1,
+      "description": "Steps whose outputs enter this contract."
+    },
+    "validators": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "command"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Run in the directory of this manifest."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "policy"
+          ],
+          "properties": {
+            "policy": {
+              "type": "string",
+              "const": "pass-through"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deliver the single accepted input unchanged."
+        },
+        {
+          "type": "object",
+          "required": [
+            "policy"
+          ],
+          "properties": {
+            "policy": {
+              "type": "string",
+              "const": "collect-all"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deliver { items: [...] } with every accepted input."
+        },
+        {
+          "type": "object",
+          "required": [
+            "policy",
+            "field",
+            "order"
+          ],
+          "properties": {
+            "policy": {
+              "type": "string",
+              "const": "best-by"
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Dotted path to a numeric field in each input, e.g. metrics.score."
+            },
+            "order": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "max"
+                },
+                {
+                  "type": "string",
+                  "const": "min"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deliver the accepted input with the highest (max) or lowest (min) field value."
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}

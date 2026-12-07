@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "id",
+    "run",
+    "role",
+    "status",
+    "reasons",
+    "producer",
+    "parents",
+    "files",
+    "createdAt",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "input"
+        },
+        {
+          "type": "string",
+          "const": "output"
+        },
+        {
+          "type": "string",
+          "const": "contract"
+        }
+      ]
+    },
+    "status": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "accepted"
+        },
+        {
+          "type": "string",
+          "const": "rejected"
+        }
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Why the artifact was rejected; empty when accepted."
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "node",
+        "step",
+        "attempt"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Id of the node, or name of the contract, that produced it."
+        },
+        "step": {
+          "type": "string",
+          "description": "Step path within the run, e.g. sim-a or study/sim-a."
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "parents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of the artifacts this one was derived from."
+    },
+    "decision": {
+      "type": "object",
+      "required": [
+        "policy",
+        "note"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "chosen": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Attachment paths relative to the artifact directory."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {}
+  },
+  "additionalProperties": false
+}

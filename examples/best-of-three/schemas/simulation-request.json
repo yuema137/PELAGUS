@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Simulation request",
+  "type": "object",
+  "required": ["samples", "truth", "seed", "resolution"],
+  "properties": {
+    "samples": { "type": "integer", "minimum": 10 },
+    "truth": { "type": "number" },
+    "seed": { "type": "integer", "description": "Random seed, for reproducibility." },
+    "resolution": { "type": "number", "exclusiveMinimum": 0, "description": "Detector resolution: standard deviation of the smearing." },
+    "inject_fault": { "type": "boolean", "description": "Demonstration only: omit a required output field." }
+  },
+  "additionalProperties": false
+}

@@ -6,14 +6,14 @@
 
 *Searching for the unseen in an ocean of data.*
 
-PELAGUS is a framework for building teams of AI agents that help large physics
-collaborations with simulation and data analysis. You build a team the way you
+PELAGUS is a framework for building teams of AI agents that help scientific
+collaborations with work such as simulation and data analysis. You build a team the way you
 would staff a project: first decide who is on the team, then decide how they
 work together. PELAGUS keeps every hand-off checkable by machines and readable
 by people.
 
-> **Status:** early design. This repository currently holds the project
-> skeleton; nothing is runnable yet.
+> **Status:** early development. Teams of deterministic nodes run today; LLM
+> nodes, human mirrors and the dashboard are not built yet.
 
 ![PELAGUS at a glance](docs/figures/out/fig1-overview.svg)
 
@@ -45,11 +45,15 @@ simulation it describes, and an analyst agent summarizes the result. A member
 of the collaboration reads the human mirror of that summary on the dashboard
 and approves it before anything builds on it.
 
-## PELAGUS and experiment instances
+A runnable, synthetic version of this pattern, with simple programs instead of
+agents, is in [`examples/best-of-three`](examples/best-of-three).
 
-PELAGUS itself is experiment-agnostic and contains only small synthetic
-examples, never experiment data. Each collaboration builds its own instance on
-top of it, in a separate repository, much as straxen builds on strax:
+## PELAGUS and collaboration instances
+
+PELAGUS itself is general: it is not tied to any field or experiment, and it
+contains only small synthetic examples, never a collaboration's data. Each
+collaboration builds its own instance on top of it, in a separate repository,
+much as straxen builds on strax:
 
 - **PELAGUS** provides the framework: nodes, contracts, artifacts, the engine
   and the dashboard.
@@ -65,17 +69,21 @@ top of it, in a separate repository, much as straxen builds on strax:
 PELAGUS/
 ├── docs/
 │   └── figures/         figure specs, build tool and generated SVGs
+├── examples/
+│   └── best-of-three/   synthetic team: three runs, keep the best, summarize
 └── packages/
     ├── spec/            core types, exported as JSON Schema (TypeScript)
     ├── engine/          runtime that runs a team (TypeScript)
     └── sdk-python/      thin helper for writing nodes in Python
 ```
 
-Building the TypeScript packages needs Node.js 22 or newer:
+Building and testing needs Node.js 22 or newer (the example also needs
+Python 3.10 or newer):
 
 ```bash
 npm install
 npm run build
+npm test
 ```
 
 ## License

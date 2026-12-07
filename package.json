@@ -13,9 +13,14 @@
   },
   "scripts": {
     "build": "tsc -b packages/spec packages/engine",
+    "pelagus": "node packages/engine/dist/cli.js",
+    "schemas": "npm run build && node packages/spec/dist/export-schemas.js",
+    "test": "npm run build && vitest run",
     "clean": "tsc -b --clean packages/spec packages/engine"
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

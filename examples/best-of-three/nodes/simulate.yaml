@@ -1,0 +1,7 @@
+id: simulate
+description: Draw toy events around a true value with a given resolution and estimate that value.
+kind: leaf
+driver: deterministic
+input: ../schemas/simulation-request.json
+output: ../schemas/simulation-result.json
+command: [python3, simulate.py]

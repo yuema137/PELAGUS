@@ -1,0 +1,31 @@
+id: best-of-three
+description: >
+  Run the same toy measurement with three detector resolutions, keep the most
+  precise result, and summarize it.
+kind: non-leaf
+input: schemas/study.json
+output: schemas/summary.json
+nodes:
+  simulate: nodes/simulate.yaml
+  summarize: nodes/summarize.yaml
+contracts:
+  keep-most-precise:
+    from: [sim-a, sim-b, sim-c]
+    decision: { policy: best-by, field: uncertainty, order: min }
+workflow:
+  steps:
+    - id: sim-a
+      call: simulate
+      input: { from: input, set: { seed: 1, resolution: 2.0 } }
+    - id: sim-b
+      call: simulate
+      # Deliberate fault: this run omits a required field, to show a rejection.
+      input: { from: input, set: { seed: 2, resolution: 0.5, inject_fault: true } }
+    - id: sim-c
+      call: simulate
+      input: { from: input, set: { seed: 3, resolution: 1.0 } }
+    - id: summarize
+      call: summarize
+      input: { contract: keep-most-precise }
+  output: summarize
+onReject: { action: drop }
