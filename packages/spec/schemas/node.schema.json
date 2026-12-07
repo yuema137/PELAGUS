@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "id",
+        "input",
+        "output",
+        "kind",
+        "driver",
+        "command"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+        },
+        "description": {
+          "type": "string"
+        },
+        "input": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Path to a JSON Schema file, relative to this manifest."
+            },
+            {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": true,
+              "description": "Inline JSON Schema."
+            }
+          ]
+        },
+        "output": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Path to a JSON Schema file, relative to this manifest."
+            },
+            {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": true,
+              "description": "Inline JSON Schema."
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "leaf"
+        },
+        "driver": {
+          "type": "string",
+          "const": "deterministic"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Program to run, in the directory of this manifest. It reads PELAGUS_INPUT, writes PELAGUS_OUTPUT, may put attachments in PELAGUS_FILES, and exits 0 on success."
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "id",
+        "input",
+        "output",
+        "kind",
+        "nodes",
+        "workflow"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+        },
+        "description": {
+          "type": "string"
+        },
+        "input": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Path to a JSON Schema file, relative to this manifest."
+            },
+            {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": true,
+              "description": "Inline JSON Schema."
+            }
+          ]
+        },
+        "output": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "description": "Path to a JSON Schema file, relative to this manifest."
+            },
+            {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": true,
+              "description": "Inline JSON Schema."
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "non-leaf"
+        },
+        "nodes": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "Alias → path of a node manifest, relative to this manifest."
+        },
+        "contracts": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "object",
+              "required": [
+                "from",
+                "decision"
+              ],
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$",
+                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                  },
+                  "minItems": 1,
+                  "description": "Steps whose outputs enter this contract."
+                },
+                "validators": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "command"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]*$",
+                        "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                      },
+                      "command": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "description": "Run in the directory of this manifest."
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "decision": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "policy"
+                      ],
+                      "properties": {
+                        "policy": {
+                          "type": "string",
+                          "const": "pass-through"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Deliver the single accepted input unchanged."
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "policy"
+                      ],
+                      "properties": {
+                        "policy": {
+                          "type": "string",
+                          "const": "collect-all"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Deliver { items: [...] } with every accepted input."
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "policy",
+                        "field",
+                        "order"
+                      ],
+                      "properties": {
+                        "policy": {
+                          "type": "string",
+                          "const": "best-by"
+                        },
+                        "field": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Dotted path to a numeric field in each input, e.g. metrics.score."
+                        },
+                        "order": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "const": "max"
+                            },
+                            {
+                              "type": "string",
+                              "const": "min"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Deliver the accepted input with the highest (max) or lowest (min) field value."
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "workflow": {
+          "type": "object",
+          "required": [
+            "steps",
+            "output"
+          ],
+          "properties": {
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "call",
+                  "input"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$",
+                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                  },
+                  "call": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Alias of a node listed under `nodes`."
+                  },
+                  "input": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "from"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "const": "input"
+                          },
+                          "set": {
+                            "type": "object",
+                            "properties": {},
+                            "additionalProperties": true,
+                            "description": "Fields added to or replacing the node input."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "The enclosing node's own input."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "contract"
+                        ],
+                        "properties": {
+                          "contract": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]*$",
+                            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "The output of a contract's decision layer."
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "output": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+            }
+          },
+          "additionalProperties": false
+        },
+        "onReject": {
+          "type": "object",
+          "required": [
+            "action"
+          ],
+          "properties": {
+            "action": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "fail"
+                },
+                {
+                  "type": "string",
+                  "const": "drop"
+                },
+                {
+                  "type": "string",
+                  "const": "retry"
+                }
+              ],
+              "description": "fail: stop this node and report the rejection upward. drop: continue without the rejected output. retry: run the producing step again, up to maxRetries times, then fail."
+            },
+            "maxRetries": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Re-runs allowed per step when action is retry."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  ]
+}

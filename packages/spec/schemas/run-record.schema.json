@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "id",
+    "node",
+    "manifest",
+    "status",
+    "startedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "node": {
+      "type": "string"
+    },
+    "manifest": {
+      "type": "string"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "type": "string",
+          "const": "succeeded"
+        },
+        {
+          "type": "string",
+          "const": "failed"
+        }
+      ]
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "output": {
+      "type": "string",
+      "description": "Id of the accepted output artifact."
+    },
+    "error": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

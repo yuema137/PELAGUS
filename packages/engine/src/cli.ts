@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+/** Command-line entry point: `pelagus run <manifest> [--input <file>] [--runs <dir>]`. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { ConfigError } from "./errors.js";
+import { runTeam } from "./run.js";
+
+const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]";
+
+function main(argv: string[]): number {
+  const { positionals, values } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { input: { type: "string" }, runs: { type: "string", default: "runs" }, help: { type: "boolean" } },
+  });
+  const [command, manifest] = positionals;
+  if (values.help || command !== "run" || !manifest) {
+    console.error(USAGE);
+    return values.help ? 0 : 2;
+  }
+  const input = values.input ? JSON.parse(readFileSync(values.input, "utf8")) : {};
+  try {
+    const result = runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l) });
+    console.log("");
+    console.log(`run ${result.run.id}: ${result.run.status}`);
+    console.log(`records: ${result.dir}`);
+    if (result.output) console.log(`output: ${join(result.dir, "artifacts", result.output.id, "record.json")}`);
+    if (result.run.error) console.log(`error: ${result.run.error}`);
+    return result.run.status === "succeeded" ? 0 : 1;
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      console.error(`configuration error: ${err.message}`);
+      return 2;
+    }
+    throw err;
+  }
+}
+
+process.exitCode = main(process.argv.slice(2));

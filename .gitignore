@@ -11,3 +11,6 @@ __pycache__/
 
 # OS / editors
 .DS_Store
+
+# PELAGUS run records (default --runs directory)
+runs/

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Study summary",
+  "type": "object",
+  "required": ["estimate", "uncertainty", "seed", "resolution", "text"],
+  "properties": {
+    "estimate": { "type": "number" },
+    "uncertainty": { "type": "number", "minimum": 0 },
+    "seed": { "type": "integer" },
+    "resolution": { "type": "number" },
+    "text": { "type": "string" }
+  },
+  "additionalProperties": false
+}

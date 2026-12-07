@@ -10,5 +10,8 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
+  },
+  "dependencies": {
+    "typebox": "^1.4.8"
   }
 }

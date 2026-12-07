@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Simulation result",
+  "type": "object",
+  "required": ["seed", "resolution", "estimate", "uncertainty"],
+  "properties": {
+    "seed": { "type": "integer" },
+    "resolution": { "type": "number" },
+    "estimate": { "type": "number", "description": "Mean of the simulated events." },
+    "uncertainty": { "type": "number", "minimum": 0, "description": "Standard error of the estimate." }
+  },
+  "additionalProperties": false
+}

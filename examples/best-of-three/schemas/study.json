@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Study request",
+  "type": "object",
+  "required": ["samples", "truth"],
+  "properties": {
+    "samples": { "type": "integer", "minimum": 10, "description": "Events per simulation." },
+    "truth": { "type": "number", "description": "True value the simulations try to recover." }
+  },
+  "additionalProperties": false
+}

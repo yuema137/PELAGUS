@@ -1,0 +1,54 @@
+"""Entry point for deterministic nodes.
+
+The engine starts a node with these environment variables:
+
+- ``PELAGUS_INPUT``: path of ``input.json``, the node's input.
+- ``PELAGUS_OUTPUT``: path where the node must write ``output.json``.
+- ``PELAGUS_FILES``: directory for attachments, recorded with the output.
+
+Exit code 0 means the program ran; whether the output is accepted is decided by
+the engine against the node's output schema.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+from typing import Any, Callable
+
+NodeFunction = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+def _env_path(name: str) -> Path:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"{name} is not set; this script must be started by the PELAGUS engine")
+    return Path(value)
+
+
+def files_dir() -> Path:
+    """Directory for attachments (plots, tables, logs) that belong to the output."""
+    path = _env_path("PELAGUS_FILES")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def run(fn: NodeFunction) -> None:
+    """Read the input, call ``fn``, write its result as the output, and exit.
+
+    An exception in ``fn`` is reported on stderr and ends the process with exit
+    code 1, which the engine records as an execution failure.
+    """
+    try:
+        inp = json.loads(_env_path("PELAGUS_INPUT").read_text(encoding="utf-8"))
+        out = fn(inp)
+        if not isinstance(out, dict):
+            raise TypeError(f"node function must return a dict, got {type(out).__name__}")
+        _env_path("PELAGUS_OUTPUT").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 - report every failure to the engine
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+        sys.exit(1)
