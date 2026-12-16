@@ -1,9 +1,12 @@
 /**
  * Combine: builds units from the admissible items, in declared order. Ties
  * keep declared order; completion order is never an input.
+ *
+ * Each kind is one descriptor: what it does, and the facts the loader and the
+ * other stages need about it. A new kind is one more entry in `kinds`.
  */
-import { type CanonicalHyperedge, CombineProgramOutput, type CombineResult, type Item, type Unit } from "@pelagus/spec";
-import { tailNamed, valueAt } from "../values.js";
+import { type CanonicalCombine, type CanonicalHyperedge, CombineProgramOutput, type CombineResult, type Item, type Unit } from "@pelagus/spec";
+import { valueAt } from "../values.js";
 import { runStageProgram } from "./stage-program.js";
 import { type StageContext, StageError } from "./types.js";
 
@@ -13,23 +16,87 @@ export interface Combined {
   shortfall?: string;
 }
 
-export async function combine(hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined> {
-  const spec = hyperedge.combine;
-  switch (spec.kind) {
-    case "pass":
-      return { result: { units: admissible.map(unitOf), rejected: [] } };
-    case "collect":
-      return { result: { units: [{ sources: admissible.map((i) => i.index), value: { items: admissible.map((i) => i.value) } }], rejected: [] } };
-    case "map":
-      return combineMap(hyperedge, spec.fields, admissible);
-    case "rank":
-      return combineRank(admissible, spec.field, spec.order);
-    case "program": {
+export interface CombineKind<S extends CanonicalCombine = CanonicalCombine> {
+  /** The most units it can yield from this many tails; undefined when only the run can tell. */
+  maxUnits(tails: number): number | undefined;
+  /** Each unit is one item and keeps its tail's position, so `per-item` pairs tail i with head i. */
+  keepsPosition: boolean;
+  /** Units come best first, so `top-k` can choose among them. */
+  ranks: boolean;
+  /** Each admissible item becomes a unit unchanged and in order, so admit may default to the heads' schemas. */
+  passesItems: boolean;
+  /** Fields it reads in the tails' values (`tail` undefined: in every tail), with where they are declared, for the load check. */
+  fieldsRead?(spec: S): FieldRead[];
+  /** Why an item's value cannot be combined, checked at admit so a dropped item is one rejected admission. */
+  admission?(spec: S, value: unknown): string | undefined;
+  run(spec: S, hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined>;
+}
+
+export interface FieldRead {
+  field: string;
+  tail?: number;
+  /** Place of the declaration, relative to the combine stage. */
+  at: string[];
+}
+
+type Kinds = { [K in CanonicalCombine["kind"]]: CombineKind<Extract<CanonicalCombine, { kind: K }>> };
+
+const kinds: Kinds = {
+  pass: {
+    maxUnits: (tails) => tails,
+    keepsPosition: true,
+    ranks: false,
+    passesItems: true,
+    run: async (_spec, _h, admissible) => ({ result: { units: admissible.map(unitOf) } }),
+  },
+  collect: {
+    maxUnits: () => 1,
+    keepsPosition: false,
+    ranks: false,
+    passesItems: false,
+    run: async (_spec, _h, admissible) => ({
+      result: { units: [{ sources: admissible.map((i) => i.index), value: { items: admissible.map((i) => i.value) } }] },
+    }),
+  },
+  map: {
+    maxUnits: () => 1,
+    keepsPosition: false,
+    ranks: false,
+    passesItems: false,
+    fieldsRead: (spec) =>
+      Object.entries(spec.fields).flatMap(([field, source]) => (source.path ? [{ field: source.path, tail: source.tail, at: ["fields", field] }] : [])),
+    run: async (spec, _h, admissible) => combineMap(spec.fields, admissible),
+  },
+  rank: {
+    maxUnits: (tails) => tails,
+    keepsPosition: false,
+    ranks: true,
+    passesItems: false,
+    fieldsRead: (spec) => [{ field: spec.field, at: [] }],
+    admission: (spec, value) => (numberAt(value, spec.field) === undefined ? `rank: '${spec.field}' is missing or not a number` : undefined),
+    run: async (spec, _h, admissible) => combineRank(admissible, spec.field, spec.order),
+  },
+  program: {
+    maxUnits: () => undefined,
+    keepsPosition: false,
+    // A program may order its units, so top-k after it is allowed.
+    ranks: true,
+    passesItems: false,
+    run: async (spec, _h, admissible, context) => {
       const output = (await runStageProgram("combine", spec, { items: admissible }, CombineProgramOutput, context)) as { units: Unit[] };
       const all = admissible.map((i) => i.index);
-      return { result: { units: output.units.map((u) => ({ sources: u.sources ?? all, value: u.value })), rejected: [] } };
-    }
-  }
+      return { result: { units: output.units.map((u) => ({ sources: u.sources ?? all, value: u.value })) } };
+    },
+  },
+};
+
+/** The descriptor of a combine stage's kind. */
+export function combineKind(spec: CanonicalCombine): CombineKind {
+  return kinds[spec.kind] as CombineKind;
+}
+
+export function combine(hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined> {
+  return combineKind(hyperedge.combine).run(hyperedge.combine, hyperedge, admissible, context);
 }
 
 function unitOf(item: Item): Unit {
@@ -37,42 +104,39 @@ function unitOf(item: Item): Unit {
 }
 
 /**
- * One unit assembled field by field. A field names a tail (or role) and
- * optionally a path in its value. A named tail that is not admissible leaves
+ * One unit assembled field by field, each from a tail (by position) and an
+ * optional path in its value. A named tail that is not admissible leaves
  * nothing to build, so the firing is rejected; a path that does not resolve in
  * an admissible value is an error and fails the firing.
  */
-function combineMap(hyperedge: CanonicalHyperedge, fields: Record<string, string>, admissible: Item[]): Combined {
+function combineMap(fields: Record<string, { tail: number; path?: string }>, admissible: Item[]): Combined {
   const value: Record<string, unknown> = {};
   const sources = new Set<number>();
-  for (const [field, ref] of Object.entries(fields)) {
-    const [name, ...path] = ref.split(".");
-    const tail = tailNamed(hyperedge, name!)!;
-    const item = admissible.find((i) => hyperedge.from[i.index] === tail);
-    if (!item) return { result: { units: [], rejected: [] }, shortfall: `map needs '${name}', which is not admissible` };
-    const lookup = path.length > 0 ? valueAt(item.value, path.join(".")) : { found: true as const, value: item.value };
-    if (!lookup.found) throw new StageError(`map: '${ref}' does not resolve in the value of ${item.instance}`);
+  for (const [field, source] of Object.entries(fields)) {
+    const item = admissible.find((i) => i.index === source.tail);
+    if (!item) return { result: { units: [] }, shortfall: `map needs tail ${source.tail + 1}, which is not admissible` };
+    const lookup = source.path ? valueAt(item.value, source.path) : { found: true as const, value: item.value };
+    if (!lookup.found) throw new StageError(`map: '${source.path}' does not resolve in the value of ${item.instance}`);
     value[field] = lookup.value;
     sources.add(item.index);
   }
-  return { result: { units: [{ sources: [...sources].sort((a, b) => a - b), value }], rejected: [] } };
+  return { result: { units: [{ sources: [...sources].sort((a, b) => a - b), value }] } };
 }
 
-/** One unit per item, best first by a numeric field. An item without a number there is rejected with the reason. */
+/** One unit per item, best first by a numeric field. Admit has already refused items without a number there. */
 function combineRank(admissible: Item[], field: string, order: "min" | "max"): Combined {
-  const ranked: { item: Item; value: number }[] = [];
-  const rejected: CombineResult["rejected"] = [];
-  for (const item of admissible) {
-    const lookup = valueAt(item.value, field);
-    if (lookup.found && typeof lookup.value === "number" && Number.isFinite(lookup.value)) ranked.push({ item, value: lookup.value });
-    else rejected.push({ item: item.index, reason: `rank: '${field}' is ${lookup.found ? `not a number (${JSON.stringify(lookup.value)})` : "missing"}` });
-  }
+  const ranked = admissible.map((item) => ({ item, value: numberAt(item.value, field)! }));
   // Array.prototype.sort is stable, so equal values keep declared order.
   ranked.sort((a, b) => (order === "min" ? a.value - b.value : b.value - a.value));
-  const result: CombineResult = {
-    units: ranked.map((r) => unitOf(r.item)),
-    ranking: ranked.map((r) => ({ item: r.item.index, value: r.value })),
-    rejected,
+  return {
+    result: {
+      units: ranked.map((r) => unitOf(r.item)),
+      ranking: ranked.map((r) => ({ item: r.item.index, value: r.value })),
+    },
   };
-  return ranked.length > 0 ? { result } : { result, shortfall: `rank: no admissible item has a numeric '${field}'` };
+}
+
+function numberAt(value: unknown, field: string): number | undefined {
+  const lookup = valueAt(value, field);
+  return lookup.found && typeof lookup.value === "number" && Number.isFinite(lookup.value) ? lookup.value : undefined;
 }

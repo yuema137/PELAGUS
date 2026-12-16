@@ -6,6 +6,7 @@
  */
 import type {
   CanonicalAdmit,
+  CanonicalCombine,
   CanonicalDistribute,
   CanonicalEndpoint,
   CanonicalHyperedge,
@@ -16,6 +17,8 @@ import type {
   StageProgram,
   Validator,
 } from "@pelagus/spec";
+import { combineKind } from "../firing/combine.js";
+import { distributeKind } from "../firing/distribute.js";
 import { type Findings, pointer } from "./problems.js";
 
 /** Wall-time limit of a validator or stage program that declares none. */
@@ -37,7 +40,8 @@ export function canonicalHyperedge(id: string, entry: Hyperedge, facts: TeamFact
   const before = where.findings.problems.length;
   const from = endpointList(entry.from);
   const to = endpointList(entry.to);
-  const combine = canonicalCombine(entry, from, to, facts, where);
+  const authored = canonicalCombine(entry, from, to, facts, where);
+  const combine = authored && resolveMap(authored, from, where);
   const select = canonicalSelect(entry, where);
   const distribute = canonicalDistribute(entry, from, to, where);
   const admit = combine && distribute ? canonicalAdmit(entry, combine, distribute, where) : undefined;
@@ -125,13 +129,32 @@ function canonicalDistribute(entry: Hyperedge, from: CanonicalEndpoint[], to: Ca
   return undefined;
 }
 
-/** Items are delivered unchanged only through `pass` with `single`, or `replicate` without additions. */
-export function deliversItemsUnchanged(combine: Combine, distribute: CanonicalDistribute): boolean {
-  if (combine.kind !== "pass") return false;
-  return distribute.kind === "single" || (distribute.kind === "replicate" && Object.keys(distribute.with).length === 0);
+/** Items reach the heads unchanged when combine passes them on and distribute hands its unit on as it is. */
+function deliversItemsUnchanged(combine: CanonicalCombine, distribute: CanonicalDistribute): boolean {
+  return combineKind(combine).passesItems && distributeKind(distribute).passesUnit(distribute);
 }
 
-function canonicalAdmit(entry: Hyperedge, combine: Combine, distribute: CanonicalDistribute, where: Where): CanonicalAdmit {
+/**
+ * `map` names its sources as `<tail id or role>` or `<tail id or role>.<path>`.
+ * They are resolved here, once, to the tail's position and the path.
+ */
+function resolveMap(combine: Combine, from: CanonicalEndpoint[], where: Where): CanonicalCombine | undefined {
+  if (combine.kind !== "map") return combine;
+  const fields: Record<string, { tail: number; path?: string }> = {};
+  for (const [field, ref] of Object.entries(combine.fields)) {
+    const [name, ...path] = ref.split(".");
+    const byRole = from.findIndex((t) => t.role === name);
+    const tail = byRole >= 0 ? byRole : from.findIndex((t) => t.instance === name && !t.role);
+    if (tail < 0) {
+      where.findings.problem(where.file, pointer(where.at, "combine", "fields", field), `'${ref}' names no tail or role of this hyperedge`, "name a tail id or a role");
+      continue;
+    }
+    fields[field] = path.length > 0 ? { tail, path: path.join(".") } : { tail };
+  }
+  return { kind: "map", fields };
+}
+
+function canonicalAdmit(entry: Hyperedge, combine: CanonicalCombine, distribute: CanonicalDistribute, where: Where): CanonicalAdmit {
   const admit = entry.admit === "open" ? { accepts: "none" as const } : (entry.admit ?? {});
   if (entry.require !== undefined && admit.require !== undefined) conflict(where, "require", "admit.require");
   if (entry.admit === "open") where.findings.loosePoint(where.file, pointer(where.at, "admit"), "admit: open (no schema check before combine)");
@@ -156,6 +179,6 @@ function withWallSeconds<T extends Validator | StageProgram>(program: T): T {
   return { ...program, wall_seconds: program.wall_seconds ?? DEFAULT_STAGE_WALL_SECONDS };
 }
 
-function withStageDefaults<T extends Combine | Select | CanonicalDistribute>(stage: T): T {
+function withStageDefaults<T extends CanonicalCombine | Select | CanonicalDistribute>(stage: T): T {
   return stage.kind === "program" ? (withWallSeconds(stage) as T) : stage;
 }

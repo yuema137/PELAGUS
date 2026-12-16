@@ -208,10 +208,18 @@ describe("load checks", () => {
       { a1: "a.yaml", a2: "a.yaml", a3: "a.yaml", a4: "a.yaml", a5: "a.yaml" },
     );
     expect(problems(team)).toEqual([
-      "/driver/hyperedges/in/with/a3: 'a3' is not a head of this hyperedge",
-      "/driver/hyperedges/pair/distribute: per-item after pass pairs tail i with head i, but there are 2 tails and 3 heads",
+      "/driver/hyperedges/in/distribute/with/a3: 'a3' is not a head of this hyperedge",
+      "/driver/hyperedges/pair/distribute: per-item pairs tail i with head i here, but there are 2 tails and 3 heads",
       "/driver/hyperedges/back/select: top-k needs a ranking, but combine is 'pass'",
     ]);
+  });
+
+  it("leaves the number of units of a program stage to the run", () => {
+    const team = chain(
+      { in: { from: "input", to: ["a1", "a2"] }, back: { from: ["a1", "a2"], to: "output", combine: { kind: "program", command: ["true"] } } },
+      { a1: "a.yaml", a2: "a.yaml" },
+    );
+    expect(problems(team)).toEqual([]);
   });
 
   it("refuses a tail whose output can never be admitted (K1)", () => {

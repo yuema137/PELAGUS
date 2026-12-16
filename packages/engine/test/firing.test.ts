@@ -89,13 +89,26 @@ describe("require: present or not", () => {
   });
 });
 
+describe("require: a number", () => {
+  const def = edge(["a", "b", "c"], ["d"], { admit: { accepts: "none", predicates: [], validators: [], require: 2 }, combine: { kind: "collect" } });
+
+  it("fires when that many required tails are present", async () => {
+    expect(delivered(await run(def, { a: ok(1), b: failed, c: ok(3) }))).toEqual({ d: { items: [1, 3] } });
+  });
+
+  it("does not fire when fewer are present", async () => {
+    const r = await run(def, { a: ok(1), b: failed, c: failed });
+    expect(r.result).toMatchObject({ outcome: "not_fired", reason: "require 2 is not met: 1 of 3 required tails present (b failed, c failed)" });
+  });
+});
+
 describe("admit", () => {
   it("rejects an item that fails accepts, keeps its value and reason, and goes on with the rest", async () => {
     const def = edge(["a", "b"], ["c"], { combine: { kind: "rank", field: "y", order: "max" }, select: { kind: "top-k", k: 1 } });
     const { result, record } = await run(def, { a: ok({ y: "high" }), b: ok({ y: 2 }) }, { accepts: [numbers("y")] });
     expect(delivered({ result })).toEqual({ c: { y: 2 } });
     expect(record.items[0]!.value).toEqual({ y: "high" });
-    expect(record.admissions[0]).toEqual({ item: 0, admission: "rejected", reasons: ["accepts: /y: must be number"] });
+    expect(record.admissions[0]).toEqual({ item: 0, admission: "rejected", reasons: ["accepts: /y: must be number", "rank: 'y' is missing or not a number"] });
   });
 
   it("is rejected with skipped heads when nothing is admissible", async () => {
@@ -136,13 +149,17 @@ describe("combine and select", () => {
     expect(delivered(r)).toEqual({ d: { u: 1, n: "a" } });
   });
 
-  it("rejects at combine an item whose rank field is missing, and is rejected when none remain", async () => {
+  it("rejects, once and at admit, an item whose rank field is missing or not a number", async () => {
     const def = edge(["a", "b"], ["d"], { combine: { kind: "rank", field: "u", order: "min" }, select: { kind: "top-k", k: 1 } });
     const r = await run(def, { a: ok({ v: 1 }), b: ok({ u: 5 }) });
     expect(delivered(r)).toEqual({ d: { u: 5 } });
-    expect(r.record.combine!.rejected).toEqual([{ item: 0, reason: "rank: 'u' is missing" }]);
+    expect(r.record.admissions).toEqual([
+      { item: 0, admission: "rejected", reasons: ["rank: 'u' is missing or not a number"] },
+      { item: 1, admission: "admissible", reasons: [] },
+    ]);
+    expect(r.record.combine!.ranking).toEqual([{ item: 1, value: 5 }]);
     const none = await run(def, { a: ok({ v: 1 }), b: ok({ u: "5" }) });
-    expect(none.result).toMatchObject({ outcome: "rejected", reason: "rank: no admissible item has a numeric 'u'" });
+    expect(none.result).toMatchObject({ outcome: "rejected", reason: "no item is admissible" });
   });
 
   it("collects every admissible item into one unit", async () => {
@@ -151,16 +168,16 @@ describe("combine and select", () => {
   });
 
   it("maps named tails and paths into one object", async () => {
-    const def = edge(["a", "b"], ["d"], { combine: { kind: "map", fields: { plan: "a", code: "b.src.main" } } });
+    const def = edge(["a", "b"], ["d"], { combine: { kind: "map", fields: { plan: { tail: 0 }, code: { tail: 1, path: "src.main" } } } });
     const r = await run(def, { a: ok({ step: 1 }), b: ok({ src: { main: "x = 1" } }) });
     expect(delivered(r)).toEqual({ d: { plan: { step: 1 }, code: "x = 1" } });
     expect(r.record.combine!.units[0]!.sources).toEqual([0, 1]);
   });
 
   it("fails the firing when a map path does not resolve, and delivers nothing", async () => {
-    const def = edge(["a", "b"], ["d"], { combine: { kind: "map", fields: { plan: "a", code: "b.src.main" } } });
+    const def = edge(["a", "b"], ["d"], { combine: { kind: "map", fields: { plan: { tail: 0 }, code: { tail: 1, path: "src.main" } } } });
     const r = await run(def, { a: ok({ step: 1 }), b: ok({ src: {} }) });
-    expect(r.result).toMatchObject({ outcome: "failed", reason: "map: 'b.src.main' does not resolve in the value of b" });
+    expect(r.result).toMatchObject({ outcome: "failed", reason: "map: 'src.main' does not resolve in the value of b" });
     expect(delivered(r)).toEqual({ d: "blocked" });
   });
 });
@@ -177,9 +194,16 @@ describe("distribute", () => {
     const sources = { p1: ok({ ok: true, n: 1 }), p2: ok({ ok: false, n: 2 }), p3: ok({ ok: true, n: 3 }) };
     const skip = await run(edge(["p1", "p2", "p3"], ["c1", "c2", "c3"], { admit, distribute: { kind: "per-item", on_short: "skip" } }), sources);
     expect(delivered(skip)).toEqual({ c1: { ok: true, n: 1 }, c2: "skipped", c3: { ok: true, n: 3 } });
+    expect(skip.result.deliveries[1]!.reason).toBe("tail p2 rejected: predicate ok eq true: got false");
     const fail = await run(edge(["p1", "p2", "p3"], ["c1", "c2", "c3"], { admit, distribute: { kind: "per-item", on_short: "fail" } }), sources);
-    expect(fail.result).toMatchObject({ outcome: "failed", reason: "per-item has no unit for c2 (on_short: fail)" });
+    expect(fail.result).toMatchObject({ outcome: "failed", reason: "per-item has no unit for c2 (tail p2 rejected: predicate ok eq true: got false); on_short is fail" });
     expect(delivered(fail)).toEqual({ c1: "blocked", c2: "blocked", c3: "blocked" });
+  });
+
+  it("names the failed source as the reason a head got no unit", async () => {
+    const admit = { accepts: "none" as const, predicates: [], validators: [], require: "any" as const };
+    const r = await run(edge(["p1", "p2"], ["c1", "c2"], { admit, distribute: { kind: "per-item", on_short: "skip" } }), { p1: ok({ n: 1 }), p2: failed });
+    expect(r.result.deliveries[1]).toEqual({ head: "c2", status: "skipped", reason: "tail p2 failed: driver_error: boom" });
   });
 
   it("many-to-many: three tails, rank, top-2, per-item to two heads, all recorded", async () => {
@@ -254,6 +278,30 @@ describe("stage programs and validators (real subprocess)", () => {
     const def = edge(["a", "b"], ["d"], { combine: { kind: "program", command: ["python3", "-c", "import time; time.sleep(30)"], wall_seconds: 1 } });
     const { result } = await run(def, sources);
     expect(result).toMatchObject({ outcome: "failed", reason: "combine program exceeded its wall-time limit of 1 s" });
+  });
+
+  const program = (code: string) => ({ kind: "program" as const, command: ["python3", "-c", `import json,os; i=json.load(open(os.environ['PELAGUS_INPUT'])); json.dump(${code}, open(os.environ['PELAGUS_OUTPUT'],'w'))`], wall_seconds: 30 });
+  const three = { a: ok({ n: 1 }), b: ok({ n: 2 }), c: ok({ n: 3 }) };
+
+  it("uses a select program's choice, in its order", async () => {
+    const def = edge(["a", "b", "c"], ["x", "y"], { select: program("{'selected': [2, 0]}"), distribute: { kind: "per-item", on_short: "fail" }, combine: { kind: "rank", field: "n", order: "min" } });
+    expect(delivered(await run(def, three))).toEqual({ x: { n: 3 }, y: { n: 1 } });
+  });
+
+  it.each([
+    ["a duplicate index", "{'selected': [0, 0]}", "select program chose unit 0, which does not exist or is chosen twice"],
+    ["an index out of range", "{'selected': [5]}", "select program chose unit 5, which does not exist or is chosen twice"],
+  ])("fails the firing when a select program gives %s", async (_name, code, reason) => {
+    const def = edge(["a", "b", "c"], ["d"], { combine: { kind: "collect" }, select: program(code) });
+    expect((await run(def, three)).result).toMatchObject({ outcome: "failed", reason });
+  });
+
+  it("uses a distribute program's deliveries, skipping a head it leaves out, and fails on an unknown head", async () => {
+    const def = (code: string) => edge(["input"], ["x", "y"], { distribute: program(code) });
+    const r = await run(def("{'deliveries': {'y': i['units'][0]['value']}}"), { input: ok({ n: 7 }) });
+    expect(delivered(r)).toEqual({ x: "skipped", y: { n: 7 } });
+    const bad = await run(def("{'deliveries': {'z': 1}}"), { input: ok({ n: 7 }) });
+    expect(bad.result).toMatchObject({ outcome: "failed", reason: "distribute program delivered to z, which are not heads" });
   });
 
   it("uses a combine program's units", async () => {

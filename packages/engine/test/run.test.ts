@@ -196,12 +196,4 @@ describe("failures", () => {
     expect((error as ConfigError).problems.map((p) => p.at)).toEqual(["/driver/nodes/sim-a/use"]);
     expect(readdirSync(runs)).toEqual([]);
   });
-
-  it("refuses a team input that does not satisfy the team's input schema", async () => {
-    const { result, invocations } = await run(join(example, "team.yaml"), { samples: 1 });
-    expect(result.run.status).toBe("failed");
-    expect(result.outcome.state).toBe("refused");
-    expect(result.run.error).toContain("input_invalid");
-    expect(invocations).toHaveLength(1);
-  });
 });

@@ -111,9 +111,6 @@ export const CombineResult = closed({
       description: "Ranked items, best first, with the value they were ranked by.",
     }),
   ),
-  rejected: Type.Array(closed({ item: Type.Integer({ minimum: 0 }), reason: Type.String() }), {
-    description: "Items that combine could not use, with the reason.",
-  }),
 });
 export type CombineResult = Static<typeof CombineResult>;
 

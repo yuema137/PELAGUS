@@ -1,22 +1,42 @@
-/** Select: chooses units by index, keeping their combine order. */
+/**
+ * Select: chooses units by index, keeping their combine order. Each kind is
+ * one descriptor; a new kind is one more entry in `kinds`.
+ */
 import { type Select, SelectProgramOutput, type Unit } from "@pelagus/spec";
 import { runStageProgram } from "./stage-program.js";
 import { type StageContext, StageError } from "./types.js";
 
-export async function select(spec: Select, units: Unit[], context: StageContext): Promise<number[]> {
-  const indices = units.map((_, i) => i);
-  switch (spec.kind) {
-    case "all":
-      return indices;
-    case "first":
-      return indices.slice(0, 1);
-    case "top-k":
-      return indices.slice(0, spec.k);
-    case "program": {
-      const { selected } = (await runStageProgram("select", spec, { units }, SelectProgramOutput, context)) as { selected: number[] };
-      const wrong = selected.find((i, at) => i >= units.length || selected.indexOf(i) !== at);
-      if (wrong !== undefined) throw new StageError(`select program chose unit ${wrong}, which does not exist or is chosen twice`);
-      return selected;
-    }
-  }
+export interface SelectKind<S extends Select = Select> {
+  /** The most units it keeps of `units` (undefined: unknown until the run). */
+  maxUnits(spec: S, units: number | undefined): number | undefined;
+  /** It chooses by rank, so combine must yield a ranking. */
+  needsRanking: boolean;
+  run(spec: S, units: Unit[], context: StageContext): Promise<number[]>;
+}
+
+type Kinds = { [K in Select["kind"]]: SelectKind<Extract<Select, { kind: K }>> };
+
+const indices = (units: Unit[]) => units.map((_, i) => i);
+const atMost = (n: number, units: number | undefined) => (units === undefined ? n : Math.min(n, units));
+
+const kinds: Kinds = {
+  all: { maxUnits: (_s, units) => units, needsRanking: false, run: async (_s, units) => indices(units) },
+  first: { maxUnits: (_s, units) => atMost(1, units), needsRanking: false, run: async (_s, units) => indices(units).slice(0, 1) },
+  "top-k": { maxUnits: (s, units) => atMost(s.k, units), needsRanking: true, run: async (s, units) => indices(units).slice(0, s.k) },
+  program: { maxUnits: () => undefined, needsRanking: false, run: selectProgram },
+};
+
+export function selectKind(spec: Select): SelectKind {
+  return kinds[spec.kind] as SelectKind;
+}
+
+export function select(spec: Select, units: Unit[], context: StageContext): Promise<number[]> {
+  return selectKind(spec).run(spec, units, context);
+}
+
+async function selectProgram(spec: Extract<Select, { kind: "program" }>, units: Unit[], context: StageContext): Promise<number[]> {
+  const { selected } = (await runStageProgram("select", spec, { units }, SelectProgramOutput, context)) as { selected: number[] };
+  const wrong = selected.find((i, at) => i >= units.length || selected.indexOf(i) !== at);
+  if (wrong !== undefined) throw new StageError(`select program chose unit ${wrong}, which does not exist or is chosen twice`);
+  return selected;
 }

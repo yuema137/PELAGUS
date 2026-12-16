@@ -1,31 +1,103 @@
 /**
  * Distribute: decides what each head receives from the chosen units. It never
- * truncates: more units than heads fails the firing.
+ * truncates: more units than heads fails the firing. Each kind is one
+ * descriptor; a new kind is one more entry in `kinds`.
  */
-import { type CanonicalHyperedge, type Delivery, DistributeProgramOutput, type Unit } from "@pelagus/spec";
+import { type CanonicalDistribute, type Delivery, DistributeProgramOutput, type Unit } from "@pelagus/spec";
 import { runStageProgram } from "./stage-program.js";
 import { type StageContext, StageError } from "./types.js";
 
-/** Per head, delivered with a value or skipped with a reason. */
-export type Distribution = { ok: true; deliveries: Delivery[] } | { ok: false; outcome: "failed"; reason: string };
+/** Per head, delivered with a value or skipped with a reason; or the reason the firing fails. */
+export type Distribution = { ok: true; deliveries: Delivery[] } | { ok: false; reason: string };
 
-export async function distribute(hyperedge: CanonicalHyperedge, units: Unit[], context: StageContext): Promise<Distribution> {
-  const heads = hyperedge.to.map((e) => e.instance);
-  const spec = hyperedge.distribute;
-  switch (spec.kind) {
-    case "single":
-      return oneUnit(units, "single", (unit) => [{ head: heads[0]!, status: "delivered", value: unit.value }]);
-    case "replicate":
-      return oneUnit(units, "replicate", (unit) => heads.map((head) => ({ head, status: "delivered", value: withAdditions(unit.value, spec.with[head]) })));
-    case "per-item":
-      return perItem(hyperedge, heads, units, spec.on_short);
-    case "program":
-      return distributeProgram(heads, units, spec, context);
-  }
+/** What the earlier stages of a hyperedge can hand to distribute, as known when the team loads. */
+export interface Shape {
+  tails: number;
+  heads: string[];
+  /** The most units combine and select can yield; undefined when only the run can tell. */
+  units: number | undefined;
+  /** Units keep their tail's position (see the combine descriptors). */
+  keepsPosition: boolean;
+}
+
+/** Where units go at run time. */
+export interface Placement {
+  heads: string[];
+  keepsPosition: boolean;
+  /** Why the head at position k has no unit, naming the cause. */
+  holeReason(k: number): string;
+}
+
+/** A problem with a distribute stage; `at` is its place relative to the stage. */
+export interface ShapeProblem {
+  message: string;
+  fix: string;
+  at?: string[];
+}
+
+export interface DistributeKind<S extends CanonicalDistribute = CanonicalDistribute> {
+  /** It hands the one unit to its heads unchanged, so admit may default to the heads' schemas. */
+  passesUnit(spec: S): boolean;
+  /** What cannot work for this shape, as { message, fix }; checked when the team loads. */
+  problems(spec: S, shape: Shape): ShapeProblem[];
+  run(spec: S, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution>;
+}
+
+type Kinds = { [K in CanonicalDistribute["kind"]]: DistributeKind<Extract<CanonicalDistribute, { kind: K }>> };
+
+const kinds: Kinds = {
+  single: {
+    passesUnit: () => true,
+    problems: (_s, shape) => [
+      ...(shape.heads.length !== 1 ? [{ message: `single delivers to one head, but there are ${shape.heads.length}`, fix: "use replicate or per-item" }] : []),
+      ...oneUnitProblems("single", shape),
+    ],
+    run: async (_s, units, placement) => oneUnit(units, "single", (unit) => [{ head: placement.heads[0]!, status: "delivered", value: unit.value }]),
+  },
+  replicate: {
+    passesUnit: (s) => Object.keys(s.with).length === 0,
+    problems: (s, shape) => [
+      ...Object.keys(s.with)
+        .filter((head) => !shape.heads.includes(head))
+        .map((head) => ({ message: `'${head}' is not a head of this hyperedge`, fix: `use one of: ${shape.heads.join(", ")}`, at: ["with", head] })),
+      ...oneUnitProblems("replicate", shape),
+    ],
+    run: async (s, units, placement) =>
+      oneUnit(units, "replicate", (unit) => placement.heads.map((head) => ({ head, status: "delivered", value: withAdditions(unit.value, s.with[head]) }))),
+  },
+  "per-item": {
+    passesUnit: () => false,
+    problems: (_s, shape) => {
+      const heads = shape.heads.length;
+      if (shape.keepsPosition && shape.tails !== heads) {
+        return [{ message: `per-item pairs tail i with head i here, but there are ${shape.tails} tails and ${heads} heads`, fix: "list as many tails as heads" }];
+      }
+      if (shape.units !== undefined && shape.units > heads) {
+        return [{ message: `per-item can receive up to ${shape.units} units for ${heads} heads`, fix: `select at most ${heads} units (keep: ${heads})` }];
+      }
+      return [];
+    },
+    run: async (s, units, placement) => perItem(units, placement, s.on_short),
+  },
+  program: { passesUnit: () => false, problems: () => [], run: distributeProgram },
+};
+
+export function distributeKind(spec: CanonicalDistribute): DistributeKind {
+  return kinds[spec.kind] as DistributeKind;
+}
+
+export function distribute(spec: CanonicalDistribute, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
+  return distributeKind(spec).run(spec, units, placement, context);
+}
+
+/** A kind that delivers one unit cannot follow stages that may yield more; unknown counts are checked at run time. */
+function oneUnitProblems(kind: string, shape: Shape): ShapeProblem[] {
+  if (shape.units === undefined || shape.units <= 1) return [];
+  return [{ message: `${kind} delivers one unit, but combine and select can produce up to ${shape.units} units`, fix: "add keep: 1 (with rank), select: first, or collect" }];
 }
 
 function oneUnit(units: Unit[], kind: string, deliver: (unit: Unit) => Delivery[]): Distribution {
-  if (units.length !== 1) return { ok: false, outcome: "failed", reason: `${kind} delivers one unit, but ${units.length} were selected` };
+  if (units.length !== 1) return { ok: false, reason: `${kind} delivers one unit, but ${units.length} were selected` };
   return { ok: true, deliveries: deliver(units[0]!) };
 }
 
@@ -39,33 +111,35 @@ function withAdditions(value: unknown, additions: object | undefined): unknown {
 }
 
 /**
- * After `pass`, tail i pairs with head i: a tail whose item was filtered leaves
- * a hole at its own position, so one producer's result never reaches another
- * producer's consumer. After any other combine, the k-th unit goes to head k.
+ * When units keep their tail's position, tail i pairs with head i and a tail
+ * whose item was dropped leaves a hole at its own position, so one producer's
+ * result never reaches another producer's consumer. Otherwise the k-th unit
+ * goes to head k.
  */
-function perItem(hyperedge: CanonicalHyperedge, heads: string[], units: Unit[], onShort: "fail" | "skip"): Distribution {
-  if (units.length > heads.length) return { ok: false, outcome: "failed", reason: `per-item has ${units.length} units for ${heads.length} heads` };
-  const byPosition = hyperedge.combine.kind === "pass";
-  const unitFor = (k: number) => (byPosition ? units.find((u) => u.sources[0] === k) : units[k]);
+function perItem(units: Unit[], placement: Placement, onShort: "fail" | "skip"): Distribution {
+  const { heads } = placement;
+  if (units.length > heads.length) return { ok: false, reason: `per-item has ${units.length} units for ${heads.length} heads` };
+  const unitFor = (k: number) => (placement.keepsPosition ? units.find((u) => u.sources[0] === k) : units[k]);
   const deliveries: Delivery[] = heads.map((head, k) => {
     const unit = unitFor(k);
-    return unit ? { head, status: "delivered", value: unit.value } : { head, status: "skipped", reason: `no unit for head ${k + 1} (${head})` };
+    return unit ? { head, status: "delivered", value: unit.value } : { head, status: "skipped", reason: placement.holeReason(k) };
   });
   const holes = deliveries.filter((d) => d.status === "skipped");
   if (holes.length > 0 && onShort === "fail") {
-    return { ok: false, outcome: "failed", reason: `per-item has no unit for ${holes.map((d) => d.head).join(", ")} (on_short: fail)` };
+    return { ok: false, reason: `per-item has no unit for ${holes.map((d) => `${d.head} (${d.reason})`).join(", ")}; on_short is fail` };
   }
   return { ok: true, deliveries };
 }
 
-async function distributeProgram(heads: string[], units: Unit[], spec: { command: string[]; wall_seconds?: number; kind: "program" }, context: StageContext): Promise<Distribution> {
+async function distributeProgram(spec: Extract<CanonicalDistribute, { kind: "program" }>, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
+  const { heads } = placement;
   const output = (await runStageProgram("distribute", spec, { units, heads }, DistributeProgramOutput, context)) as { deliveries: Record<string, unknown> };
   const unknown = Object.keys(output.deliveries).filter((h) => !heads.includes(h));
   if (unknown.length > 0) throw new StageError(`distribute program delivered to ${unknown.join(", ")}, which are not heads`);
   return {
     ok: true,
     deliveries: heads.map((head) =>
-      head in output.deliveries ? { head, status: "delivered", value: output.deliveries[head] } : { head, status: "skipped", reason: "the distribute program gave it nothing" },
+      Object.hasOwn(output.deliveries, head) ? { head, status: "delivered", value: output.deliveries[head] } : { head, status: "skipped", reason: "the distribute program gave it nothing" },
     ),
   };
 }

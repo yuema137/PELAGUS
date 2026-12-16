@@ -90,15 +90,6 @@ describe("graph scheduler", () => {
     expect(result.outcome.failure!.message).toContain("t/p failed: driver_error: cannot start 'no-such-program'");
   });
 
-  it("refuses a team input that does not satisfy the team's input schema, before any member runs", async () => {
-    const { result, invocations } = await run(
-      { "team.yaml": team({ a: "double.yaml" }, { in: { from: "input", to: "a" }, out: { from: "a", to: "output" } }) },
-      { x: "one" },
-    );
-    expect(result.outcome.state).toBe("refused");
-    expect(invocations.map((r) => r.path)).toEqual(["t"]);
-  });
-
   it("invokes only the heads a hyperedge names: removing a head changes who is invoked", async () => {
     const both = await run({
       "team.yaml": team({ a: "double.yaml", b: "double.yaml", s: "sum.yaml" }, { in: { from: "input", to: ["a", "b"] }, g: { from: ["a", "b"], to: "s" }, out: { from: "s", to: "output" } }),

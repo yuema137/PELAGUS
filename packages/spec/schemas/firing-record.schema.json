@@ -291,8 +291,7 @@
                   "const": "pass"
                 }
               },
-              "additionalProperties": false,
-              "description": "One unit per admissible item, in declared order."
+              "additionalProperties": false
             },
             {
               "type": "object",
@@ -305,8 +304,7 @@
                   "const": "collect"
                 }
               },
-              "additionalProperties": false,
-              "description": "One unit { items: [...] } holding every admissible item."
+              "additionalProperties": false
             },
             {
               "type": "object",
@@ -323,15 +321,27 @@
                   "type": "object",
                   "patternProperties": {
                     "^.*$": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
-                      "description": "A tail id or role, optionally followed by a dotted path into its value."
+                      "type": "object",
+                      "required": [
+                        "tail"
+                      ],
+                      "properties": {
+                        "tail": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "path": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                          "description": "Dotted path into a JSON object, for example metrics.score."
+                        }
+                      },
+                      "additionalProperties": false
                     }
                   }
                 }
               },
-              "additionalProperties": false,
-              "description": "One unit assembled field by field from named tails."
+              "additionalProperties": false
             },
             {
               "type": "object",
@@ -363,8 +373,7 @@
                   ]
                 }
               },
-              "additionalProperties": false,
-              "description": "One unit per item, ordered by a numeric field; ties keep declared order."
+              "additionalProperties": false
             },
             {
               "type": "object",
@@ -394,8 +403,7 @@
               "additionalProperties": false,
               "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
             }
-          ],
-          "description": "a combine kind: pass, collect, map, rank or program"
+          ]
         },
         "select": {
           "anyOf": [
@@ -730,8 +738,7 @@
     "combine": {
       "type": "object",
       "required": [
-        "units",
-        "rejected"
+        "units"
       ],
       "properties": {
         "units": {
@@ -776,27 +783,6 @@
             "additionalProperties": false
           },
           "description": "Ranked items, best first, with the value they were ranked by."
-        },
-        "rejected": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "item",
-              "reason"
-            ],
-            "properties": {
-              "item": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "additionalProperties": false
-          },
-          "description": "Items that combine could not use, with the reason."
         }
       },
       "additionalProperties": false

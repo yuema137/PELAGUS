@@ -8,7 +8,7 @@ import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
 import type { SchemaValidator } from "../validate.js";
 import { admit } from "./admit.js";
-import { combine } from "./combine.js";
+import { combine, combineKind } from "./combine.js";
 import { distribute } from "./distribute.js";
 import { buildItems, checkRequire } from "./items.js";
 import { select } from "./select.js";
@@ -87,7 +87,7 @@ async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusi
   const required = checkRequire(h, draft.items, sourceOf);
   if (!required.met) return everyHead(request, "not_fired", required.heads, required.reason, required.cause);
 
-  draft.admissions = await admit(draft.items, h.admit, hyperedge.accepts, context);
+  draft.admissions = await admit(draft.items, h, hyperedge.accepts, context);
   const admissible = draft.items.filter((i) => draft.admissions[i.index]!.admission === "admissible");
   if (admissible.length === 0) return everyHead(request, "rejected", "skipped", "no item is admissible");
 
@@ -99,9 +99,23 @@ async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusi
   if (draft.selection.length === 0) return everyHead(request, "rejected", "skipped", "no unit is selected");
 
   const chosen = draft.selection.map((i) => combined.result.units[i]!);
-  const distribution = await distribute(h, chosen, context);
+  const keepsPosition = combineKind(h.combine).keepsPosition;
+  const placement = { heads: h.to.map((e) => e.instance), keepsPosition, holeReason: holeReason(draft, keepsPosition, chosen.length) };
+  const distribution = await distribute(h.distribute, chosen, placement, context);
   if (!distribution.ok) return everyHead(request, "failed", "blocked", distribution.reason);
   return checkDeliveries(request, distribution.deliveries);
+}
+
+/** Why head k got no unit: the cause at its own tail when units keep position, else too few units. */
+function holeReason(draft: Draft, keepsPosition: boolean, units: number): (k: number) => string {
+  return (k) => {
+    const item = draft.items[k];
+    if (!keepsPosition || !item) return `only ${units} unit(s) for this head's position ${k + 1}`;
+    const admission = draft.admissions[k]!;
+    if (item.state !== "succeeded") return `tail ${item.instance} ${item.state}${item.failure ? `: ${item.failure.class}: ${item.failure.message}` : ""}`;
+    if (admission.admission === "rejected") return `tail ${item.instance} rejected: ${admission.reasons.join("; ")}`;
+    return `tail ${item.instance} was not selected`;
+  };
 }
 
 /** Every delivery must fit its head's input schema; one that does not fails the firing and nothing is delivered. */

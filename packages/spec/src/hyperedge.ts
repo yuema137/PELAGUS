@@ -144,6 +144,20 @@ export const Combine = Type.Union(
 );
 export type Combine = Static<typeof Combine>;
 
+/** A `map` field in canonical form: the tail by its position in `from`, and an optional path in its value. */
+export const MapSource = closed({ tail: Type.Integer({ minimum: 0 }), path: Type.Optional(FieldPath) });
+export type MapSource = Static<typeof MapSource>;
+
+/** Combine in canonical form: `map` names its tails by position, resolved once when the team loads. */
+export const CanonicalCombine = Type.Union([
+  closed({ kind: Type.Literal("pass") }),
+  closed({ kind: Type.Literal("collect") }),
+  closed({ kind: Type.Literal("map"), fields: Type.Record(Type.String({ minLength: 1 }), MapSource) }),
+  closed({ kind: Type.Literal("rank"), field: FieldPath, order: Type.Union([Type.Literal("min"), Type.Literal("max")]) }),
+  StageProgram,
+]);
+export type CanonicalCombine = Static<typeof CanonicalCombine>;
+
 export const Select = Type.Union(
   [
     closed({ kind: Type.Literal("all") }, "Every unit."),
@@ -216,7 +230,7 @@ export const CanonicalHyperedge = closed({
   to: Type.Array(CanonicalEndpoint, { minItems: 1 }),
   when: When,
   admit: CanonicalAdmit,
-  combine: Combine,
+  combine: CanonicalCombine,
   select: Select,
   distribute: CanonicalDistribute,
 });
