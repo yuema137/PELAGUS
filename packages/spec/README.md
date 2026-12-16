@@ -168,7 +168,9 @@ canonical unions), the stage's module in `packages/engine/src/firing/`
 (`combine.ts`, `select.ts` or `distribute.ts`: one descriptor entry), the
 regenerated `packages/spec/schemas/*.schema.json` (`npm run schemas`), and this
 page. `packages/engine/src/load/canonical.ts` changes only if the kind becomes
-the default for an omitted stage or gets a shorthand.
+the default for an omitted stage or gets a shorthand, and
+`packages/engine/src/load/schema-problems.ts` only if the kind is one of those
+listed above as not supported yet (its name leaves that list).
 
 ### Checks when the team loads
 
