@@ -1,0 +1,63 @@
+/** Reading manifest and schema files. A failure is a problem in the list, never a crash. */
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { SchemaRef } from "@pelagus/spec";
+import { parse as parseYaml } from "yaml";
+import { schemaErrors } from "../validate.js";
+import { type Findings } from "./problems.js";
+
+/** Where a file was named, so a missing file is reported at the reference. */
+export interface Reference {
+  file: string;
+  at: string;
+}
+
+export function readManifest(file: string, ref: Reference | undefined, findings: Findings): unknown {
+  if (!existsSync(file)) {
+    const where = ref ?? { file, at: "/" };
+    findings.problem(where.file, where.at, `node file ${file} does not exist`, "correct the path; it is relative to the manifest that names it");
+    return undefined;
+  }
+  try {
+    return parseYaml(readFileSync(file, "utf8"));
+  } catch (err) {
+    findings.problem(file, "/", `not readable as YAML: ${firstLine(err)}`, "fix the YAML syntax at the reported line");
+    return undefined;
+  }
+}
+
+/** Resolves a schema reference. `any` gives the empty schema; the caller records it as a loose point. */
+export function resolveSchema(ref: SchemaRef, dir: string, where: Reference, findings: Findings): object | undefined {
+  if (ref === "any") return {};
+  const schema = typeof ref === "string" ? readSchemaFile(resolve(dir, ref), where, findings) : ref;
+  if (!schema) return undefined;
+  try {
+    schemaErrors(schema, null);
+  } catch (err) {
+    findings.problem(where.file, where.at, `not a usable JSON Schema: ${firstLine(err)}`, "correct the schema");
+    return undefined;
+  }
+  return schema;
+}
+
+function readSchemaFile(file: string, where: Reference, findings: Findings): object | undefined {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    findings.problem(where.file, where.at, `schema file ${file} cannot be read`, "correct the path; it is relative to this manifest");
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed;
+    findings.problem(file, "/", "a JSON Schema must be a JSON object", "make the file a JSON object");
+  } catch (err) {
+    findings.problem(file, "/", `not valid JSON: ${firstLine(err)}`, "fix the JSON syntax");
+  }
+  return undefined;
+}
+
+function firstLine(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).split("\n")[0]!;
+}

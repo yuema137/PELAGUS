@@ -1,12 +1,17 @@
 #!/usr/bin/env node
-/** Command-line entry point: `pelagus run <manifest> [--input <file>] [--runs <dir>]`. */
+/**
+ * Command-line entry point:
+ *   pelagus run <manifest> [--input <file>] [--runs <dir>]
+ *   pelagus review <manifest>
+ */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfigError } from "./errors.js";
+import { review } from "./review.js";
 import { runTeam } from "./run.js";
 
-const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]";
+const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]\n       pelagus review <manifest.yaml>";
 
 function main(argv: string[]): number {
   const { positionals, values } = parseArgs({
@@ -15,6 +20,7 @@ function main(argv: string[]): number {
     options: { input: { type: "string" }, runs: { type: "string", default: "runs" }, help: { type: "boolean" } },
   });
   const [command, manifest] = positionals;
+  if (command === "review" && manifest) return review(manifest, (line) => console.log(line));
   if (values.help || command !== "run" || !manifest) {
     console.error(USAGE);
     return values.help ? 0 : 2;
