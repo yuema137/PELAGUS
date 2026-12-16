@@ -69,8 +69,10 @@ one (at most `attempts` such failures are retried).
 `pelagus run` handles Ctrl-C (SIGINT) and SIGTERM: it stops the programs the run
 started, records the run as failed with `interrupted by SIGINT` (or
 `SIGTERM`), and exits with 130 (or 143). A library caller of `runTeam` gets the
-same behaviour with the option `exitOnSignal: true`; without it, the engine
-installs no signal handlers.
+same behaviour with the option `exitOnSignal: true`, which also exits the
+process. Without it the engine installs no signal handlers, and a library
+caller currently has no way to stop the programs of a run in progress; an abort
+signal in the run options is a planned follow-up.
 
 The forms of manifests and records are described in
 [`@pelagus/spec`](../spec). See [`examples/best-of-three`](../../examples/best-of-three)

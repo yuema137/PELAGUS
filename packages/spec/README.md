@@ -127,7 +127,8 @@ turned into "nothing to do".
 `admit: open` means `accepts: none` and is listed by `pelagus review` as a
 loose point. Admit checks, in order: `accepts`, the predicates, what the
 combine kind needs of each value (`rank` needs a number at its field), and the
-validators. An item that fails a check is `rejected`: it appears once in the
+validators. Every reason from the first three is recorded; the validators run
+only on items that passed them. An item that fails a check is `rejected`: it appears once in the
 record's admissions, with its value and reasons, and is left out; it never
 blocks. If no item is admissible, the firing is `rejected` and its heads are
 `skipped`.
@@ -155,10 +156,19 @@ program instead: `{ kind: program, command, wall_seconds }`. It reads
 not when the team loads. `concat`, `threshold`, `split` and `project` are not
 supported yet.
 
-Each kind is described once, next to its implementation in the engine: how
-many units it can yield, whether units keep their tail's position, whether it
-ranks, and what it reads. The load checks read those descriptions, so a new
-kind is one entry there and one in these types.
+A combine program's unit may cite only admissible items, each once, and a
+select program may reorder units; anything else is a stage error.
+
+Each kind is described once, next to its implementation in the engine: its
+canonical form, how many units it can yield, whether units keep their tail's
+position, whether it ranks, what it reads and needs of each value, and its load
+problems. A new kind of a stage changes exactly these files:
+`packages/spec/src/hyperedge.ts` (its member schema, added to the authored and
+canonical unions), the stage's module in `packages/engine/src/firing/`
+(`combine.ts`, `select.ts` or `distribute.ts`: one descriptor entry), the
+regenerated `packages/spec/schemas/*.schema.json` (`npm run schemas`), and this
+page. `packages/engine/src/load/canonical.ts` changes only if the kind becomes
+the default for an omitted stage or gets a shorthand.
 
 ### Checks when the team loads
 
@@ -168,11 +178,24 @@ one hyperedge (teams have no loops yet); a cycle; a sequence out of order;
 combine or distribute that must be stated; a number of units that cannot fit
 the heads; `top-k` without a ranking; fields that a closed output schema does
 not have; and a tail whose output schema can never satisfy `accepts`. That last
-check only claims "cannot" when it can prove it from the two schemas; a schema
-that uses a keyword the check does not follow (for example `patternProperties`
-or `allOf`) gives "unknown", and the check at run time decides. A keyword JSON
+check says "cannot" only when every value the tail's output schema allows fails
+`accepts`. It follows three rules: the two schemas declare types that share no
+value; or the output can only be an object, is closed, and lacks a property
+`accepts` requires; or the output can only be an object, requires a property,
+and that property's schema cannot satisfy the one `accepts` gives it. Anything
+else is "unknown", including a schema that uses a keyword the check does not
+follow (for example `patternProperties` or `allOf`), and the check at run time
+decides. A keyword JSON
 Schema does not define (a misspelling such as `requird`) is allowed but listed
 as a loose point.
+
+### One `$id`, one schema
+
+Within one team (one load), an `$id` names one schema. Two schemas with the
+same `$id` and the same content, such as one file used in several places or
+one schema written inline twice, are that one schema. Two with different
+content are refused at load, naming both places. Teams loaded apart, even in
+one process, do not affect each other.
 
 ## Team
 
