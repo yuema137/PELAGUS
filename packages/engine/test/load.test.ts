@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { compat } from "../src/load/compat.js";
+import { compat, propertySchema, subSchema } from "../src/load/compat.js";
+import { createValidator } from "../src/validate.js";
 import { loadManifest } from "../src/load/index.js";
 import { review } from "../src/review.js";
 import { numbers, programNode, removeTempDirs, teamNode, writeFiles } from "./fixtures.js";
@@ -364,6 +365,46 @@ describe("static compatibility", () => {
     }));
   it("is unknown when a schema uses a composition keyword", () =>
     expect(compat({ anyOf: [{ type: "string" }] }, { type: "object" })).toEqual({ verdict: "unknown" }));
+});
+
+describe("static compatibility never says cannot when a value satisfies both", () => {
+  const str = { type: "string" };
+  const num = { type: "number" };
+  // [name, producer, consumer, a value written by hand]
+  const pairs: [string, object, object, unknown][] = [
+    ["optional property of clashing types", { type: "object", properties: { x: str } }, { type: "object", properties: { x: num } }, {}],
+    ["closed schema without a type, against a required property", { additionalProperties: false, properties: { a: {} } }, { required: ["x"] }, 5],
+    ["closed schema that may be null", { type: ["object", "null"], additionalProperties: false, properties: { a: {} } }, { required: ["x"] }, null],
+    ["nested optional property of clashing types", { type: "object", properties: { m: { type: "object", properties: { s: str } } } }, { type: "object", properties: { m: { type: "object", properties: { s: { type: "integer" } } } } }, { m: {} }],
+    ["optional null against number", { type: "object", properties: { x: { type: "null" } } }, { type: "object", properties: { x: num } }, {}],
+    ["required in the consumer only", { type: "object", properties: { x: str } }, { type: "object", required: ["x"], properties: { x: str } }, { x: "a" }],
+    ["integer against number", { type: "integer" }, num, 3],
+    ["closed object that declares the required property", numbers("x"), { type: "object", required: ["x"] }, { x: 1 }],
+  ];
+  it.each(pairs)("%s", (_name, producer, consumer, witness) => {
+    const schemas = createValidator();
+    expect(schemas.check(producer, witness).ok && schemas.check(consumer, witness).ok).toBe(true);
+    expect(compat(producer, consumer).verdict).not.toBe("cannot");
+  });
+
+  it("still says cannot when every produced value fails", () => {
+    const required = { type: "object", required: ["x"], properties: { x: str }, additionalProperties: false };
+    expect(compat(required, { type: "object", properties: { x: num } })).toEqual({ verdict: "cannot", reason: "'x' is string, but number is needed" });
+    expect(compat(str, num)).toEqual({ verdict: "cannot", reason: "the output is string, but number is needed" });
+    expect(compat({ type: "object", additionalProperties: false, properties: { a: {} } }, { required: ["x"] })).toEqual({
+      verdict: "cannot",
+      reason: "required property 'x' is not in the closed output schema",
+    });
+  });
+});
+
+describe("property schemas are read from own properties only", () => {
+  const schema = JSON.parse('{"type":"object","properties":{"x":{"type":"number"}}}') as object;
+  it.each(["__proto__", "constructor", "toString"])("%s is not a declared property", (name) => {
+    expect(propertySchema(schema, name)).toBeUndefined();
+  });
+  it("finds a declared one", () => expect(propertySchema(schema, "x")).toEqual({ type: "number" }));
+  it("does not take __proto__ for a field of a closed schema", () => expect(subSchema(numbers("x"), "__proto__")).toEqual({ absent: true }));
 });
 
 describe("pelagus review", () => {
