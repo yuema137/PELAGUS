@@ -8,7 +8,7 @@
  * the same hand-off load to the same canonical definition.
  */
 import Type, { type Static } from "typebox";
-import { closed, Command, FieldPath, Identifier, keyedById, SchemaRef, WallSeconds } from "./common.js";
+import { closed, Command, FieldPath, Identifier, keyedById, SchemaRef, Sources, WallSeconds } from "./common.js";
 
 // ---------------------------------------------------------------- endpoints
 
@@ -69,14 +69,16 @@ export type Predicate = Static<typeof Predicate>;
 export const Validator = closed({
   id: Identifier,
   command: Command,
+  sources: Type.Optional(Sources),
   wall_seconds: Type.Optional(WallSeconds),
 });
 export type Validator = Static<typeof Validator>;
 
-/** A validator in canonical form: the loader always writes its wall-time limit. */
+/** A validator in canonical form: the loader always writes its sources and its wall-time limit. */
 export const CanonicalValidator = closed({
   id: Identifier,
   command: Command,
+  sources: Sources,
   wall_seconds: WallSeconds,
 });
 export type CanonicalValidator = Static<typeof CanonicalValidator>;
@@ -123,14 +125,14 @@ export type CanonicalAdmit = Static<typeof CanonicalAdmit>;
 
 /** Any stage may name a program instead of a built-in kind. */
 export const StageProgram = closed(
-  { kind: Type.Literal("program"), command: Command, wall_seconds: Type.Optional(WallSeconds) },
+  { kind: Type.Literal("program"), command: Command, sources: Type.Optional(Sources), wall_seconds: Type.Optional(WallSeconds) },
   "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT.",
 );
 export type StageProgram = Static<typeof StageProgram>;
 
-/** A stage program in canonical form: the loader always writes its wall-time limit. */
+/** A stage program in canonical form: the loader always writes its sources and its wall-time limit. */
 export const CanonicalStageProgram = closed(
-  { kind: Type.Literal("program"), command: Command, wall_seconds: WallSeconds },
+  { kind: Type.Literal("program"), command: Command, sources: Sources, wall_seconds: WallSeconds },
   "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT.",
 );
 export type CanonicalStageProgram = Static<typeof CanonicalStageProgram>;
@@ -148,7 +150,7 @@ export type RankOrder = Static<typeof RankOrder>;
 // Each stage kind is one member schema. The authored and the canonical unions
 // share every member that has the same form in both, and differ only where
 // the loader writes something out (map sources, replicate's with, per-item's
-// on_short, a program's wall_seconds).
+// on_short, a program's sources and wall_seconds).
 
 const PassCombine = closed({ kind: Type.Literal("pass") }, "One unit per admissible item, in declared order.");
 const CollectCombine = closed({ kind: Type.Literal("collect") }, "One unit { items: [...] } holding every admissible item.");

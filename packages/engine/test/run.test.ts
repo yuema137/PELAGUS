@@ -120,6 +120,8 @@ describe("best-of-three, as at 03e8a33", () => {
       },
     ]);
     expect(loaded.node!.team!.schedule).toEqual({ kind: "graph" });
+    const sources = Object.fromEntries(Object.entries(loaded.node!.team!.instances).map(([id, i]) => [id, i.node.sources]));
+    expect(sources).toEqual({ "sim-a": ["simulate.py"], "sim-b": ["simulate.py"], "sim-c": ["simulate.py"], summarize: ["summarize.py"] });
   });
 });
 

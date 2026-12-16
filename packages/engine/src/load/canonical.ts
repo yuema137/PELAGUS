@@ -20,8 +20,10 @@ import { canonicalCombine, combineKind } from "../firing/combine.js";
 import { canonicalDistribute, distributePassesUnit } from "../firing/distribute.js";
 import { canonicalSelect } from "../firing/select.js";
 import { withWallSeconds } from "../firing/stage-program.js";
-import type { StageProblem } from "../firing/types.js";
-import { type Findings, pointer } from "./problems.js";
+import type { CanonicalContext, StageProblem } from "../firing/types.js";
+import { pointer } from "../json-pointer.js";
+import type { Findings } from "./problems.js";
+import { effectiveSources } from "./sources.js";
 
 /** What the canonical form needs to know about the team around the hyperedge. */
 export interface TeamFacts {
@@ -32,6 +34,8 @@ export interface TeamFacts {
 interface Where {
   file: string;
   at: string;
+  /** Directory of the team manifest: validators and stage programs run there. */
+  dir: string;
   findings: Findings;
 }
 
@@ -40,11 +44,11 @@ export function canonicalHyperedge(id: string, entry: Hyperedge, facts: TeamFact
   const from = endpointList(entry.from);
   const to = endpointList(entry.to);
   const authoredCombine = chooseCombine(entry, from, to, facts, where);
-  const combine = authoredCombine && written(canonicalCombine(authoredCombine, from), "combine", where);
+  const combine = authoredCombine && written(canonicalCombine(authoredCombine, stageContext(from, "combine", where)), "combine", where);
   const authoredSelect = chooseSelect(entry, where);
-  const select = canonicalSelect(authoredSelect);
+  const select = canonicalSelect(authoredSelect, stageContext(from, "select", where));
   const authoredDistribute = chooseDistribute(entry, from, to, where);
-  const distribute = authoredDistribute && canonicalDistribute(authoredDistribute);
+  const distribute = authoredDistribute && canonicalDistribute(authoredDistribute, stageContext(from, "distribute", where));
   const admit = combine && distribute ? canonicalAdmit(entry, combine, distribute, where) : undefined;
   if (where.findings.problems.length > before || !combine || !select || !distribute || !admit) return undefined;
   return {
@@ -57,6 +61,17 @@ export function canonicalHyperedge(id: string, entry: Hyperedge, facts: TeamFact
     select,
     distribute,
   };
+}
+
+/** What a stage kind needs to write its canonical form; a program stage is placed at the stage's own pointer. */
+function stageContext(from: CanonicalEndpoint[], stage: string, where: Where): CanonicalContext {
+  return { from, program: (authored) => canonicalProgram(authored, pointer(where.at, stage), where) };
+}
+
+/** A validator or stage program with its defaults written out: effective sources and a wall-time limit. */
+function canonicalProgram<P extends { command: string[]; sources?: string[]; wall_seconds?: number }>(program: P, at: string, where: Where): P & { sources: string[]; wall_seconds: number } {
+  const sources = effectiveSources(program.command, program.sources, { file: where.file, at, dir: where.dir }, where.findings);
+  return { ...withWallSeconds(program), sources };
 }
 
 /** A stage's canonical form, or its problems reported at the stage's place. */
@@ -155,7 +170,7 @@ function canonicalAdmit(entry: Hyperedge, combine: CanonicalCombine, distribute:
   return {
     accepts: admit.accepts ?? (unchanged ? "heads" : "none"),
     predicates: admit.predicates ?? [],
-    validators: (admit.validators ?? []).map(withWallSeconds),
+    validators: (admit.validators ?? []).map((v, i) => canonicalProgram(v, pointer(where.at, "admit", "validators", i), where)),
     require: entry.require ?? admit.require ?? "all",
   };
 }

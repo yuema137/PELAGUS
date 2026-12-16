@@ -1,0 +1,1364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "journal",
+        "run",
+        "lock",
+        "definitions"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "run_started"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "journal": {
+          "type": "string",
+          "const": "pelagus-journal/1"
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lock": {
+          "type": "object",
+          "required": [
+            "compared",
+            "definitions",
+            "recorded"
+          ],
+          "properties": {
+            "compared": {
+              "type": "object",
+              "required": [
+                "context",
+                "schedule",
+                "seed",
+                "retention"
+              ],
+              "properties": {
+                "context": {
+                  "type": "null",
+                  "description": "Digest of the bound context; null: this team binds none."
+                },
+                "schedule": {
+                  "type": "string",
+                  "const": "serial",
+                  "description": "Scheduling mode."
+                },
+                "seed": {
+                  "type": "null",
+                  "description": "Run seed; null: none."
+                },
+                "retention": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false,
+                  "description": "Declared retention switches; none yet."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Compared on resume; a difference refuses it."
+            },
+            "definitions": {
+              "type": "object",
+              "required": [
+                "team",
+                "implementations"
+              ],
+              "properties": {
+                "team": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                },
+                "implementations": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                }
+              },
+              "additionalProperties": false,
+              "description": "The root team's structure digest, and the digest of every leaf's implementation."
+            },
+            "recorded": {
+              "type": "object",
+              "required": [
+                "engine",
+                "host",
+                "manifest",
+                "node",
+                "platform"
+              ],
+              "properties": {
+                "engine": {
+                  "type": "string",
+                  "description": "Engine version."
+                },
+                "host": {
+                  "type": "string"
+                },
+                "manifest": {
+                  "type": "string",
+                  "description": "Absolute path of the root manifest."
+                },
+                "node": {
+                  "type": "string",
+                  "description": "Node.js version."
+                },
+                "platform": {
+                  "type": "string",
+                  "description": "<os>-<arch>."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Recorded only."
+            }
+          },
+          "additionalProperties": false
+        },
+        "definitions": {
+          "type": "object",
+          "required": [
+            "nodes",
+            "hyperedges",
+            "teams",
+            "labels"
+          ],
+          "properties": {
+            "nodes": {
+              "type": "object",
+              "patternProperties": {
+                "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                }
+              },
+              "description": "Node definition digest of every node path."
+            },
+            "hyperedges": {
+              "type": "object",
+              "patternProperties": {
+                "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                }
+              },
+              "description": "Hyperedge digest of every hyperedge path (team path / hyperedge id)."
+            },
+            "teams": {
+              "type": "object",
+              "patternProperties": {
+                "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                }
+              },
+              "description": "Digest of each team's own definition, by team path."
+            },
+            "labels": {
+              "type": "object",
+              "patternProperties": {
+                "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*$",
+                      "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "description": "Labels of every node path."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Every definition digest, so a resume can tell which changed."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The first entry: the run, its identity lock and its definitions."
+    },
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "path",
+        "attempt",
+        "node",
+        "firing",
+        "parent",
+        "idempotency_key",
+        "work"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "invocation_started"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "firing": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Id of the firing whose delivery caused this invocation; null for the root."
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Digest of the invocation_started entry of the team attempt this belongs to; null for the root."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "work": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Work directory, relative to the run directory; null when nothing was started."
+        },
+        "input": {
+          "description": "A JSON value written inline (its canonical encoding is at most 1024 bytes)."
+        },
+        "input_stored": {
+          "type": "object",
+          "required": [
+            "digest",
+            "bytes"
+          ],
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "description": "A JSON value stored by digest."
+        }
+      },
+      "additionalProperties": false,
+      "description": "An attempt begins. Written before anything of the attempt runs."
+    },
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "path",
+        "attempt",
+        "started",
+        "state",
+        "evidence",
+        "files",
+        "logs"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "invocation_ended"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "started": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "succeeded"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            },
+            {
+              "type": "string",
+              "const": "refused"
+            }
+          ]
+        },
+        "output": {
+          "description": "A JSON value written inline (its canonical encoding is at most 1024 bytes)."
+        },
+        "output_stored": {
+          "type": "object",
+          "required": [
+            "digest",
+            "bytes"
+          ],
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "description": "A JSON value stored by digest."
+        },
+        "failure": {
+          "type": "object",
+          "required": [
+            "class",
+            "blame",
+            "retryable",
+            "counts_as_attempt",
+            "message"
+          ],
+          "properties": {
+            "class": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt, no_output, loop_failed, input_invalid, interrupted, reference_mismatch."
+            },
+            "blame": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "node"
+                },
+                {
+                  "type": "string",
+                  "const": "environment"
+                },
+                {
+                  "type": "string",
+                  "const": "infrastructure"
+                }
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "counts_as_attempt": {
+              "type": "boolean",
+              "description": "False when the failure was predicted before any cost."
+            },
+            "message": {
+              "type": "string"
+            },
+            "details": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": true,
+              "description": "Open structured details; for class interrupted, how it was interrupted."
+            }
+          },
+          "additionalProperties": false
+        },
+        "evidence": {
+          "type": "object",
+          "required": [
+            "notes"
+          ],
+          "properties": {
+            "exit_code": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "signal": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "What the engine observed, beyond the driver's own result."
+        },
+        "files": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "$content",
+                "media_type",
+                "bytes"
+              ],
+              "properties": {
+                "$content": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                },
+                "media_type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "inode/directory for a directory tree."
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Size of the file, or the sum of the file sizes of a directory."
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^(?!\\.\\.?$)[^/\\u0000]+$",
+                  "description": "A file name, without a directory."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Stored content, by digest."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The attempt's files/ directory; null when it was empty or nothing ran."
+        },
+        "logs": {
+          "type": "object",
+          "required": [
+            "stdout",
+            "stderr"
+          ],
+          "properties": {
+            "stdout": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "$content",
+                    "media_type",
+                    "bytes"
+                  ],
+                  "properties": {
+                    "$content": {
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$",
+                      "description": "sha256: followed by 64 lowercase hex digits."
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "inode/directory for a directory tree."
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Size of the file, or the sum of the file sizes of a directory."
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^(?!\\.\\.?$)[^/\\u0000]+$",
+                      "description": "A file name, without a directory."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Stored content, by digest."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stderr": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "$content",
+                    "media_type",
+                    "bytes"
+                  ],
+                  "properties": {
+                    "$content": {
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$",
+                      "description": "sha256: followed by 64 lowercase hex digits."
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "inode/directory for a directory tree."
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Size of the file, or the sum of the file sizes of a directory."
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^(?!\\.\\.?$)[^/\\u0000]+$",
+                      "description": "A file name, without a directory."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Stored content, by digest."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "Null for an empty or absent log."
+        }
+      },
+      "additionalProperties": false,
+      "description": "An attempt ended: succeeded with an output, or failed or refused with a failure."
+    },
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "id",
+        "path",
+        "hyperedge",
+        "parent",
+        "started_at",
+        "items",
+        "admissions",
+        "programs",
+        "deliveries",
+        "outcome"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "firing"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$"
+        },
+        "hyperedge": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "index",
+              "instance",
+              "optional",
+              "state"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "instance": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "field": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                "description": "Dotted path into a JSON object, for example metrics.score."
+              },
+              "role": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "succeeded"
+                  },
+                  {
+                    "type": "string",
+                    "const": "failed"
+                  },
+                  {
+                    "type": "string",
+                    "const": "refused"
+                  },
+                  {
+                    "type": "string",
+                    "const": "skipped"
+                  },
+                  {
+                    "type": "string",
+                    "const": "blocked"
+                  }
+                ]
+              },
+              "record": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "sha256: followed by 64 lowercase hex digits."
+              },
+              "value": {
+                "description": "A JSON value written inline (its canonical encoding is at most 1024 bytes)."
+              },
+              "value_stored": {
+                "type": "object",
+                "required": [
+                  "digest",
+                  "bytes"
+                ],
+                "properties": {
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "description": "sha256: followed by 64 lowercase hex digits."
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A JSON value stored by digest."
+              },
+              "failure": {
+                "type": "object",
+                "required": [
+                  "class",
+                  "blame",
+                  "retryable",
+                  "counts_as_attempt",
+                  "message"
+                ],
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt, no_output, loop_failed, input_invalid, interrupted, reference_mismatch."
+                  },
+                  "blame": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "node"
+                      },
+                      {
+                        "type": "string",
+                        "const": "environment"
+                      },
+                      {
+                        "type": "string",
+                        "const": "infrastructure"
+                      }
+                    ]
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  },
+                  "counts_as_attempt": {
+                    "type": "boolean",
+                    "description": "False when the failure was predicted before any cost."
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": true,
+                    "description": "Open structured details; for class interrupted, how it was interrupted."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "admissions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "admission",
+              "reasons"
+            ],
+            "properties": {
+              "item": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "admission": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "absent"
+                  },
+                  {
+                    "type": "string",
+                    "const": "rejected"
+                  },
+                  {
+                    "type": "string",
+                    "const": "admissible"
+                  }
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "combine": {
+          "type": "object",
+          "required": [
+            "units"
+          ],
+          "properties": {
+            "units": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "sources"
+                ],
+                "properties": {
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "value": {
+                    "description": "A JSON value written inline (its canonical encoding is at most 1024 bytes)."
+                  },
+                  "value_stored": {
+                    "type": "object",
+                    "required": [
+                      "digest",
+                      "bytes"
+                    ],
+                    "properties": {
+                      "digest": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$",
+                        "description": "sha256: followed by 64 lowercase hex digits."
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "A JSON value stored by digest."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "ranking": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "item",
+                  "value"
+                ],
+                "properties": {
+                  "item": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "selection": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "programs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "stage"
+            ],
+            "properties": {
+              "stage": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "validator"
+                  },
+                  {
+                    "type": "string",
+                    "const": "combine"
+                  },
+                  {
+                    "type": "string",
+                    "const": "select"
+                  },
+                  {
+                    "type": "string",
+                    "const": "distribute"
+                  }
+                ]
+              },
+              "validator": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "item": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "output": {
+                "description": "A JSON value written inline (its canonical encoding is at most 1024 bytes)."
+              },
+              "output_stored": {
+                "type": "object",
+                "required": [
+                  "digest",
+                  "bytes"
+                ],
+                "properties": {
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "description": "sha256: followed by 64 lowercase hex digits."
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A JSON value stored by digest."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "head",
+              "status"
+            ],
+            "properties": {
+              "head": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "delivered"
+                  },
+                  {
+                    "type": "string",
+                    "const": "skipped"
+                  },
+                  {
+                    "type": "string",
+                    "const": "blocked"
+                  }
+                ]
+              },
+              "value": {
+                "description": "A JSON value written inline (its canonical encoding is at most 1024 bytes)."
+              },
+              "value_stored": {
+                "type": "object",
+                "required": [
+                  "digest",
+                  "bytes"
+                ],
+                "properties": {
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "description": "sha256: followed by 64 lowercase hex digits."
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A JSON value stored by digest."
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "delivered"
+            },
+            {
+              "type": "string",
+              "const": "rejected"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            },
+            {
+              "type": "string",
+              "const": "not_fired"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "One firing of a hyperedge, committed once, whatever its outcome."
+    },
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "state"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "run_ended"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "succeeded"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "The run reached its own conclusion. Never written for a run that was stopped from outside."
+    },
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "verb",
+        "epoch",
+        "changed",
+        "accepted",
+        "notes",
+        "rerun_changed",
+        "assume_stopped"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "control"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "verb": {
+          "type": "string",
+          "const": "resume"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "1 is the first engine process of the run; each resume adds one."
+        },
+        "changed": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+              "type": "array",
+              "additionalItems": false,
+              "items": [
+                {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                },
+                {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                }
+              ],
+              "minItems": 2,
+              "description": "Old and new digest."
+            }
+          },
+          "description": "Definitions that changed and that no committed entry cites."
+        },
+        "accepted": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+              "type": "object",
+              "required": [
+                "old",
+                "new",
+                "note"
+              ],
+              "properties": {
+                "old": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                },
+                "new": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "sha256: followed by 64 lowercase hex digits."
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "description": "Changed definitions the operator named to keep finished work under."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rerun_changed": {
+          "type": "boolean"
+        },
+        "assume_stopped": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "An operator request. Read by this engine; written by resume."
+    },
+    {
+      "type": "object",
+      "required": [
+        "kind",
+        "seq",
+        "prev",
+        "at",
+        "after_seq",
+        "dropped",
+        "dropped_bytes",
+        "shape"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "journal_repaired"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "sha256: followed by 64 lowercase hex digits."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "after_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dropped": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256: followed by 64 lowercase hex digits."
+        },
+        "dropped_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "cut"
+            },
+            {
+              "type": "string",
+              "const": "invalid"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "A bad final line was set aside in the store and the journal truncated before it. Read by this engine; written by resume."
+    }
+  ],
+  "description": "one journal entry"
+}

@@ -5,7 +5,8 @@
  */
 import type { ErrorObject } from "ajv/dist/2020.js";
 import type { SchemaValidator } from "../validate.js";
-import { type Findings, pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
+import type { Findings } from "./problems.js";
 
 /** Fields of later versions: refused with a message that says so. */
 const NOT_YET_FIELDS: Record<string, string> = {

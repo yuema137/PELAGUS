@@ -20,6 +20,8 @@ export interface LoadedNode {
   outputSchema: object;
   /** The validator of the load that produced this node; its schemas are compiled there. */
   validator: SchemaValidator;
+  /** Effective sources of a program driver, relative to `dir` (listed, or found in the command); empty for a team. */
+  sources: string[];
   /** Present when the driver is a team. */
   team?: LoadedTeam;
 }

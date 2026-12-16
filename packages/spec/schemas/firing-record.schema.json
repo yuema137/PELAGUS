@@ -6,7 +6,6 @@
     "id",
     "run",
     "path",
-    "occurrence",
     "definition",
     "items",
     "admissions",
@@ -30,10 +29,6 @@
     "path": {
       "type": "string",
       "description": "Hyperedge path, e.g. best-of-three/keep-most-precise."
-    },
-    "occurrence": {
-      "type": "integer",
-      "minimum": 1
     },
     "definition": {
       "type": "object",
@@ -234,6 +229,7 @@
                 "required": [
                   "id",
                   "command",
+                  "sources",
                   "wall_seconds"
                 ],
                 "properties": {
@@ -249,6 +245,14 @@
                     },
                     "minItems": 1,
                     "description": "Program and arguments, run in the directory of the manifest that declares it."
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
                   },
                   "wall_seconds": {
                     "type": "number",
@@ -386,6 +390,7 @@
               "required": [
                 "kind",
                 "command",
+                "sources",
                 "wall_seconds"
               ],
               "properties": {
@@ -400,6 +405,14 @@
                   },
                   "minItems": 1,
                   "description": "Program and arguments, run in the directory of the manifest that declares it."
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
                 },
                 "wall_seconds": {
                   "type": "number",
@@ -466,6 +479,7 @@
               "required": [
                 "kind",
                 "command",
+                "sources",
                 "wall_seconds"
               ],
               "properties": {
@@ -480,6 +494,14 @@
                   },
                   "minItems": 1,
                   "description": "Program and arguments, run in the directory of the manifest that declares it."
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
                 },
                 "wall_seconds": {
                   "type": "number",
@@ -567,6 +589,7 @@
               "required": [
                 "kind",
                 "command",
+                "sources",
                 "wall_seconds"
               ],
               "properties": {
@@ -581,6 +604,14 @@
                   },
                   "minItems": 1,
                   "description": "Program and arguments, run in the directory of the manifest that declares it."
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
                 },
                 "wall_seconds": {
                   "type": "number",
@@ -671,7 +702,7 @@
               "class": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt."
+                "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt, no_output, loop_failed, input_invalid, interrupted, reference_mismatch."
               },
               "blame": {
                 "anyOf": [
@@ -698,6 +729,12 @@
               },
               "message": {
                 "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true,
+                "description": "Open structured details; for class interrupted, how it was interrupted."
               }
             },
             "additionalProperties": false
@@ -874,6 +911,30 @@
     "endedAt": {
       "type": "string",
       "format": "date-time"
+    },
+    "produced_under_earlier_definition": {
+      "type": "object",
+      "required": [
+        "path",
+        "old",
+        "new",
+        "control"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "old": {
+          "type": "string"
+        },
+        "new": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

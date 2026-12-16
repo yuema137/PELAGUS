@@ -9,7 +9,8 @@ import { combineFieldsRead, combineKind } from "../firing/combine.js";
 import { distributeProblems } from "../firing/distribute.js";
 import { selectKind, selectMaxUnits } from "../firing/select.js";
 import { compat, subSchema } from "./compat.js";
-import { type Findings, pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
+import type { Findings } from "./problems.js";
 
 export interface StageScope {
   file: string;

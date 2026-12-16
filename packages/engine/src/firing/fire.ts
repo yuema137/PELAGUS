@@ -51,7 +51,7 @@ interface Conclusion {
 export async function fire(request: FiringRequest): Promise<FiringResult> {
   const startedAt = new Date().toISOString();
   const slot = request.store.reserveRecord("firing", request.path);
-  const draft: Draft = { occurrence: 1, items: [], admissions: [] };
+  const draft: Draft = { items: [], admissions: [] };
   let conclusion: Conclusion;
   let unexpected: unknown;
   try {

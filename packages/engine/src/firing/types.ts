@@ -1,5 +1,5 @@
 /** Types shared by the stages of a firing. */
-import type { Failure, SourceState } from "@pelagus/spec";
+import type { CanonicalEndpoint, CanonicalStageProgram, Failure, SourceState, StageProgram } from "@pelagus/spec";
 import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
 import type { SchemaValidator } from "../validate.js";
@@ -31,6 +31,14 @@ export interface StageContext {
   dir: string;
   validator: SchemaValidator;
   groups: ProcessGroups;
+}
+
+/** What a stage kind's canonical form may need from the loader. */
+export interface CanonicalContext {
+  /** The hyperedge's tails, in declared order. */
+  from: CanonicalEndpoint[];
+  /** A stage written as a program, with its sources and wall-time limit written out (the loader knows where it runs). */
+  program(authored: StageProgram): CanonicalStageProgram;
 }
 
 /** A problem with a stage's declaration, found when the team loads; `at` is its place relative to the stage. */

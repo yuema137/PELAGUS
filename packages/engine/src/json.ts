@@ -5,7 +5,7 @@
  * recorded changed. Here such an integer is reported with its place and its
  * text, and the node is told to send it as a string.
  */
-import { escapePointer } from "./digest.js";
+import { pointer } from "./json-pointer.js";
 
 export type NodeJson = { ok: true; value: unknown } | { ok: false; problem: string };
 
@@ -32,16 +32,16 @@ export function parseNodeJson(text: string): NodeJson {
   if (!unsafe) return { ok: true, value };
   return {
     ok: false,
-    problem: `the integer at ${unsafe.pointer || "/"} is ${unsafe.text}, which this engine cannot hold exactly; send it as a string`,
+    problem: `the integer at ${unsafe.at || "/"} is ${unsafe.text}, which this engine cannot hold exactly; send it as a string`,
   };
 }
 
-function findUnsafe(value: unknown, pointer: string): { pointer: string; text: string } | undefined {
-  if (value instanceof UnsafeInteger) return { pointer, text: value.text };
+function findUnsafe(value: unknown, at: string): { at: string; text: string } | undefined {
+  if (value instanceof UnsafeInteger) return { at, text: value.text };
   if (typeof value !== "object" || value === null) return undefined;
   const entries = Array.isArray(value) ? value.map((v, i) => [String(i), v] as const) : Object.entries(value);
   for (const [key, child] of entries) {
-    const found = findUnsafe(child, `${pointer}/${escapePointer(key)}`);
+    const found = findUnsafe(child, pointer(at, key));
     if (found) return found;
   }
   return undefined;

@@ -4,8 +4,8 @@
  * descriptor; a new kind is one more entry in `kinds`.
  */
 import { type CanonicalDistribute, type Delivery, type Distribute, DistributeProgramOutput, type Unit } from "@pelagus/spec";
-import { runStageProgram, withWallSeconds } from "./stage-program.js";
-import { type StageContext, StageError, type StageProblem } from "./types.js";
+import { runStageProgram } from "./stage-program.js";
+import { type CanonicalContext, type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** Per head, delivered with a value or skipped with a reason; or the reason the firing fails. */
 export type Distribution = { ok: true; deliveries: Delivery[] } | { ok: false; reason: string };
@@ -30,7 +30,7 @@ export interface Placement {
 
 export interface DistributeKind<S extends CanonicalDistribute = CanonicalDistribute, A extends Distribute = Distribute> {
   /** The canonical form of an authored stage of this kind, with its defaults written out. */
-  canonical(authored: A): S;
+  canonical(authored: A, context: CanonicalContext): S;
   /** It hands the one unit to its heads unchanged, so admit may default to the heads' schemas. */
   passesUnit(spec: S): boolean;
   /** What cannot work for this shape, as { message, fix }; checked when the team loads. */
@@ -81,7 +81,7 @@ const kinds: Kinds = {
     },
     run: async (s, units, placement) => perItem(units, placement, s.on_short),
   },
-  program: { canonical: withWallSeconds, passesUnit: () => false, problems: () => [], run: distributeProgram },
+  program: { canonical: (authored, context) => context.program(authored), passesUnit: () => false, problems: () => [], run: distributeProgram },
 };
 
 /** The descriptor of a distribute kind. The loader refuses unknown kinds, so one here is an engine defect. */
@@ -92,8 +92,8 @@ export function distributeKind<K extends DistributeKindName>(kind: K): Kinds[K] 
 }
 
 /** The canonical form of an authored distribute stage. */
-export function canonicalDistribute<K extends DistributeKindName>(authored: AuthoredForms[K] & { kind: K }): CanonicalForms[K] {
-  return distributeKind(authored.kind).canonical(authored);
+export function canonicalDistribute<K extends DistributeKindName>(authored: AuthoredForms[K] & { kind: K }, context: CanonicalContext): CanonicalForms[K] {
+  return distributeKind(authored.kind).canonical(authored, context);
 }
 
 /** Whether a distribute stage hands its one unit to the heads unchanged. */

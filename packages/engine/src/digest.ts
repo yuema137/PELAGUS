@@ -11,6 +11,7 @@
  */
 import { createHash, type Hash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
+import { pointer } from "./json-pointer.js";
 
 /** A value that cannot be written canonically; `pointer` says where in the value. */
 export class EncodingError extends Error {
@@ -68,17 +69,17 @@ function formatDigest(hash: Hash): string {
   return `sha256:${hash.digest("hex")}`;
 }
 
-function encode(value: unknown, pointer: string): string {
+function encode(value: unknown, at: string): string {
   if (value === null || typeof value === "boolean") return String(value);
-  if (typeof value === "number") return encodeNumber(value, pointer);
-  if (typeof value === "string") return encodeString(value, pointer);
-  if (Array.isArray(value)) return `[${value.map((item, i) => encode(item, `${pointer}/${i}`)).join(",")}]`;
-  if (isPlainObject(value)) return encodeObject(value, pointer);
-  throw new EncodingError(pointer, `is ${describe(value)}, which is not JSON`);
+  if (typeof value === "number") return encodeNumber(value, at);
+  if (typeof value === "string") return encodeString(value, at);
+  if (Array.isArray(value)) return `[${value.map((item, i) => encode(item, pointer(at, i))).join(",")}]`;
+  if (isPlainObject(value)) return encodeObject(value, at);
+  throw new EncodingError(at, `is ${describe(value)}, which is not JSON`);
 }
 
-function encodeNumber(value: number, pointer: string): string {
-  if (!Number.isFinite(value)) throw new EncodingError(pointer, `is ${value}, which JSON cannot represent`);
+function encodeNumber(value: number, at: string): string {
+  if (!Number.isFinite(value)) throw new EncodingError(at, `is ${value}, which JSON cannot represent`);
   // ECMAScript's Number-to-string is the number form RFC 8785 requires; -0 prints as 0.
   return JSON.stringify(value);
 }
@@ -86,17 +87,17 @@ function encodeNumber(value: number, pointer: string): string {
 /** A lone surrogate: in `u` mode a paired one is part of one code point and does not match. */
 const LONE_SURROGATE = /\p{Cs}/u;
 
-function encodeString(value: string, pointer: string): string {
-  if (LONE_SURROGATE.test(value)) throw new EncodingError(pointer, "is a string with a lone surrogate, which has no UTF-8 form");
+function encodeString(value: string, at: string): string {
+  if (LONE_SURROGATE.test(value)) throw new EncodingError(at, "is a string with a lone surrogate, which has no UTF-8 form");
   return JSON.stringify(value);
 }
 
-function encodeObject(value: Record<string, unknown>, pointer: string): string {
+function encodeObject(value: Record<string, unknown>, at: string): string {
   // The default sort compares UTF-16 code units, which is the order RFC 8785 requires.
   const keys = Object.keys(value).sort();
   const members = keys.map((key) => {
-    const at = `${pointer}/${escapePointer(key)}`;
-    return `${encodeString(key, at)}:${encode(value[key], at)}`;
+    const place = pointer(at, key);
+    return `${encodeString(key, place)}:${encode(value[key], place)}`;
   });
   return `{${members.join(",")}}`;
 }
@@ -111,9 +112,4 @@ function describe(value: unknown): string {
   if (value === undefined) return "undefined";
   if (typeof value === "object") return `an object of type ${value?.constructor?.name ?? "unknown"}`;
   return `a ${typeof value}`;
-}
-
-/** JSON pointer escaping of one key (RFC 6901). */
-export function escapePointer(key: string): string {
-  return key.replaceAll("~", "~0").replaceAll("/", "~1");
 }

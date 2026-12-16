@@ -1,7 +1,8 @@
 /** Checks on the hypergraph of a team: endpoints, deliveries per head, cycles, and the schedule. */
 import type { CanonicalEndpoint, Schedule } from "@pelagus/spec";
 import { BOUNDARY } from "../model.js";
-import { type Findings, pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
+import type { Findings } from "./problems.js";
 
 /** The endpoints of one hyperedge, as written, for the graph checks. */
 export interface GraphEdge {

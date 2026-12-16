@@ -6,7 +6,7 @@ import { canonicalHyperedge, endpointList } from "./canonical.js";
 import { checkGraph, type GraphEdge } from "./check-graph.js";
 import { checkStages } from "./check-stages.js";
 import type { LoadContext } from "./context.js";
-import { pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
 import { resolveSchema } from "./read.js";
 
 const RESERVED = new Set<string>([BOUNDARY.input, BOUNDARY.output, "state"]);
@@ -23,7 +23,7 @@ export function loadTeam(driver: TeamDriver, owner: LoadedNode, ctx: LoadContext
   for (const [id, entry] of Object.entries(driver.hyperedges)) {
     const at = pointer("/driver/hyperedges", id);
     graph.push({ id, at, from: endpointList(entry.from), to: endpointList(entry.to) });
-    const definition = canonicalHyperedge(id, entry, facts, { file, at, findings: ctx.findings });
+    const definition = canonicalHyperedge(id, entry, facts, { file, at, dir: owner.dir, findings: ctx.findings });
     if (definition) canonical.push(definition);
   }
   const schedule = driver.schedule ?? { kind: "graph" as const };

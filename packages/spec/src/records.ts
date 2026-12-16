@@ -1,6 +1,8 @@
 /**
- * What a run writes: the result file a driver returns, one record per
- * invocation attempt, one record per firing, and the run record.
+ * The result file a driver returns, the files a validator or stage program
+ * writes, and the records a person reads: one per invocation attempt, one per
+ * firing, and the run record. The records are a view; the journal (see
+ * `journal.ts`) is what a run commits.
  */
 import Type, { type Static } from "typebox";
 import { closed, FieldPath, Identifier } from "./common.js";
@@ -12,12 +14,14 @@ const Timestamp = Type.String({ format: "date-time" });
 export const Failure = closed({
   class: Type.String({
     minLength: 1,
-    description: "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt.",
+    description:
+      "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt, no_output, loop_failed, input_invalid, interrupted, reference_mismatch.",
   }),
   blame: Type.Union([Type.Literal("node"), Type.Literal("environment"), Type.Literal("infrastructure")]),
   retryable: Type.Boolean(),
   counts_as_attempt: Type.Boolean({ description: "False when the failure was predicted before any cost." }),
   message: Type.String(),
+  details: Type.Optional(Type.Object({}, { additionalProperties: true, description: "Open structured details; for class interrupted, how it was interrupted." })),
 });
 export type Failure = Static<typeof Failure>;
 
@@ -37,6 +41,14 @@ export const InvocationState = Type.Union([
   Type.Literal("refused"),
 ]);
 export type InvocationState = Static<typeof InvocationState>;
+
+/**
+ * Set on a record kept under a definition that changed and that the operator
+ * accepted when resuming: the definition path, its old and new digests, and
+ * the digest of the control entry that accepted it.
+ */
+export const EarlierDefinition = closed({ path: Type.String(), old: Type.String(), new: Type.String(), control: Type.String() });
+export type EarlierDefinition = Static<typeof EarlierDefinition>;
 
 /** One attempt of one invocation of a node instance. */
 export const InvocationRecord = closed({
@@ -63,6 +75,7 @@ export const InvocationRecord = closed({
   files: Type.Array(Type.String(), { description: "Attachment paths relative to the record directory." }),
   startedAt: Timestamp,
   endedAt: Timestamp,
+  produced_under_earlier_definition: Type.Optional(EarlierDefinition),
 });
 export type InvocationRecord = Static<typeof InvocationRecord>;
 
@@ -139,7 +152,6 @@ export const FiringRecord = closed({
   id: Type.String({ description: "Record id: NNNN-firing-<path>." }),
   run: Type.String(),
   path: Type.String({ description: "Hyperedge path, e.g. best-of-three/keep-most-precise." }),
-  occurrence: Type.Integer({ minimum: 1 }),
   definition: CanonicalHyperedge,
   items: Type.Array(Item),
   admissions: Type.Array(Admission),
@@ -150,6 +162,7 @@ export const FiringRecord = closed({
   reason: Type.Optional(Type.String()),
   startedAt: Timestamp,
   endedAt: Timestamp,
+  produced_under_earlier_definition: Type.Optional(EarlierDefinition),
 });
 export type FiringRecord = Static<typeof FiringRecord>;
 
@@ -158,7 +171,9 @@ export const RunRecord = closed({
   id: Type.String(),
   node: Type.String(),
   manifest: Type.String(),
-  status: Type.Union([Type.Literal("running"), Type.Literal("succeeded"), Type.Literal("failed")]),
+  status: Type.Union([Type.Literal("running"), Type.Literal("succeeded"), Type.Literal("failed"), Type.Literal("interrupted")], {
+    description: "interrupted: stopped from outside before it reached its own conclusion; it keeps complete records. (halted is reserved for a run a node halts.)",
+  }),
   startedAt: Timestamp,
   endedAt: Type.Optional(Timestamp),
   output: Type.Optional(Type.String({ description: "Id of the invocation record of the node that was run." })),
