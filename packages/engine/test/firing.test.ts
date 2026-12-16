@@ -127,6 +127,8 @@ describe("admit", () => {
     [{ field: "k", op: "ne", value: "y" }, { k: "y" }, 'predicate k ne "y": got "y"'],
     [{ field: "k", op: "gt", value: 1 }, { k: "2" }, 'predicate k gt 1: "2" is not comparable as a number'],
     [{ field: "q", op: "eq", value: 1 }, {}, "predicate q eq 1: field 'q' is missing"],
+    [{ field: "constructor", op: "ne", value: 1 }, {}, "predicate constructor ne 1: field 'constructor' is missing"],
+    [{ field: "toString", op: "ne", value: 1 }, { a: 1 }, "predicate toString ne 1: field 'toString' is missing"],
   ] as const)("predicate %j on %j", (predicate, value, expected) => {
     expect(checkPredicate(value, predicate as never)).toBe(expected);
   });

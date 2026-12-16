@@ -107,6 +107,16 @@ describe("short form and canonical form", () => {
     expect(defs(long)).toEqual(defs(short));
   });
 
+  it("lists an unknown schema keyword as a loose point, with its place, and still loads", () => {
+    const typo = { type: "object", properties: { x: { type: "number", minimun: 0 } }, requird: ["x"] };
+    const result = loadManifest(world(chain({ in: { from: "input", to: "a1" }, back: { from: "a1", to: "output" } }), { "s/x.json": typo }));
+    expect(result.problems).toEqual([]);
+    expect(result.loose.map((l) => `${l.file.split("/").pop()} ${l.at}: ${l.what}`)).toEqual([
+      "x.json /properties/x/minimun: unknown schema keyword 'minimun' (ignored by validation; a misspelling?)",
+      "x.json /requird: unknown schema keyword 'requird' (ignored by validation; a misspelling?)",
+    ]);
+  });
+
   it("lists loose points: any schemas and admit: open", () => {
     const team = { ...(chain({ in: { from: "input", to: "a1", admit: "open" }, back: { from: "a1", to: "output" } }) as object), output: "any" };
     const loose = loadManifest(world(team)).loose.map((l) => `${l.at}: ${l.what}`);
@@ -341,6 +351,17 @@ describe("static compatibility (K1)", () => {
   it("treats integer and number as overlapping", () => expect(compat({ type: "integer" }, { type: "number" })).toEqual({ verdict: "unknown" }));
   it("is unknown for an open producer missing a property", () =>
     expect(compat({ type: "object" }, numbers("y"))).toEqual({ verdict: "unknown" }));
+  it("is unknown when a closed producer may add properties through patternProperties", () =>
+    expect(compat({ type: "object", patternProperties: { "^x_": { type: "number" } }, additionalProperties: false }, { type: "object", required: ["x_1"] })).toEqual({
+      verdict: "unknown",
+    }));
+  it.each(["dependentSchemas", "unevaluatedProperties"])("is unknown when the producer uses %s", (keyword) =>
+    expect(compat({ type: "object", additionalProperties: false, [keyword]: {} }, { type: "object", required: ["y"] })).toEqual({ verdict: "unknown" }));
+  it("does not take an inherited name such as constructor for a declared property", () =>
+    expect(compat(numbers("x"), { type: "object", required: ["constructor"] })).toEqual({
+      verdict: "cannot",
+      reason: "required property 'constructor' is not in the closed output schema",
+    }));
   it("is unknown when a schema uses a composition keyword", () =>
     expect(compat({ anyOf: [{ type: "string" }] }, { type: "object" })).toEqual({ verdict: "unknown" }));
 });

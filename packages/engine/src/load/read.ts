@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { SchemaRef } from "@pelagus/spec";
 import { parse as parseYaml } from "yaml";
 import type { LoadContext } from "./context.js";
+import { unknownKeywords } from "./schema-keywords.js";
 import { type Findings } from "./problems.js";
 
 /** Where a file was named, so a missing file is reported at the reference. */
@@ -29,7 +30,7 @@ export function readManifest(file: string, ref: Reference | undefined, findings:
 /** Resolves a schema reference. `any` gives the empty schema; the caller records it as a loose point. */
 export function resolveSchema(ref: SchemaRef, dir: string, where: Reference, ctx: LoadContext): object | undefined {
   if (ref === "any") return {};
-  const schema = typeof ref === "string" ? schemaFile(resolve(dir, ref), where, ctx) : ref;
+  const schema = typeof ref === "string" ? schemaFile(resolve(dir, ref), where, ctx) : inlineSchema(ref, where, ctx);
   if (!schema) return undefined;
   try {
     ctx.validator.errors(schema, null);
@@ -45,8 +46,22 @@ function schemaFile(file: string, where: Reference, ctx: LoadContext): object | 
   const known = ctx.schemaFiles.get(file);
   if (known) return known;
   const schema = readSchemaFile(file, where, ctx.findings);
-  if (schema) ctx.schemaFiles.set(file, schema);
+  if (schema) {
+    ctx.schemaFiles.set(file, schema);
+    listUnknownKeywords(schema, file, "", ctx);
+  }
   return schema;
+}
+
+function inlineSchema(schema: object, where: Reference, ctx: LoadContext): object {
+  listUnknownKeywords(schema, where.file, where.at, ctx);
+  return schema;
+}
+
+function listUnknownKeywords(schema: object, file: string, at: string, ctx: LoadContext): void {
+  for (const place of unknownKeywords(schema, at)) {
+    ctx.findings.loosePoint(file, place, `unknown schema keyword '${place.split("/").pop()}' (ignored by validation; a misspelling?)`);
+  }
 }
 
 function readSchemaFile(file: string, where: Reference, findings: Findings): object | undefined {
