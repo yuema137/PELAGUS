@@ -4,7 +4,7 @@
  * work directory per program run under `work/`.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { RunRecord } from "@pelagus/spec";
 
@@ -17,7 +17,8 @@ export class RunStore {
   constructor(runsDir: string) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     this.id = `${stamp}-${randomBytes(2).toString("hex")}`;
-    this.dir = join(runsDir, this.id);
+    // Absolute, because programs run in their manifest's directory and receive paths inside this one.
+    this.dir = join(resolve(runsDir), this.id);
     mkdirSync(join(this.dir, "work"), { recursive: true });
     mkdirSync(join(this.dir, "records"), { recursive: true });
   }

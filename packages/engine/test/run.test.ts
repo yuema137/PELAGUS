@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { type FiringRecord, FiringRecord as FiringRecordSchema, type InvocationRecord, InvocationRecord as InvocationRecordSchema, RunRecord } from "@pelagus/spec";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -161,6 +161,14 @@ describe("old behaviours in the new form", () => {
     const { result, firing } = await run(team);
     expect(chosenSource(firing("keep-most-precise"))).toBe("sim-a");
     expect(result.outcome.output).toMatchObject({ seed: 1, resolution: 2 });
+  });
+});
+
+describe("the runs directory", () => {
+  it("may be given as a relative path, as the CLI's default is", async () => {
+    const runsDir = relative(process.cwd(), mkdtempSync(join(tmpdir(), "pelagus-runs-")));
+    const result = await runTeam(join(example, "team.yaml"), input, { runsDir });
+    expect(result.run.status).toBe("succeeded");
   });
 });
 
