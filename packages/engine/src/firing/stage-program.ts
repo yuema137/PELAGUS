@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { StageProgram } from "@pelagus/spec";
+import type { CanonicalStageProgram } from "@pelagus/spec";
 import { lastLogLine, supervise } from "../process.js";
 import { type StageContext, StageError } from "./types.js";
 
@@ -13,7 +13,7 @@ import { type StageContext, StageError } from "./types.js";
 export const DEFAULT_STAGE_WALL_SECONDS = 60;
 
 /** A validator or stage program with its defaults written out, for the canonical form. */
-export function withWallSeconds<T extends { wall_seconds?: number }>(program: T): T {
+export function withWallSeconds<T extends { wall_seconds?: number }>(program: T): T & { wall_seconds: number } {
   return { ...program, wall_seconds: program.wall_seconds ?? DEFAULT_STAGE_WALL_SECONDS };
 }
 
@@ -67,10 +67,10 @@ function shortJson(value: unknown): string {
 }
 
 /** Runs a stage written as a program: input to PELAGUS_INPUT, output from PELAGUS_OUTPUT, checked against `outputSchema`. */
-export async function runStageProgram(stage: string, program: StageProgram, input: unknown, output: { schema: object; expected: string }, context: StageContext): Promise<unknown> {
+export async function runStageProgram(stage: string, program: CanonicalStageProgram, input: unknown, output: { schema: object; expected: string }, context: StageContext): Promise<unknown> {
   const name = `${stage} program`;
   const env = (work: string) => ({ PELAGUS_INPUT: join(work, "input.json"), PELAGUS_OUTPUT: join(work, "output.json") });
-  const work = await runToCleanExit(name, program.command, program.wall_seconds!, (w) => {
+  const work = await runToCleanExit(name, program.command, program.wall_seconds, (w) => {
     writeFileSync(join(w, "input.json"), JSON.stringify(input, null, 2) + "\n");
     return env(w);
   }, context);

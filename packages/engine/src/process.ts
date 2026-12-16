@@ -19,16 +19,26 @@ export interface ProcessGroups {
   remove(pid: number): void;
   /** Stops every live group, for an interrupted run. */
   killAll(): void;
+  /** No program may start once the run is stopping; `supervise` refuses to. */
+  close(): void;
+  readonly closed: boolean;
 }
 
 export function createProcessGroups(): ProcessGroups {
   const live = new Set<number>();
+  let closed = false;
   return {
     add: (pid) => live.add(pid),
     remove: (pid) => live.delete(pid),
     killAll: () => {
       for (const pid of live) killGroup(pid);
       live.clear();
+    },
+    close: () => {
+      closed = true;
+    },
+    get closed() {
+      return closed;
     },
   };
 }
@@ -47,9 +57,11 @@ export interface SuperviseOptions {
  * Runs a command in its own process group, writes its output to log files,
  * and stops the whole group at the wall-time limit. When the program ends,
  * whatever it left running in its group is stopped too. A process that leaves
- * the group on purpose (by starting its own session) is not reached.
+ * the group on purpose (by starting its own session) is not reached. Once
+ * the run's groups are closed, nothing starts: that is a start failure.
  */
 export function supervise(command: string[], options: SuperviseOptions): Promise<Supervised> {
+  if (options.groups.closed) return Promise.resolve({ code: null, signal: null, timedOut: false, startError: new Error("the run is stopping") });
   const [program, ...args] = command as [string, ...string[]];
   const stdout = openSync(join(options.logDir, "stdout.log"), "w");
   const stderr = openSync(join(options.logDir, "stderr.log"), "w");

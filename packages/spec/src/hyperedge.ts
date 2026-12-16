@@ -73,6 +73,14 @@ export const Validator = closed({
 });
 export type Validator = Static<typeof Validator>;
 
+/** A validator in canonical form: the loader always writes its wall-time limit. */
+export const CanonicalValidator = closed({
+  id: Identifier,
+  command: Command,
+  wall_seconds: WallSeconds,
+});
+export type CanonicalValidator = Static<typeof CanonicalValidator>;
+
 /** How many of the non-optional tails must have succeeded for the hyperedge to fire. */
 export const Require = Type.Union(
   [Type.Literal("all"), Type.Literal("any"), Type.Integer({ minimum: 1 })],
@@ -106,7 +114,7 @@ export type Admit = Static<typeof Admit>;
 export const CanonicalAdmit = closed({
   accepts: Accepts,
   predicates: Type.Array(Predicate),
-  validators: Type.Array(Validator),
+  validators: Type.Array(CanonicalValidator),
   require: Require,
 });
 export type CanonicalAdmit = Static<typeof CanonicalAdmit>;
@@ -119,6 +127,13 @@ export const StageProgram = closed(
   "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT.",
 );
 export type StageProgram = Static<typeof StageProgram>;
+
+/** A stage program in canonical form: the loader always writes its wall-time limit. */
+export const CanonicalStageProgram = closed(
+  { kind: Type.Literal("program"), command: Command, wall_seconds: WallSeconds },
+  "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT.",
+);
+export type CanonicalStageProgram = Static<typeof CanonicalStageProgram>;
 
 /** `<tail id or role>` or `<tail id or role>.<dotted.path>`. */
 const SourceRef = Type.String({
@@ -133,7 +148,7 @@ export type RankOrder = Static<typeof RankOrder>;
 // Each stage kind is one member schema. The authored and the canonical unions
 // share every member that has the same form in both, and differ only where
 // the loader writes something out (map sources, replicate's with, per-item's
-// on_short).
+// on_short, a program's wall_seconds).
 
 const PassCombine = closed({ kind: Type.Literal("pass") }, "One unit per admissible item, in declared order.");
 const CollectCombine = closed({ kind: Type.Literal("collect") }, "One unit { items: [...] } holding every admissible item.");
@@ -161,19 +176,21 @@ export const Combine = Type.Union([PassCombine, CollectCombine, MapCombine, Rank
 export type Combine = Static<typeof Combine>;
 
 /** Combine in canonical form: `map` names its tails by position, resolved once when the team loads. */
-export const CanonicalCombine = Type.Union([PassCombine, CollectCombine, CanonicalMapCombine, RankCombine, StageProgram]);
+export const CanonicalCombine = Type.Union([PassCombine, CollectCombine, CanonicalMapCombine, RankCombine, CanonicalStageProgram]);
 export type CanonicalCombine = Static<typeof CanonicalCombine>;
 
-export const Select = Type.Union(
-  [
-    closed({ kind: Type.Literal("all") }, "Every unit."),
-    closed({ kind: Type.Literal("first") }, "The first unit."),
-    closed({ kind: Type.Literal("top-k"), k: Type.Integer({ minimum: 1 }) }, "The first k units of a ranking."),
-    StageProgram,
-  ],
-  { description: "a select kind: all, first, top-k or program" },
-);
+const AllSelect = closed({ kind: Type.Literal("all") }, "Every unit.");
+const FirstSelect = closed({ kind: Type.Literal("first") }, "The first unit.");
+const TopKSelect = closed({ kind: Type.Literal("top-k"), k: Type.Integer({ minimum: 1 }) }, "The first k units of a ranking.");
+
+export const Select = Type.Union([AllSelect, FirstSelect, TopKSelect, StageProgram], {
+  description: "a select kind: all, first, top-k or program",
+});
 export type Select = Static<typeof Select>;
+
+/** Select in canonical form: a program's wall-time limit is written out. */
+export const CanonicalSelect = Type.Union([AllSelect, FirstSelect, TopKSelect, CanonicalStageProgram]);
+export type CanonicalSelect = Static<typeof CanonicalSelect>;
 
 /** Per-head additions for `replicate`: each head's object is merged into the unit. */
 const PerHead = keyedById(Type.Object({}, { additionalProperties: true }));
@@ -195,12 +212,12 @@ export const Distribute = Type.Union(
 );
 export type Distribute = Static<typeof Distribute>;
 
-/** Distribute in canonical form: replicate's `with` and per-item's `on_short` are written out. */
+/** Distribute in canonical form: replicate's `with`, per-item's `on_short` and a program's wall-time limit are written out. */
 export const CanonicalDistribute = Type.Union([
   SingleDistribute,
   closed({ kind: Type.Literal("replicate"), with: PerHead }, "The one unit to every head."),
   closed({ kind: Type.Literal("per-item"), on_short: OnShort }, "Unit i to head i."),
-  StageProgram,
+  CanonicalStageProgram,
 ]);
 export type CanonicalDistribute = Static<typeof CanonicalDistribute>;
 
@@ -240,7 +257,7 @@ export const CanonicalHyperedge = closed({
   when: When,
   admit: CanonicalAdmit,
   combine: CanonicalCombine,
-  select: Select,
+  select: CanonicalSelect,
   distribute: CanonicalDistribute,
 });
 export type CanonicalHyperedge = Static<typeof CanonicalHyperedge>;

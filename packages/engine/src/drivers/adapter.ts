@@ -5,6 +5,7 @@
  */
 import type { Failure, InvocationRecord, InvocationState } from "@pelagus/spec";
 import type { Cause } from "../firing/types.js";
+import type { StopState } from "../interrupt.js";
 import type { LoadedNode } from "../model.js";
 import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
@@ -56,6 +57,8 @@ export interface Engine {
   store: RunStore;
   /** The process groups this run has started, so an interruption can stop them. */
   groups: ProcessGroups;
+  /** Set when the run is being stopped; no attempt or firing begins or is recorded afterwards. */
+  stop: StopState;
   log(line: string): void;
   invoke(request: InvocationRequest): Promise<InvocationOutcome>;
 }

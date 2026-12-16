@@ -16,9 +16,9 @@ import type {
   Hyperedge,
   Select,
 } from "@pelagus/spec";
-import { combineKind } from "../firing/combine.js";
-import { distributeKind } from "../firing/distribute.js";
-import { selectKind } from "../firing/select.js";
+import { canonicalCombine, combineKind } from "../firing/combine.js";
+import { canonicalDistribute, distributePassesUnit } from "../firing/distribute.js";
+import { canonicalSelect } from "../firing/select.js";
 import { withWallSeconds } from "../firing/stage-program.js";
 import type { StageProblem } from "../firing/types.js";
 import { type Findings, pointer } from "./problems.js";
@@ -40,11 +40,11 @@ export function canonicalHyperedge(id: string, entry: Hyperedge, facts: TeamFact
   const from = endpointList(entry.from);
   const to = endpointList(entry.to);
   const authoredCombine = chooseCombine(entry, from, to, facts, where);
-  const combine = authoredCombine && written(combineKind(authoredCombine).canonical(authoredCombine, from), "combine", where);
+  const combine = authoredCombine && written(canonicalCombine(authoredCombine, from), "combine", where);
   const authoredSelect = chooseSelect(entry, where);
-  const select = selectKind(authoredSelect).canonical(authoredSelect);
+  const select = canonicalSelect(authoredSelect);
   const authoredDistribute = chooseDistribute(entry, from, to, where);
-  const distribute = authoredDistribute && distributeKind(authoredDistribute).canonical(authoredDistribute);
+  const distribute = authoredDistribute && canonicalDistribute(authoredDistribute);
   const admit = combine && distribute ? canonicalAdmit(entry, combine, distribute, where) : undefined;
   if (where.findings.problems.length > before || !combine || !select || !distribute || !admit) return undefined;
   return {
@@ -136,7 +136,7 @@ function chooseDistribute(entry: Hyperedge, from: CanonicalEndpoint[], to: Canon
 
 /** Items reach the heads unchanged when combine passes them on and distribute hands its unit on as it is. */
 function deliversItemsUnchanged(combine: CanonicalCombine, distribute: CanonicalDistribute): boolean {
-  return combineKind(combine).passesItems && distributeKind(distribute).passesUnit(distribute);
+  return combineKind(combine.kind).passesItems && distributePassesUnit(distribute);
 }
 
 function canonicalAdmit(entry: Hyperedge, combine: CanonicalCombine, distribute: CanonicalDistribute, where: Where): CanonicalAdmit {

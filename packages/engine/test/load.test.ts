@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { compat, propertySchema, subSchema } from "../src/load/compat.js";
 import { createValidator } from "../src/validate.js";
@@ -7,6 +8,8 @@ import { review } from "../src/review.js";
 import { numbers, programNode, removeTempDirs, teamNode, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
+
+const repo = resolve(import.meta.dirname, "../../..");
 
 /**
  * A small world: `a` maps {x} to {x, score}; `list` takes {items: [...]};
@@ -116,6 +119,24 @@ describe("short form and canonical form", () => {
       "x.json /properties/x/minimun: unknown schema keyword 'minimun' (ignored by validation; a misspelling?)",
       "x.json /requird: unknown schema keyword 'requird' (ignored by validation; a misspelling?)",
     ]);
+  });
+
+  it("has wall_seconds required on canonical validators, in the exported schema", () => {
+    const schema = JSON.parse(readFileSync(join(repo, "packages/spec/schemas/canonical-hyperedge.schema.json"), "utf8"));
+    const endpoint = (instance: string) => ({ instance, optional: false });
+    const withValidator = (validator: object) => ({
+      id: "h",
+      from: [endpoint("a")],
+      to: [endpoint("b")],
+      when: { ready: "all" },
+      admit: { accepts: "none", predicates: [], validators: [validator], require: "all" },
+      combine: { kind: "pass" },
+      select: { kind: "all" },
+      distribute: { kind: "single" },
+    });
+    const validator = createValidator();
+    expect(validator.check(schema, withValidator({ id: "v", command: ["true"], wall_seconds: 60 })).errors).toEqual([]);
+    expect(validator.check(schema, withValidator({ id: "v", command: ["true"] })).errors).toContain("/admit/validators/0: must have required property 'wall_seconds'");
   });
 
   it("lists loose points: any schemas and admit: open", () => {
@@ -336,6 +357,14 @@ describe("one $id names one schema within a load", () => {
     expect(problems(team(schema(), schema()), { "s/x.json": numbers("x"), "a.yaml": a })).toEqual([]);
   });
 
+  it("accepts two schema files with the same $id and the same content in another key order", () => {
+    const id = "https://example.org/x.json";
+    const one = `{"$id": "${id}", "type": "object", "required": ["x"], "properties": {"x": {"type": "number"}}, "additionalProperties": false}`;
+    const other = `{"additionalProperties": false, "properties": {"x": {"type": "number"}}, "required": ["x"], "type": "object", "$id": "${id}"}`;
+    const files = { "s/one.json": one, "s/other.json": other, "a.yaml": programNode("a", "s/one.json", "s/other.json") };
+    expect(problems(teamNode("t", "s/one.json", "s/other.json", { a: "a.yaml" }, { in: { from: "input", to: "a" }, back: { from: "a", to: "output" } }), files)).toEqual([]);
+  });
+
   it("refuses two with the same $id and different content, naming both places", () => {
     const found = loadManifest(world(team(schema(), schema({ title: "other" })))).problems;
     expect(found).toHaveLength(1);
@@ -372,6 +401,11 @@ describe("static compatibility", () => {
   const closedX = numbers("x");
   it("fits when the schemas are the same", () => expect(compat(closedX, numbers("x"))).toEqual({ verdict: "fits" }));
   it("fits anything into an empty schema", () => expect(compat(closedX, {})).toEqual({ verdict: "fits" }));
+  it("fits when the schemas are equal with their keys in another order", () => {
+    const producer = { type: "object", required: ["a"], properties: { a: { type: "number" } } };
+    const consumer = { properties: { a: { type: "number" } }, required: ["a"], type: "object" };
+    expect(compat(producer, consumer)).toEqual({ verdict: "fits" });
+  });
   it("cannot when a closed producer lacks a required property", () =>
     expect(compat(closedX, numbers("y"))).toEqual({ verdict: "cannot", reason: "required property 'y' is not in the closed output schema" }));
   it("cannot when declared types share no value", () =>

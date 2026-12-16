@@ -3,6 +3,9 @@ import { join, resolve } from "node:path";
 import type { CanonicalHyperedge, FiringRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkPredicate } from "../src/firing/admit.js";
+import { combineKind } from "../src/firing/combine.js";
+import { distributeKind } from "../src/firing/distribute.js";
+import { selectKind } from "../src/firing/select.js";
 import { fire } from "../src/firing/fire.js";
 import type { Source } from "../src/firing/types.js";
 import { createProcessGroups } from "../src/process.js";
@@ -51,6 +54,7 @@ async function run(definition: CanonicalHyperedge, sources: Record<string, Sourc
     store,
     validator: createValidator(),
     groups: createProcessGroups(),
+    stop: { reason: undefined },
     log: () => {},
   });
   const record = JSON.parse(readFileSync(store.recordFile(result.record), "utf8")) as FiringRecord;
@@ -339,5 +343,19 @@ describe("stage programs and validators (real subprocess)", () => {
     const code = "import json,os; i=json.load(open(os.environ['PELAGUS_INPUT'])); json.dump({'units': [{'value': {'sum': sum(x['value']['r'] for x in i['items'])}}]}, open(os.environ['PELAGUS_OUTPUT'],'w'))";
     const def = edge(["a", "b"], ["d"], { combine: { kind: "program", command: ["python3", "-c", code], wall_seconds: 30 } });
     expect(delivered(await run(def, sources))).toEqual({ d: { sum: 3 } });
+  });
+});
+
+describe("stage kind lookups", () => {
+  it("give the descriptor of every declared kind", () => {
+    for (const kind of ["pass", "collect", "map", "rank", "program"] as const) expect(typeof combineKind(kind).run).toBe("function");
+    for (const kind of ["all", "first", "top-k", "program"] as const) expect(typeof selectKind(kind).run).toBe("function");
+    for (const kind of ["single", "replicate", "per-item", "program"] as const) expect(typeof distributeKind(kind).run).toBe("function");
+  });
+
+  it("name an unknown kind, which only an engine defect can produce", () => {
+    expect(() => combineKind("x" as never)).toThrow("no combine kind 'x'");
+    expect(() => selectKind("x" as never)).toThrow("no select kind 'x'");
+    expect(() => distributeKind("toString" as never)).toThrow("no distribute kind 'toString'");
   });
 });

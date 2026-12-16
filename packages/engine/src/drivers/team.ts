@@ -7,6 +7,7 @@
  */
 import { failures } from "../failures.js";
 import { fire, type FiringResult } from "../firing/fire.js";
+import { throwIfStopping } from "../interrupt.js";
 import { BOUNDARY, type LoadedHyperedge, type LoadedTeam } from "../model.js";
 import { schedulerFor } from "../schedule/scheduler.js";
 import { TeamStates } from "../schedule/states.js";
@@ -39,8 +40,9 @@ async function runMembers(team: LoadedTeam, path: string, validator: SchemaValid
     const next = schedule(team, { fired, isReady });
     if (next.done) return undefined;
     if ("error" in next) return next.error;
+    throwIfStopping(engine.stop);
     const id = next.hyperedge.definition.id;
-    const firing = await fire({ hyperedge: next.hyperedge, path: `${path}/${id}`, sourceOf: states.sourceOf, store: engine.store, groups: engine.groups, validator, log: engine.log });
+    const firing = await fire({ hyperedge: next.hyperedge, path: `${path}/${id}`, sourceOf: states.sourceOf, store: engine.store, groups: engine.groups, stop: engine.stop, validator, log: engine.log });
     fired.add(id);
     await invokeHeads(team, path, firing, states, engine);
   }

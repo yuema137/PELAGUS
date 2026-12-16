@@ -10,6 +10,7 @@ import { type Failure, InvocationResult, type InvocationRecord, type InvocationS
 import type { DriverReport, Engine, InvocationOutcome, InvocationRequest } from "./drivers/adapter.js";
 import { adapterFor } from "./drivers/index.js";
 import { failures } from "./failures.js";
+import { throwIfStopping } from "./interrupt.js";
 import type { LoadedNode } from "./model.js";
 
 interface Decision {
@@ -19,6 +20,7 @@ interface Decision {
 }
 
 export async function invoke(request: InvocationRequest, engine: Engine): Promise<InvocationOutcome> {
+  throwIfStopping(engine.stop);
   const check = request.node.validator.check(request.node.inputSchema, request.input);
   if (!check.ok) {
     const decision = { state: "refused" as const, failure: failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`) };
@@ -28,6 +30,7 @@ export async function invoke(request: InvocationRequest, engine: Engine): Promis
   let counted = 0;
   let uncounted = 0;
   for (let attempt = 1; ; attempt++) {
+    throwIfStopping(engine.stop);
     const outcome = await runAttempt(request, attempt, engine);
     if (outcome.state !== "failed") return outcome;
     const failure = outcome.failure!;
@@ -50,6 +53,8 @@ async function runAttempt(request: InvocationRequest, attempt: number, engine: E
     { node: request.node, path: request.path, attempt, input: request.input, work },
     engine,
   );
+  // A report that arrives after the run was stopped is not recorded: the stop is the last word.
+  throwIfStopping(engine.stop);
   const outcome = recordAttempt(request, attempt, slot, decide(report, request.node), report.evidence, work, startedAt, engine);
   return report.cause && outcome.state === "failed" ? { ...outcome, cause: report.cause } : outcome;
 }

@@ -1,14 +1,15 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { InvocationRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Engine } from "../src/drivers/adapter.js";
 import { decide, invoke } from "../src/invoke.js";
 import { loadManifestOrThrow } from "../src/load/index.js";
-import { createProcessGroups } from "../src/process.js";
+import { stopRun } from "../src/interrupt.js";
+import { createProcessGroups, supervise } from "../src/process.js";
 import { RunStore } from "../src/store.js";
 import { createValidator } from "../src/validate.js";
-import { numbers, programNode, removeTempDirs, tempDir, writeFiles } from "./fixtures.js";
+import { gone, numbers, programNode, removeTempDirs, tempDir, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -27,7 +28,7 @@ function node(code: string, runtime?: object) {
 
 function engine(): Engine {
   const store = new RunStore(tempDir("pelagus-runs-"));
-  const self: Engine = { store, groups: createProcessGroups(), log: () => {}, invoke: (r) => invoke(r, self) };
+  const self: Engine = { store, groups: createProcessGroups(), stop: { reason: undefined }, log: () => {}, invoke: (r) => invoke(r, self) };
   return self;
 }
 
@@ -187,15 +188,23 @@ describe("the engine decides the state (hand-written reports)", () => {
   });
 });
 
-/** True once `pid` no longer exists (polls for up to two seconds). */
-async function gone(pid: number): Promise<boolean> {
-  for (let i = 0; i < 20; i++) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return true;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  return false;
-}
+describe("process groups of a stopping run", () => {
+  it("are closed by stopRun, which acts once even when two stop sources fire", () => {
+    const recorded: string[] = [];
+    const run = { stop: { reason: undefined }, groups: createProcessGroups(), record: (reason: string) => recorded.push(reason) };
+    stopRun(run, "SIGINT");
+    stopRun(run, "abort: late");
+    expect(run.groups.closed).toBe(true);
+    expect(run.stop.reason).toBe("SIGINT");
+    expect(recorded).toEqual(["SIGINT"]);
+  });
+
+  it("start nothing once closed, and say why", async () => {
+    const dir = tempDir("pelagus-closed-");
+    const groups = createProcessGroups();
+    groups.close();
+    const ended = await supervise(["sh", "-c", `touch ${join(dir, "ran")}`], { cwd: dir, env: {}, logDir: dir, groups });
+    expect(ended.startError?.message).toBe("the run is stopping");
+    expect(existsSync(join(dir, "ran"))).toBe(false);
+  });
+});

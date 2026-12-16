@@ -3,6 +3,7 @@
  * the delivery check, written as one firing record whatever the outcome.
  */
 import type { Delivery, FiringOutcome, FiringRecord, HeadStatus } from "@pelagus/spec";
+import { type StopState, throwIfStopping } from "../interrupt.js";
 import type { LoadedHyperedge } from "../model.js";
 import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
@@ -21,6 +22,8 @@ export interface FiringRequest {
   sourceOf(instance: string): Source;
   store: RunStore;
   groups: ProcessGroups;
+  /** A firing whose stage was stopped with the run is not recorded. */
+  stop: StopState;
   validator: SchemaValidator;
   log(line: string): void;
 }
@@ -59,6 +62,7 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
     if (!(err instanceof StageError)) unexpected = err;
     conclusion = everyHead(request, "failed", "blocked", err instanceof Error ? err.message : String(err));
   }
+  throwIfStopping(request.stop);
   const record: FiringRecord = {
     kind: "firing",
     id: slot.id,
@@ -99,7 +103,7 @@ async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusi
   if (draft.selection.length === 0) return everyHead(request, "rejected", "skipped", "no unit is selected");
 
   const chosen = draft.selection.map((i) => combined.result.units[i]!);
-  const keepsPosition = combineKind(h.combine).keepsPosition;
+  const keepsPosition = combineKind(h.combine.kind).keepsPosition;
   const placement = { heads: h.to.map((e) => e.instance), keepsPosition, holeReason: holeReason(draft, keepsPosition, chosen.length) };
   const distribution = await distribute(h.distribute, chosen, placement, context);
   if (!distribution.ok) return everyHead(request, "failed", "blocked", distribution.reason);

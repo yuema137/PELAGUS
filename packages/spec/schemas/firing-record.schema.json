@@ -233,7 +233,8 @@
                 "type": "object",
                 "required": [
                   "id",
-                  "command"
+                  "command",
+                  "wall_seconds"
                 ],
                 "properties": {
                   "id": {
@@ -384,7 +385,8 @@
               "type": "object",
               "required": [
                 "kind",
-                "command"
+                "command",
+                "wall_seconds"
               ],
               "properties": {
                 "kind": {
@@ -463,7 +465,8 @@
               "type": "object",
               "required": [
                 "kind",
-                "command"
+                "command",
+                "wall_seconds"
               ],
               "properties": {
                 "kind": {
@@ -487,8 +490,7 @@
               "additionalProperties": false,
               "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
             }
-          ],
-          "description": "a select kind: all, first, top-k or program"
+          ]
         },
         "distribute": {
           "anyOf": [
@@ -564,7 +566,8 @@
               "type": "object",
               "required": [
                 "kind",
-                "command"
+                "command",
+                "wall_seconds"
               ],
               "properties": {
                 "kind": {

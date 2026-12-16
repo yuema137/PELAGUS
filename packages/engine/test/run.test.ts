@@ -1,10 +1,11 @@
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { getEventListeners } from "node:events";
 import { join, relative, resolve } from "node:path";
 import { type FiringRecord, FiringRecord as FiringRecordSchema, type InvocationRecord, InvocationRecord as InvocationRecordSchema, RunRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { ConfigError, createValidator, loadManifest, runTeam } from "../src/index.js";
-import { removeTempDirs, tempDir } from "./fixtures.js";
+import { gone, pidOnceWritten, removeTempDirs, sleeperTeam, tempDir } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -194,6 +195,46 @@ describe("signal handlers in library use", () => {
     expect(counts()).toEqual(before.map((n) => n + 1));
     await running;
     expect(counts()).toEqual(before);
+  });
+});
+
+describe("stopping a run from a library caller (abort signal, real processes)", () => {
+  const runJson = (runs: string) => JSON.parse(readFileSync(join(runs, readdirSync(runs)[0]!, "run.json"), "utf8"));
+
+  it("stops the running program, records the run as interrupted and rejects with the abort reason", async () => {
+    const { teamFile, pidFile } = sleeperTeam();
+    const runs = tempDir("pelagus-runs-");
+    const controller = new AbortController();
+    const running = runTeam(teamFile, { x: 1 }, { runsDir: runs, signal: controller.signal });
+    const sleeper = await pidOnceWritten(pidFile);
+    const reason = new Error("the caller gave up");
+    const abortedAt = Date.now();
+    controller.abort(reason);
+    await expect(running).rejects.toBe(reason);
+    expect(Date.now() - abortedAt).toBeLessThan(2000);
+    expect(await gone(sleeper)).toBe(true);
+    expect(runJson(runs)).toMatchObject({ status: "failed", error: "interrupted: abort: the caller gave up" });
+    expect(getEventListeners(controller.signal, "abort")).toEqual([]);
+  });
+
+  it("starts no program when the signal is already aborted", async () => {
+    const { teamFile, pidFile } = sleeperTeam();
+    const runs = tempDir("pelagus-runs-");
+    const reason = new Error("never mind");
+    await expect(runTeam(teamFile, { x: 1 }, { runsDir: runs, signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    expect(readdirSync(join(runs, readdirSync(runs)[0]!, "work"))).toEqual([]);
+    expect(existsSync(pidFile)).toBe(false);
+    expect(runJson(runs)).toMatchObject({ status: "failed", error: "interrupted: abort: never mind" });
+  });
+
+  it("has no effect after the run ended, and leaves no listener", async () => {
+    const controller = new AbortController();
+    const runs = tempDir("pelagus-runs-");
+    const result = await runTeam(join(example, "team.yaml"), input, { runsDir: runs, signal: controller.signal });
+    expect(getEventListeners(controller.signal, "abort")).toEqual([]);
+    controller.abort();
+    expect(result.run.status).toBe("succeeded");
+    expect(runJson(runs).status).toBe("succeeded");
   });
 });
 
