@@ -43,22 +43,34 @@ A program either writes `output.json` and exits 0, or writes a full
 `$PELAGUS_WORK/result.json` (`{ "state": "succeeded", "output": ... }` or
 `{ "state": "failed", "failure": {...} }`), which wins when both exist. The
 engine decides the state itself: an output is accepted only if it satisfies the
-node's output schema, a non-zero exit is a failure, and a program past its
-`runtime.resources.wall_seconds` is stopped together with everything it
-started. Failures the engine assigns:
+node's output schema, and a non-zero exit is a failure. A program past its
+`runtime.resources.wall_seconds` is stopped together with its process group;
+when a program ends, anything it left running in that group is stopped too. A
+process that starts its own session leaves the group and is not reached.
+Failures the engine assigns:
 
 | Class | When | Blame | Retried |
 | --- | --- | --- | --- |
-| `output_invalid` | no readable output, or it fails the output schema | node | yes |
+| `output_invalid` | `output.json` is not JSON, or the output fails the output schema | node | yes |
+| `driver_error` | exit 0 without `output.json` or `result.json` | node | yes |
 | `driver_error` | non-zero exit without a failure of its own | node | yes |
+| `driver_error` | `result.json` has the wrong form (the node's own message is kept), or uses the reserved class `halt`, which is not supported yet | node | yes |
 | `driver_error` | the program cannot be started | environment | no |
 | `timeout` | past its wall-time limit | node | yes |
 | `input_invalid` | the input fails the input schema (state `refused`) | environment | no |
-| `no_output` | a team delivered nothing to its output | of the first cause | no |
+| `no_output` | a team delivered nothing to its output; the message names the first cause | of the first cause | no |
 
 A failure a program reports in `result.json` is kept as written. Retries use the
 instance's `attempts`; a failure with `counts_as_attempt: false` does not use
 one (at most `attempts` such failures are retried).
+
+## Stopping a run
+
+`pelagus run` handles Ctrl-C (SIGINT) and SIGTERM: it stops the programs the run
+started, records the run as failed with `interrupted by SIGINT` (or
+`SIGTERM`), and exits with 130 (or 143). A library caller of `runTeam` gets the
+same behaviour with the option `exitOnSignal: true`; without it, the engine
+installs no signal handlers.
 
 The forms of manifests and records are described in
 [`@pelagus/spec`](../spec). See [`examples/best-of-three`](../../examples/best-of-three)

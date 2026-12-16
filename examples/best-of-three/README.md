@@ -30,6 +30,22 @@ npm run pelagus -- review examples/best-of-three/team.yaml
 npm run pelagus -- run examples/best-of-three/team.yaml --input examples/best-of-three/input.json
 ```
 
+The example nodes are Python scripts that import `pelagus_sdk`, and they run
+with whatever `python3` is first on your `PATH`. To keep the SDK out of your
+system Python, install it into a virtual environment and activate it first:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e packages/sdk-python
+```
+
+Or, without installing it, point Python at the SDK in this repository. The
+path must be absolute, because each node runs in its own manifest's directory:
+
+```bash
+PYTHONPATH="$PWD/packages/sdk-python/src" npm run pelagus -- run examples/best-of-three/team.yaml --input examples/best-of-three/input.json
+```
+
 `review` checks the team without running anything. `run` prints one line per
 invocation and hand-off and ends with the run status. Everything is recorded
 under `runs/<run-id>/`:

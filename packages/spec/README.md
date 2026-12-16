@@ -125,31 +125,40 @@ turned into "nothing to do".
 | `require` | See above. |
 
 `admit: open` means `accepts: none` and is listed by `pelagus review` as a
-loose point. An item that fails a check is `rejected`: it stays in the record
-with its value and reasons and is left out; it never blocks. If no item is
-admissible, the firing is `rejected` and its heads are `skipped`.
+loose point. Admit checks, in order: `accepts`, the predicates, what the
+combine kind needs of each value (`rank` needs a number at its field), and the
+validators. An item that fails a check is `rejected`: it appears once in the
+record's admissions, with its value and reasons, and is left out; it never
+blocks. If no item is admissible, the firing is `rejected` and its heads are
+`skipped`.
 
-A validator reads the item from the file named by `PELAGUS_ITEM` (also
-`PELAGUS_ARTIFACT`). It accepts by exiting 0. It rejects by writing
-`{ "accept": false, "reasons": ["..."] }` to the file named by
-`PELAGUS_VERDICT` and exiting 0 (`verdict.schema.json`). Any other ending (a
-non-zero exit, a signal, the time limit, a malformed verdict) is an error and
-fails the firing, so a crash never reads as a rejection.
+A validator reads the item from the file named by `PELAGUS_ITEM` and must
+write a verdict to the file named by `PELAGUS_VERDICT`, then exit 0:
+`{ "accept": true }` or `{ "accept": false, "reasons": ["..."] }`
+(`verdict.schema.json`). Any other ending (no verdict, a malformed one, a
+non-zero exit, a signal, the time limit) is an error and fails the firing, so
+neither a crash nor a forgotten verdict reads as an answer.
 
 ### combine, select, distribute
 
 | Stage | Kinds |
 | --- | --- |
-| combine | `pass`: one unit per item. `collect`: one unit `{ items: [...] }`. `map`: one unit built field by field, `fields: { plan: propose, code: implement.source }`; a path that does not resolve fails the firing. `rank`: one unit per item, ordered by a numeric `field` (`order: min` or `max`); an item without a number there is rejected. |
+| combine | `pass`: one unit per item. `collect`: one unit `{ items: [...] }`. `map`: one unit built field by field, `fields: { plan: propose, code: implement.source }`, each naming a tail id or role and an optional path; the loader resolves these once to `{ tail: <position in from>, path }` in the canonical form; a path that does not resolve in a value fails the firing. `rank`: one unit per item, ordered by a numeric `field` (`order: min` or `max`); an item without a number there is rejected at admit. |
 | select | `all`, `first`, `top-k` (`k`; needs a ranking). |
-| distribute | `single`: the one unit to the one head. `replicate`: the one unit to every head, shallow-merged with that head's `with` (an added field replaces an existing one). `per-item`: after `pass`, tail i pairs with head i and a filtered tail leaves a hole; otherwise the k-th unit goes to head k; `on_short: fail` or `skip` for heads without a unit. |
+| distribute | `single`: the one unit to the one head. `replicate`: the one unit to every head, shallow-merged with that head's `with` (an added field replaces an existing one). `per-item`: after `pass`, tail i pairs with head i and a tail without an admissible item leaves a hole; otherwise the k-th unit goes to head k; `on_short: fail` or `skip` for heads without a unit. A head without a unit gets the reason at its own tail (for example `tail p2 failed: driver_error: ...`). |
 
 Ties keep declared order; completion order is never used. Any stage may be a
 program instead: `{ kind: program, command, wall_seconds }`. It reads
 `PELAGUS_INPUT` and writes `PELAGUS_OUTPUT` in the form of
 `combine-program-output`, `select-program-output` or
-`distribute-program-output`. `concat`, `threshold`, `split` and `project` are
-not supported yet.
+`distribute-program-output`; how many units it yields is checked when it runs,
+not when the team loads. `concat`, `threshold`, `split` and `project` are not
+supported yet.
+
+Each kind is described once, next to its implementation in the engine: how
+many units it can yield, whether units keep their tail's position, whether it
+ranks, and what it reads. The load checks read those descriptions, so a new
+kind is one entry there and one in these types.
 
 ### Checks when the team loads
 
@@ -159,7 +168,11 @@ one hyperedge (teams have no loops yet); a cycle; a sequence out of order;
 combine or distribute that must be stated; a number of units that cannot fit
 the heads; `top-k` without a ranking; fields that a closed output schema does
 not have; and a tail whose output schema can never satisfy `accepts`. That last
-check only claims "cannot" when it can prove it from the two schemas.
+check only claims "cannot" when it can prove it from the two schemas; a schema
+that uses a keyword the check does not follow (for example `patternProperties`
+or `allOf`) gives "unknown", and the check at run time decides. A keyword JSON
+Schema does not define (a misspelling such as `requird`) is allowed but listed
+as a loose point.
 
 ## Team
 
