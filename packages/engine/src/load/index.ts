@@ -24,6 +24,7 @@ export function loadManifest(path: string): LoadResult {
     findings,
     validator: createValidator(),
     schemaFiles: new Map(),
+    schemaIds: new Map(),
     cache: new Map(),
     stack: [],
     loadNode: (child, ref) => loadNodeFile(child, ctx, ref),

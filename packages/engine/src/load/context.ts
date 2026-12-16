@@ -9,6 +9,8 @@ export interface LoadContext {
   validator: SchemaValidator;
   /** Schema files already read in this load, by absolute path, so each is one object compiled once. */
   schemaFiles: Map<string, object>;
+  /** The schema each `$id` names in this load, and where it was first met. */
+  schemaIds: Map<string, { schema: object; place: string }>;
   /** Definitions already loaded in this load, by absolute path. */
   cache: Map<string, LoadedNode | undefined>;
   /** Absolute paths of the teams being loaded, outermost first; used to find a team that uses itself. */

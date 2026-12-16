@@ -326,7 +326,39 @@ describe("schemas with an $id", () => {
   });
 });
 
+describe("one $id names one schema within a load", () => {
+  const schema = (extra: object = {}) => ({ ...numbers("x"), $id: "https://example.org/inline.json", ...extra });
+  const team = (input: object, output: object) =>
+    teamNode("t", input as unknown as string, output as unknown as string, { a: "a.yaml" }, { in: { from: "input", to: "a" }, back: { from: "a", to: "output" } });
+
+  it("accepts two inline schemas with the same $id and the same content", () => {
+    const a = programNode("a", "s/x.json", "s/x.json");
+    expect(problems(team(schema(), schema()), { "s/x.json": numbers("x"), "a.yaml": a })).toEqual([]);
+  });
+
+  it("refuses two with the same $id and different content, naming both places", () => {
+    const found = loadManifest(world(team(schema(), schema({ title: "other" })))).problems;
+    expect(found).toHaveLength(1);
+    expect(found[0]!.at).toBe("/output");
+    expect(found[0]!.message).toMatch(/^\$id 'https:\/\/example\.org\/inline\.json' is already used by a different schema, at .*team\.yaml at \/input$/);
+  });
+
+  it("lets two teams use one $id for different schemas when they are loaded apart", () => {
+    const first = world(team(schema(), schema()));
+    const second = world(team(schema({ title: "other" }), schema({ title: "other" })));
+    expect(loadManifest(first).problems).toEqual([]);
+    expect(loadManifest(second).problems).toEqual([]);
+  });
+});
+
 describe("unreadable files are problems, not crashes", () => {
+  it("reports a directory given as the manifest as a directory", () => {
+    const dir = writeFiles({ "sub/keep.txt": "x" });
+    expect(loadManifest(join(dir, "sub")).problems.map((p) => `${p.at}: ${p.message}. Fix: ${p.fix}`)).toEqual([
+      "/: this is a directory, not a file. Fix: give the path of a manifest file",
+    ]);
+  });
+
   it("reports invalid YAML, a schema that is not JSON, and a schema that is not an object", () => {
     const dir = writeFiles({ "bad.yaml": "id: [unclosed\n", "s/broken.json": "{ nope", "s/list.json": "[1]" });
     expect(loadManifest(join(dir, "bad.yaml")).problems[0]!.message).toMatch(/^not readable as YAML/);
