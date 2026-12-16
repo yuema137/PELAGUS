@@ -1,10 +1,15 @@
 /** State of one load, passed down through nested teams. */
 import type { LoadedNode } from "../model.js";
+import type { SchemaValidator } from "../validate.js";
 import type { Findings } from "./problems.js";
 import type { Reference } from "./read.js";
 
 export interface LoadContext {
   findings: Findings;
+  /** The validator of this load; the run of the loaded team uses it too. */
+  validator: SchemaValidator;
+  /** Schema files already read in this load, by absolute path, so each is one object compiled once. */
+  schemaFiles: Map<string, object>;
   /** Definitions already loaded in this load, by absolute path. */
   cache: Map<string, LoadedNode | undefined>;
   /** Absolute paths of the teams being loaded, outermost first; used to find a team that uses itself. */

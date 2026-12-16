@@ -4,6 +4,7 @@
  */
 import { ConfigError } from "../errors.js";
 import type { LoadedNode } from "../model.js";
+import { createValidator } from "../validate.js";
 import type { LoadContext } from "./context.js";
 import { loadNodeFile } from "./node.js";
 import { Findings, formatProblem, type LoosePoint, type Problem } from "./problems.js";
@@ -21,6 +22,8 @@ export function loadManifest(path: string): LoadResult {
   const findings = new Findings();
   const ctx: LoadContext = {
     findings,
+    validator: createValidator(),
+    schemaFiles: new Map(),
     cache: new Map(),
     stack: [],
     loadNode: (child, ref) => loadNodeFile(child, ctx, ref),

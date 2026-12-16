@@ -7,5 +7,5 @@ export { runTeam, type RunOptions, type RunResult } from "./run.js";
 export { loadManifest, loadManifestOrThrow, formatProblem, type LoadResult, type LoosePoint, type Problem } from "./load/index.js";
 export type { LoadedNode } from "./model.js";
 export { review } from "./review.js";
-export { validate, type ValidationResult } from "./validate.js";
+export { createValidator, type SchemaValidator, type ValidationResult } from "./validate.js";
 export { ConfigError } from "./errors.js";

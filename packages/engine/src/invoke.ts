@@ -10,7 +10,7 @@ import { type Failure, InvocationResult, type InvocationRecord, type InvocationS
 import type { DriverReport, Engine, InvocationOutcome, InvocationRequest } from "./drivers/adapter.js";
 import { adapterFor } from "./drivers/index.js";
 import { failures } from "./failures.js";
-import { validate } from "./validate.js";
+import type { LoadedNode } from "./model.js";
 
 interface Decision {
   state: InvocationState;
@@ -19,7 +19,7 @@ interface Decision {
 }
 
 export async function invoke(request: InvocationRequest, engine: Engine): Promise<InvocationOutcome> {
-  const check = validate(request.node.inputSchema, request.input);
+  const check = request.node.validator.check(request.node.inputSchema, request.input);
   if (!check.ok) {
     const decision = { state: "refused" as const, failure: failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`) };
     const slot = engine.store.reserveRecord("invocation", request.path);
@@ -50,7 +50,7 @@ async function runAttempt(request: InvocationRequest, attempt: number, engine: E
     { node: request.node, path: request.path, attempt, input: request.input, work },
     engine,
   );
-  return recordAttempt(request, attempt, slot, decide(report, request.node.outputSchema), report.evidence, work, startedAt, engine);
+  return recordAttempt(request, attempt, slot, decide(report, request.node), report.evidence, work, startedAt, engine);
 }
 
 function writeProtocolFiles(work: string, request: InvocationRequest, attempt: number, run: string): void {
@@ -66,13 +66,13 @@ function writeProtocolFiles(work: string, request: InvocationRequest, attempt: n
 }
 
 /** The final state of one attempt, from the adapter's report and the node's output schema. */
-export function decide(report: DriverReport, outputSchema: object): Decision {
+export function decide(report: DriverReport, node: Pick<LoadedNode, "outputSchema" | "validator">): Decision {
   if (report.failure) return { state: "failed", failure: report.failure };
-  const form = validate(InvocationResult, report.result);
+  const form = node.validator.check(InvocationResult, report.result);
   if (!form.ok) return { state: "failed", failure: failures.driverError(`the result does not have the result form: ${form.errors.join("; ")}`) };
   const result = report.result as InvocationResult;
   if (result.state === "failed") return { state: "failed", failure: result.failure };
-  const check = validate(outputSchema, result.output);
+  const check = node.validator.check(node.outputSchema, result.output);
   if (!check.ok) return { state: "failed", failure: failures.outputInvalid(`output does not satisfy the output schema: ${check.errors.join("; ")}`) };
   return { state: "succeeded", output: result.output };
 }

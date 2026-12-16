@@ -4,7 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { type FiringRecord, FiringRecord as FiringRecordSchema, type InvocationRecord, InvocationRecord as InvocationRecordSchema, RunRecord } from "@pelagus/spec";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { ConfigError, loadManifest, runTeam, validate } from "../src/index.js";
+import { ConfigError, createValidator, loadManifest, runTeam } from "../src/index.js";
 
 const repo = resolve(import.meta.dirname, "../../..");
 const example = join(repo, "examples/best-of-three");
@@ -46,9 +46,10 @@ describe("best-of-three, as at 03e8a33", () => {
   it("leaves out the faulty run, keeps the most precise one, and records everything", async () => {
     const { result, invocations, firings, firing } = await run(join(example, "team.yaml"));
     expect(result.run.status).toBe("succeeded");
-    expect(validate(RunRecord, result.run).errors).toEqual([]);
-    for (const r of invocations) expect(validate(InvocationRecordSchema, r).errors).toEqual([]);
-    for (const f of firings) expect(validate(FiringRecordSchema, f).errors).toEqual([]);
+    const schemas = createValidator();
+    expect(schemas.check(RunRecord, result.run).errors).toEqual([]);
+    for (const r of invocations) expect(schemas.check(InvocationRecordSchema, r).errors).toEqual([]);
+    for (const f of firings) expect(schemas.check(FiringRecordSchema, f).errors).toEqual([]);
 
     const simB = invocations.find((r) => r.path === "best-of-three/sim-b")!;
     expect(simB.state).toBe("failed");

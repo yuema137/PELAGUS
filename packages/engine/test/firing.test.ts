@@ -7,6 +7,7 @@ import { checkPredicate } from "../src/firing/admit.js";
 import { fire } from "../src/firing/fire.js";
 import type { Source } from "../src/firing/types.js";
 import { RunStore } from "../src/store.js";
+import { createValidator } from "../src/validate.js";
 import { numbers } from "./fixtures.js";
 
 const repo = resolve(import.meta.dirname, "../../..");
@@ -46,6 +47,7 @@ async function run(definition: CanonicalHyperedge, sources: Record<string, Sourc
     path: "t/h",
     sourceOf: (i) => sources[i]!,
     store,
+    validator: createValidator(),
     log: () => {},
   });
   const record = JSON.parse(readFileSync(store.recordFile(result.record), "utf8")) as FiringRecord;

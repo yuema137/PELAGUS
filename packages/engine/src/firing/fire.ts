@@ -5,7 +5,7 @@
 import type { Delivery, FiringOutcome, FiringRecord, HeadStatus } from "@pelagus/spec";
 import type { LoadedHyperedge } from "../model.js";
 import type { RunStore } from "../store.js";
-import { validate } from "../validate.js";
+import type { SchemaValidator } from "../validate.js";
 import { admit } from "./admit.js";
 import { combine } from "./combine.js";
 import { distribute } from "./distribute.js";
@@ -19,6 +19,7 @@ export interface FiringRequest {
   path: string;
   sourceOf(instance: string): Source;
   store: RunStore;
+  validator: SchemaValidator;
   log(line: string): void;
 }
 
@@ -79,7 +80,7 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
 async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusion> {
   const { hyperedge, sourceOf } = request;
   const h = hyperedge.definition;
-  const context: StageContext = { store: request.store, path: request.path, dir: hyperedge.dir };
+  const context: StageContext = { store: request.store, path: request.path, dir: hyperedge.dir, validator: request.validator };
   draft.items = buildItems(h, sourceOf);
   const required = checkRequire(h, draft.items, sourceOf);
   if (!required.met) return everyHead(request, "not_fired", required.heads, required.reason, required.cause);
@@ -104,7 +105,7 @@ async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusi
 /** Every delivery must fit its head's input schema; one that does not fails the firing and nothing is delivered. */
 function checkDeliveries(request: FiringRequest, deliveries: Delivery[]): Conclusion {
   for (const d of deliveries.filter((d) => d.status === "delivered")) {
-    const check = validate(request.hyperedge.headSchemas[d.head]!, d.value);
+    const check = request.validator.check(request.hyperedge.headSchemas[d.head]!, d.value);
     if (!check.ok) return everyHead(request, "failed", "blocked", `the delivery to ${d.head} does not fit its input: ${check.errors.join("; ")}`);
   }
   if (!deliveries.some((d) => d.status === "delivered")) return everyHead(request, "rejected", "skipped", "no head has a unit");

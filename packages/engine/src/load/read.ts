@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SchemaRef } from "@pelagus/spec";
 import { parse as parseYaml } from "yaml";
-import { schemaErrors } from "../validate.js";
+import type { LoadContext } from "./context.js";
 import { type Findings } from "./problems.js";
 
 /** Where a file was named, so a missing file is reported at the reference. */
@@ -27,16 +27,25 @@ export function readManifest(file: string, ref: Reference | undefined, findings:
 }
 
 /** Resolves a schema reference. `any` gives the empty schema; the caller records it as a loose point. */
-export function resolveSchema(ref: SchemaRef, dir: string, where: Reference, findings: Findings): object | undefined {
+export function resolveSchema(ref: SchemaRef, dir: string, where: Reference, ctx: LoadContext): object | undefined {
   if (ref === "any") return {};
-  const schema = typeof ref === "string" ? readSchemaFile(resolve(dir, ref), where, findings) : ref;
+  const schema = typeof ref === "string" ? schemaFile(resolve(dir, ref), where, ctx) : ref;
   if (!schema) return undefined;
   try {
-    schemaErrors(schema, null);
+    ctx.validator.errors(schema, null);
   } catch (err) {
-    findings.problem(where.file, where.at, `not a usable JSON Schema: ${firstLine(err)}`, "correct the schema");
+    ctx.findings.problem(where.file, where.at, `not a usable JSON Schema: ${firstLine(err)}`, "correct the schema");
     return undefined;
   }
+  return schema;
+}
+
+/** A schema file, read once per load. */
+function schemaFile(file: string, where: Reference, ctx: LoadContext): object | undefined {
+  const known = ctx.schemaFiles.get(file);
+  if (known) return known;
+  const schema = readSchemaFile(file, where, ctx.findings);
+  if (schema) ctx.schemaFiles.set(file, schema);
   return schema;
 }
 

@@ -1,6 +1,7 @@
 /** Types shared by the stages of a firing. */
 import type { Failure, SourceState } from "@pelagus/spec";
 import type { RunStore } from "../store.js";
+import type { SchemaValidator } from "../validate.js";
 
 /** Why something did not happen, traced to where it began; used to name a team's first cause. */
 export interface Cause {
@@ -27,6 +28,7 @@ export interface StageContext {
   path: string;
   /** Directory the commands run in: the team manifest's. */
   dir: string;
+  validator: SchemaValidator;
 }
 
 /** A stage could not do its work. It fails the firing; it is never read as "no" (P3). */

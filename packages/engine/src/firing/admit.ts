@@ -7,7 +7,6 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Admission, type CanonicalAdmit, type Item, type Predicate, type Validator, Verdict } from "@pelagus/spec";
-import { validate } from "../validate.js";
 import { valueAt } from "../values.js";
 import { readStageFile, runToCleanExit } from "./stage-program.js";
 import type { StageContext } from "./types.js";
@@ -19,7 +18,7 @@ export async function admit(items: Item[], spec: CanonicalAdmit, accepts: object
       admissions.push({ item: item.index, admission: "absent", reasons: [`source ${item.state}`] });
       continue;
     }
-    const reasons = checkValue(item, spec, accepts);
+    const reasons = checkValue(item, spec, accepts, context);
     // Validators run only on items that passed the declared checks, so they can rely on the shape.
     for (const validator of reasons.length === 0 ? spec.validators : []) {
       reasons.push(...(await runValidator(validator, item, context)));
@@ -29,9 +28,9 @@ export async function admit(items: Item[], spec: CanonicalAdmit, accepts: object
   return admissions;
 }
 
-function checkValue(item: Item, spec: CanonicalAdmit, accepts: object[]): string[] {
+function checkValue(item: Item, spec: CanonicalAdmit, accepts: object[], context: StageContext): string[] {
   if (!("value" in item)) return [`the output of ${item.instance} has no field '${item.field}'`];
-  const reasons = accepts.flatMap((schema) => validate(schema, item.value).errors.map((e) => `accepts: ${e}`));
+  const reasons = accepts.flatMap((schema) => context.validator.check(schema, item.value).errors.map((e) => `accepts: ${e}`));
   for (const predicate of spec.predicates) {
     const failed = checkPredicate(item.value, predicate);
     if (failed) reasons.push(failed);
@@ -68,6 +67,6 @@ async function runValidator(validator: Validator, item: Item, context: StageCont
   }, context);
   const verdictFile = join(work, "verdict.json");
   if (!existsSync(verdictFile)) return [];
-  const verdict = readStageFile(name, verdictFile, Verdict) as Verdict;
+  const verdict = readStageFile(name, verdictFile, Verdict, context) as Verdict;
   return verdict.accept ? [] : verdict.reasons.map((r) => `${name}: ${r}`);
 }

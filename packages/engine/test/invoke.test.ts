@@ -7,6 +7,7 @@ import type { Engine } from "../src/drivers/adapter.js";
 import { decide, invoke } from "../src/invoke.js";
 import { loadManifestOrThrow } from "../src/load/index.js";
 import { RunStore } from "../src/store.js";
+import { createValidator } from "../src/validate.js";
 import { numbers, programNode, writeFiles } from "./fixtures.js";
 
 const repo = resolve(import.meta.dirname, "../../..");
@@ -137,7 +138,7 @@ describe("program driver, real subprocess", () => {
 });
 
 describe("the engine decides the state (hand-written reports)", () => {
-  const schema = numbers("y");
+  const schema = { outputSchema: numbers("y"), validator: createValidator() };
   const evidence = { notes: [] };
   it("keeps a failure the engine observed, whatever the result says", () => {
     const failure = { class: "timeout", blame: "node" as const, retryable: true, counts_as_attempt: true, message: "late" };

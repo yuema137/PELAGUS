@@ -4,7 +4,7 @@
  * `kind`, or by the type of the value), not by every branch at once.
  */
 import type { ErrorObject } from "ajv/dist/2020.js";
-import { schemaErrors } from "../validate.js";
+import type { SchemaValidator } from "../validate.js";
 import { type Findings, pointer } from "./problems.js";
 
 /** Fields of later versions: refused with a message that says so. */
@@ -18,8 +18,8 @@ const NOT_YET_FIELDS: Record<string, string> = {
 const NOT_YET_VALUES = new Set(["agent", "human", "batch", "service", "concat", "threshold", "split", "project", "loop", "code"]);
 
 /** Validates `data` against `schema` and records one problem per real mistake. */
-export function reportSchemaProblems(schema: object, data: unknown, file: string, findings: Findings): boolean {
-  const errors = narrowUnions(schemaErrors(schema, data));
+export function reportSchemaProblems(schema: object, data: unknown, file: string, findings: Findings, validator: SchemaValidator): boolean {
+  const errors = narrowUnions(validator.errors(schema, data));
   for (const e of errors) {
     const { at, message, fix } = explain(e);
     findings.problem(file, at, message, fix);

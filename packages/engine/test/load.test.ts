@@ -287,6 +287,24 @@ describe("refusals of what this version does not support", () => {
   });
 });
 
+describe("schemas with an $id", () => {
+  const withId = { ...numbers("x"), $id: "https://example.org/x.json" };
+
+  it("load when one file is the team input, a node input and a node output", () => {
+    const team = teamNode("t", "s/id.json", "s/id.json", { a: "n.yaml" }, { in: { from: "input", to: "a" }, back: { from: "a", to: "output" } });
+    expect(problems(team, { "s/id.json": withId, "n.yaml": programNode("n", "s/id.json", "s/id.json") })).toEqual([]);
+  });
+
+  it("load twice in one process, each load on its own", () => {
+    const file = world(
+      teamNode("t", "s/id.json", "s/id.json", { a: "n.yaml" }, { in: { from: "input", to: "a" }, back: { from: "a", to: "output" } }),
+      { "s/id.json": withId, "n.yaml": programNode("n", "s/id.json", "s/id.json") },
+    );
+    expect(loadManifest(file).problems).toEqual([]);
+    expect(loadManifest(file).problems).toEqual([]);
+  });
+});
+
 describe("unreadable files are problems, not crashes", () => {
   it("reports invalid YAML, a schema that is not JSON, and a schema that is not an object", () => {
     const dir = writeFiles({ "bad.yaml": "id: [unclosed\n", "s/broken.json": "{ nope", "s/list.json": "[1]" });

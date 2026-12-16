@@ -3,6 +3,7 @@
  * runtime consumes. Kept apart from both so neither imports the other.
  */
 import type { CanonicalHyperedge, NodeDefinition, Schedule } from "@pelagus/spec";
+import type { SchemaValidator } from "./validate.js";
 
 /** Endpoint names that stand for the team's own boundary. */
 export const BOUNDARY = { input: "input", output: "output" } as const;
@@ -17,6 +18,8 @@ export interface LoadedNode {
   /** Resolved input schema; `any` becomes the empty schema. */
   inputSchema: object;
   outputSchema: object;
+  /** The validator of the load that produced this node; its schemas are compiled there. */
+  validator: SchemaValidator;
   /** Present when the driver is a team. */
   team?: LoadedTeam;
 }

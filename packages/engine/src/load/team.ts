@@ -67,7 +67,7 @@ function loadHyperedge(
   let schemas: object[] = [];
   if (accepts === "heads") schemas = Object.values(headSchemas);
   else if (accepts !== "none") {
-    const schema = resolveSchema(accepts, owner.dir, { file: owner.path, at }, ctx.findings);
+    const schema = resolveSchema(accepts, owner.dir, { file: owner.path, at }, ctx);
     if (accepts === "any") ctx.findings.loosePoint(owner.path, at, "accepts: any (no schema check before combine)");
     if (schema) schemas = [schema];
   }

@@ -10,6 +10,7 @@ import { fire, type FiringResult } from "../firing/fire.js";
 import { BOUNDARY, type LoadedHyperedge, type LoadedTeam } from "../model.js";
 import { schedulerFor } from "../schedule/scheduler.js";
 import { TeamStates } from "../schedule/states.js";
+import type { SchemaValidator } from "../validate.js";
 import type { Attempt, DriverAdapter, DriverReport, Engine } from "./adapter.js";
 
 export const teamDriver: DriverAdapter = {
@@ -18,7 +19,7 @@ export const teamDriver: DriverAdapter = {
     const team = attempt.node.team;
     if (!team) throw new Error(`team driver given a ${attempt.node.definition.driver.kind} node`);
     const states = new TeamStates(attempt.input, Object.keys(team.instances));
-    const scheduleError = await runMembers(team, attempt.path, states, engine);
+    const scheduleError = await runMembers(team, attempt.path, attempt.node.validator, states, engine);
     const evidence = { notes: scheduleError ? [scheduleError] : [] };
     const output = states.output();
     if (output) return { result: { state: "succeeded", output: output.value }, evidence };
@@ -29,7 +30,7 @@ export const teamDriver: DriverAdapter = {
 };
 
 /** Fires hyperedges until the scheduler is done; returns the scheduler's error, if it stopped on one. */
-async function runMembers(team: LoadedTeam, path: string, states: TeamStates, engine: Engine): Promise<string | undefined> {
+async function runMembers(team: LoadedTeam, path: string, validator: SchemaValidator, states: TeamStates, engine: Engine): Promise<string | undefined> {
   const schedule = schedulerFor(team.schedule);
   const fired = new Set<string>();
   const isReady = (h: LoadedHyperedge) => h.definition.from.every((t) => states.state(t.instance) !== "pending");
@@ -38,7 +39,7 @@ async function runMembers(team: LoadedTeam, path: string, states: TeamStates, en
     if (next.done) return undefined;
     if ("error" in next) return next.error;
     const id = next.hyperedge.definition.id;
-    const firing = await fire({ hyperedge: next.hyperedge, path: `${path}/${id}`, sourceOf: states.sourceOf, store: engine.store, log: engine.log });
+    const firing = await fire({ hyperedge: next.hyperedge, path: `${path}/${id}`, sourceOf: states.sourceOf, store: engine.store, validator, log: engine.log });
     fired.add(id);
     await invokeHeads(team, path, firing, states, engine);
   }

@@ -7,7 +7,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { StageProgram } from "@pelagus/spec";
 import { lastLogLine, supervise } from "../process.js";
-import { validate } from "../validate.js";
 import { type StageContext, StageError } from "./types.js";
 
 /** Runs a command to a clean exit in a fresh work directory, or throws a StageError saying how it ended. */
@@ -30,7 +29,7 @@ export async function runToCleanExit(
 }
 
 /** Reads and checks a JSON file a stage program wrote, or throws a StageError. */
-export function readStageFile(name: string, file: string, schema: object): unknown {
+export function readStageFile(name: string, file: string, schema: object, context: StageContext): unknown {
   if (!existsSync(file)) throw new StageError(`${name} wrote no ${file.split("/").pop()}`);
   let value: unknown;
   try {
@@ -38,7 +37,7 @@ export function readStageFile(name: string, file: string, schema: object): unkno
   } catch (err) {
     throw new StageError(`${name} wrote a file that is not JSON: ${(err as Error).message}`);
   }
-  const check = validate(schema, value);
+  const check = context.validator.check(schema, value);
   if (!check.ok) throw new StageError(`${name} wrote an output of the wrong form: ${check.errors.join("; ")}`);
   return value;
 }
@@ -51,5 +50,5 @@ export async function runStageProgram(stage: string, program: StageProgram, inpu
     writeFileSync(join(w, "input.json"), JSON.stringify(input, null, 2) + "\n");
     return env(w);
   }, context);
-  return readStageFile(name, join(work, "output.json"), outputSchema);
+  return readStageFile(name, join(work, "output.json"), outputSchema, context);
 }
