@@ -264,7 +264,9 @@ export const ENTRY_KINDS = {
   journal_repaired: JournalRepaired,
 } as const;
 
-export const JournalEntry = Type.Union(Object.values(ENTRY_KINDS), { description: "one journal entry" });
+export const JournalEntry = Type.Union([RunStarted, InvocationStarted, InvocationEnded, FiringEntry, RunEnded, Control, JournalRepaired], {
+  description: "one journal entry",
+});
 export type JournalEntry = Static<typeof JournalEntry>;
 export type EntryKind = JournalEntry["kind"];
 

@@ -11,6 +11,7 @@ import type { DriverReport, Engine, InvocationOutcome, InvocationRequest } from 
 import { adapterFor } from "./drivers/index.js";
 import { failures } from "./failures.js";
 import { throwIfStopping } from "./interrupt.js";
+import { type EndedAttempt, nextAttempt } from "./journal/attempts.js";
 import type { LoadedNode } from "./model.js";
 
 interface Decision {
@@ -27,19 +28,14 @@ export async function invoke(request: InvocationRequest, engine: Engine): Promis
     const slot = engine.store.reserveRecord("invocation", request.path);
     return recordAttempt(request, 1, slot, decision, { notes: [] }, undefined, new Date(), engine);
   }
-  let counted = 0;
-  let uncounted = 0;
-  for (let attempt = 1; ; attempt++) {
+  // The attempts so far decide whether another follows (see journal/attempts.ts), as they do for the run model.
+  const history: EndedAttempt[] = [];
+  for (;;) {
     throwIfStopping(engine.stop);
-    const outcome = await runAttempt(request, attempt, engine);
-    if (outcome.state !== "failed") return outcome;
-    const failure = outcome.failure!;
-    if (failure.counts_as_attempt) counted++;
-    else uncounted++;
-    // A failure that does not count uses no attempt, but at most `attempts` of
-    // them are retried, so a node cannot make the engine retry forever.
-    if (!failure.retryable || counted >= request.attempts || uncounted > request.attempts) return outcome;
-    engine.log(`retry ${request.path} (${failure.class})`);
+    const outcome = await runAttempt(request, history.length + 1, engine);
+    history.push(outcome);
+    if (nextAttempt(history, request.attempts).done) return outcome;
+    engine.log(`retry ${request.path} (${outcome.failure!.class})`);
   }
 }
 
