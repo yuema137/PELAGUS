@@ -23,7 +23,6 @@ export * from "./hyperedge.js";
 export * from "./node.js";
 export * from "./records.js";
 export * from "./team.js";
-export * from "./legacy.js";
 
 /** Every exported schema, keyed by the file name it is written to under `schemas/`. */
 export const schemas = {
