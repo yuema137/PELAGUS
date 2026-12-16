@@ -16,7 +16,7 @@ an output dict::
         pelagus_sdk.run(simulate)
 """
 
-from pelagus_sdk.node import files_dir, run
+from pelagus_sdk.node import Failure, files_dir, run
 
-__all__ = ["files_dir", "run"]
+__all__ = ["Failure", "files_dir", "run"]
 __version__ = "0.0.0"
