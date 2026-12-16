@@ -1,365 +1,903 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "anyOf": [
-    {
-      "type": "object",
-      "required": [
-        "id",
-        "input",
-        "output",
-        "kind",
-        "driver",
-        "command"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
-        },
-        "description": {
-          "type": "string"
-        },
-        "input": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "description": "Path to a JSON Schema file, relative to this manifest."
-            },
-            {
-              "type": "object",
-              "properties": {},
-              "additionalProperties": true,
-              "description": "Inline JSON Schema."
-            }
-          ]
-        },
-        "output": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "description": "Path to a JSON Schema file, relative to this manifest."
-            },
-            {
-              "type": "object",
-              "properties": {},
-              "additionalProperties": true,
-              "description": "Inline JSON Schema."
-            }
-          ]
-        },
-        "kind": {
-          "type": "string",
-          "const": "leaf"
-        },
-        "driver": {
-          "type": "string",
-          "const": "deterministic"
-        },
-        "command": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "minItems": 1,
-          "description": "Program to run, in the directory of this manifest. It reads PELAGUS_INPUT, writes PELAGUS_OUTPUT, may put attachments in PELAGUS_FILES, and exits 0 on success."
-        }
-      },
-      "additionalProperties": false
+  "type": "object",
+  "required": [
+    "pelagus",
+    "id",
+    "input",
+    "output",
+    "driver"
+  ],
+  "properties": {
+    "pelagus": {
+      "type": "string",
+      "const": "v1alpha",
+      "description": "Version of the manifest form."
     },
-    {
-      "type": "object",
-      "required": [
-        "id",
-        "input",
-        "output",
-        "kind",
-        "nodes",
-        "workflow"
-      ],
-      "properties": {
-        "id": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+    },
+    "description": {
+      "type": "string",
+      "description": "What a consumer of this node should know about it."
+    },
+    "input": {
+      "anyOf": [
+        {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          "const": "any",
+          "description": "Accept any JSON value (a loose point)."
         },
-        "description": {
-          "type": "string"
-        },
-        "input": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "description": "Path to a JSON Schema file, relative to this manifest."
-            },
-            {
-              "type": "object",
-              "properties": {},
-              "additionalProperties": true,
-              "description": "Inline JSON Schema."
-            }
-          ]
-        },
-        "output": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "description": "Path to a JSON Schema file, relative to this manifest."
-            },
-            {
-              "type": "object",
-              "properties": {},
-              "additionalProperties": true,
-              "description": "Inline JSON Schema."
-            }
-          ]
-        },
-        "kind": {
+        {
           "type": "string",
-          "const": "non-leaf"
+          "minLength": 1,
+          "description": "Path to a JSON Schema file, relative to this manifest."
         },
-        "nodes": {
+        {
           "type": "object",
-          "patternProperties": {
-            "^.*$": {
+          "properties": {},
+          "additionalProperties": true,
+          "description": "Inline JSON Schema."
+        }
+      ],
+      "description": "a JSON Schema: a file path, an inline object, or the word any"
+    },
+    "output": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "any",
+          "description": "Accept any JSON value (a loose point)."
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to a JSON Schema file, relative to this manifest."
+        },
+        {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true,
+          "description": "Inline JSON Schema."
+        }
+      ],
+      "description": "a JSON Schema: a file path, an inline object, or the word any"
+    },
+    "driver": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "command"
+          ],
+          "properties": {
+            "kind": {
               "type": "string",
-              "minLength": 1
+              "const": "program"
+            },
+            "command": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "Program and arguments, run in the directory of the manifest that declares it."
             }
           },
-          "description": "Alias → path of a node manifest, relative to this manifest."
+          "additionalProperties": false
         },
-        "contracts": {
+        {
           "type": "object",
-          "patternProperties": {
-            "^.*$": {
+          "required": [
+            "kind",
+            "nodes",
+            "hyperedges"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "team"
+            },
+            "nodes": {
               "type": "object",
-              "required": [
-                "from",
-                "decision"
-              ],
-              "properties": {
-                "from": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]*$",
-                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              "patternProperties": {
+                "^[a-z][a-z0-9-]*$": {
+                  "type": "object",
+                  "required": [
+                    "use"
+                  ],
+                  "properties": {
+                    "use": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Path of the node manifest, relative to this manifest."
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Attempts allowed for one invocation of this instance. Default 1."
+                    }
                   },
-                  "minItems": 1,
-                  "description": "Steps whose outputs enter this contract."
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false,
+              "description": "Instance id to node instance."
+            },
+            "hyperedges": {
+              "type": "object",
+              "patternProperties": {
+                "^[a-z][a-z0-9-]*$": {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
+                          "description": "A node instance id, input or output, optionally followed by a dotted field path."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "instance"
+                          ],
+                          "properties": {
+                            "instance": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]*$",
+                              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                              "description": "Dotted path into a JSON object, for example metrics.score."
+                            },
+                            "role": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]*$",
+                              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                            },
+                            "optional": {
+                              "type": "boolean",
+                              "description": "A tail whose absence does not stop the firing."
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
+                                "description": "A node instance id, input or output, optionally followed by a dotted field path."
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "instance"
+                                ],
+                                "properties": {
+                                  "instance": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]*$",
+                                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                                  },
+                                  "field": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                                    "description": "Dotted path into a JSON object, for example metrics.score."
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]*$",
+                                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                                  },
+                                  "optional": {
+                                    "type": "boolean",
+                                    "description": "A tail whose absence does not stop the firing."
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "description": "one endpoint or a list of endpoints"
+                    },
+                    "to": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
+                          "description": "A node instance id, input or output, optionally followed by a dotted field path."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "instance"
+                          ],
+                          "properties": {
+                            "instance": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]*$",
+                              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                              "description": "Dotted path into a JSON object, for example metrics.score."
+                            },
+                            "role": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]*$",
+                              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                            },
+                            "optional": {
+                              "type": "boolean",
+                              "description": "A tail whose absence does not stop the firing."
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
+                                "description": "A node instance id, input or output, optionally followed by a dotted field path."
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "instance"
+                                ],
+                                "properties": {
+                                  "instance": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]*$",
+                                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                                  },
+                                  "field": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                                    "description": "Dotted path into a JSON object, for example metrics.score."
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]*$",
+                                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                                  },
+                                  "optional": {
+                                    "type": "boolean",
+                                    "description": "A tail whose absence does not stop the firing."
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "description": "one endpoint or a list of endpoints"
+                    },
+                    "when": {
+                      "type": "object",
+                      "required": [
+                        "ready"
+                      ],
+                      "properties": {
+                        "ready": {
+                          "type": "string",
+                          "const": "all"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "admit": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "open",
+                          "description": "No schema check at admit (a loose point)."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "accepts": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "const": "heads"
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "none"
+                                },
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "const": "any",
+                                      "description": "Accept any JSON value (a loose point)."
+                                    },
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "Path to a JSON Schema file, relative to this manifest."
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {},
+                                      "additionalProperties": true,
+                                      "description": "Inline JSON Schema."
+                                    }
+                                  ],
+                                  "description": "a JSON Schema: a file path, an inline object, or the word any"
+                                }
+                              ],
+                              "description": "heads, none, or a JSON Schema"
+                            },
+                            "predicates": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "field",
+                                  "op",
+                                  "value"
+                                ],
+                                "properties": {
+                                  "field": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                                    "description": "Dotted path into a JSON object, for example metrics.score."
+                                  },
+                                  "op": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "const": "eq"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "ne"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "gt"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "ge"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "lt"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "le"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "in"
+                                      }
+                                    ]
+                                  },
+                                  "value": {
+                                    "description": "A JSON value; a list of values for `in`."
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "validators": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "command"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]*$",
+                                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                                  },
+                                  "command": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "minItems": 1,
+                                    "description": "Program and arguments, run in the directory of the manifest that declares it."
+                                  },
+                                  "wall_seconds": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "require": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "const": "all"
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "any"
+                                },
+                                {
+                                  "type": "integer",
+                                  "minimum": 1
+                                }
+                              ],
+                              "description": "all, any, or a minimum number of present tails"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "open, or an object with accepts, predicates, validators and require"
+                    },
+                    "combine": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "pass"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "One unit per admissible item, in declared order."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "collect"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "One unit { items: [...] } holding every admissible item."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "fields"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "map"
+                            },
+                            "fields": {
+                              "type": "object",
+                              "patternProperties": {
+                                "^.*$": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
+                                  "description": "A tail id or role, optionally followed by a dotted path into its value."
+                                }
+                              }
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "One unit assembled field by field from named tails."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "field",
+                            "order"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "rank"
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                              "description": "Dotted path into a JSON object, for example metrics.score."
+                            },
+                            "order": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "const": "min"
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "max"
+                                }
+                              ],
+                              "description": "min: lowest first. max: highest first."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "One unit per item, ordered by a numeric field; ties keep declared order."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "command"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "program"
+                            },
+                            "command": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "description": "Program and arguments, run in the directory of the manifest that declares it."
+                            },
+                            "wall_seconds": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
+                        }
+                      ],
+                      "description": "a combine kind: pass, collect, map, rank or program"
+                    },
+                    "select": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "all"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "Every unit."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "first"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "The first unit."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "k"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "top-k"
+                            },
+                            "k": {
+                              "type": "integer",
+                              "minimum": 1
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "The first k units of a ranking."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "command"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "program"
+                            },
+                            "command": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "description": "Program and arguments, run in the directory of the manifest that declares it."
+                            },
+                            "wall_seconds": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
+                        }
+                      ],
+                      "description": "a select kind: all, first, top-k or program"
+                    },
+                    "distribute": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "single"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "The one unit to the one head."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "replicate"
+                            },
+                            "with": {
+                              "type": "object",
+                              "patternProperties": {
+                                "^[a-z][a-z0-9-]*$": {
+                                  "type": "object",
+                                  "properties": {},
+                                  "additionalProperties": true
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "The one unit to every head."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "per-item"
+                            },
+                            "on_short": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "const": "fail"
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "skip"
+                                }
+                              ],
+                              "description": "fail: a head left without a unit fails the firing. skip: that head is skipped."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "Unit i to head i."
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "command"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "program"
+                            },
+                            "command": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "description": "Program and arguments, run in the directory of the manifest that declares it."
+                            },
+                            "wall_seconds": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
+                        }
+                      ],
+                      "description": "a distribute kind: single, replicate, per-item or program"
+                    },
+                    "require": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "all"
+                        },
+                        {
+                          "type": "string",
+                          "const": "any"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      ],
+                      "description": "all, any, or a minimum number of present tails"
+                    },
+                    "with": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^[a-z][a-z0-9-]*$": {
+                          "type": "object",
+                          "properties": {},
+                          "additionalProperties": true
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "rank": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                      "description": "Dotted path into a JSON object, for example metrics.score."
+                    },
+                    "order": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "min"
+                        },
+                        {
+                          "type": "string",
+                          "const": "max"
+                        }
+                      ],
+                      "description": "min: lowest first. max: highest first."
+                    },
+                    "keep": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "collect": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false,
+              "description": "Hyperedge id to hyperedge."
+            },
+            "schedule": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "graph"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Fire every ready hyperedge, in declared order among those ready."
                 },
-                "validators": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "id",
-                      "command"
-                    ],
-                    "properties": {
-                      "id": {
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "order"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "sequence"
+                    },
+                    "order": {
+                      "type": "array",
+                      "items": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9-]*$",
                         "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
                       },
-                      "command": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        },
-                        "minItems": 1,
-                        "description": "Run in the directory of this manifest."
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                "decision": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "required": [
-                        "policy"
-                      ],
-                      "properties": {
-                        "policy": {
-                          "type": "string",
-                          "const": "pass-through"
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "Deliver the single accepted input unchanged."
-                    },
-                    {
-                      "type": "object",
-                      "required": [
-                        "policy"
-                      ],
-                      "properties": {
-                        "policy": {
-                          "type": "string",
-                          "const": "collect-all"
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "Deliver { items: [...] } with every accepted input."
-                    },
-                    {
-                      "type": "object",
-                      "required": [
-                        "policy",
-                        "field",
-                        "order"
-                      ],
-                      "properties": {
-                        "policy": {
-                          "type": "string",
-                          "const": "best-by"
-                        },
-                        "field": {
-                          "type": "string",
-                          "minLength": 1,
-                          "description": "Dotted path to a numeric field in each input, e.g. metrics.score."
-                        },
-                        "order": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "const": "max"
-                            },
-                            {
-                              "type": "string",
-                              "const": "min"
-                            }
-                          ]
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "Deliver the accepted input with the highest (max) or lowest (min) field value."
+                      "minItems": 1
                     }
-                  ]
+                  },
+                  "additionalProperties": false,
+                  "description": "Fire the hyperedges in the listed order; each must be ready when its turn comes."
                 }
-              },
-              "additionalProperties": false
-            }
-          }
-        },
-        "workflow": {
-          "type": "object",
-          "required": [
-            "steps",
-            "output"
-          ],
-          "properties": {
-            "steps": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "id",
-                  "call",
-                  "input"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]*$",
-                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
-                  },
-                  "call": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Alias of a node listed under `nodes`."
-                  },
-                  "input": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "required": [
-                          "from"
-                        ],
-                        "properties": {
-                          "from": {
-                            "type": "string",
-                            "const": "input"
-                          },
-                          "set": {
-                            "type": "object",
-                            "properties": {},
-                            "additionalProperties": true,
-                            "description": "Fields added to or replacing the node input."
-                          }
-                        },
-                        "additionalProperties": false,
-                        "description": "The enclosing node's own input."
-                      },
-                      {
-                        "type": "object",
-                        "required": [
-                          "contract"
-                        ],
-                        "properties": {
-                          "contract": {
-                            "type": "string",
-                            "pattern": "^[a-z][a-z0-9-]*$",
-                            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
-                          }
-                        },
-                        "additionalProperties": false,
-                        "description": "The output of a contract's decision layer."
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              },
-              "minItems": 1
-            },
-            "output": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]*$",
-              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              ],
+              "description": "a scheduler kind: graph or sequence"
             }
           },
           "additionalProperties": false
+        }
+      ],
+      "description": "a driver kind: program or team"
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "where": {
+          "type": "string",
+          "const": "local",
+          "description": "A child process on this host."
         },
-        "onReject": {
+        "resources": {
           "type": "object",
-          "required": [
-            "action"
-          ],
           "properties": {
-            "action": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "const": "fail"
-                },
-                {
-                  "type": "string",
-                  "const": "drop"
-                },
-                {
-                  "type": "string",
-                  "const": "retry"
-                }
-              ],
-              "description": "fail: stop this node and report the rejection upward. drop: continue without the rejected output. retry: run the producing step again, up to maxRetries times, then fail."
-            },
-            "maxRetries": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "Re-runs allowed per step when action is retry."
+            "wall_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
             }
           },
           "additionalProperties": false
         }
       },
       "additionalProperties": false
+    },
+    "extensions": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {}
+      },
+      "description": "Declared optional capabilities. A driver that cannot honour one makes the node fail to load."
     }
-  ]
+  },
+  "additionalProperties": false
 }

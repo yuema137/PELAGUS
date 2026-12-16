@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "accept"
+      ],
+      "properties": {
+        "accept": {
+          "type": "boolean",
+          "const": true
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "accept",
+        "reasons"
+      ],
+      "properties": {
+        "accept": {
+          "type": "boolean",
+          "const": false
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "description": "a verdict: { accept: true } or { accept: false, reasons: [at least one] }"
+}

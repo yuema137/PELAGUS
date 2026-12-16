@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "PELAGUS runtime: loads a team, runs contracts and records artifacts.",
+  "description": "PELAGUS runtime: loads and checks a team, fires its hyperedges, invokes its nodes and records every step.",
   "license": "MIT",
   "exports": {
     ".": {

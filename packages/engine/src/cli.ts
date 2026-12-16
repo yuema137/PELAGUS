@@ -1,31 +1,41 @@
 #!/usr/bin/env node
-/** Command-line entry point: `pelagus run <manifest> [--input <file>] [--runs <dir>]`. */
+/**
+ * Command-line entry point:
+ *   pelagus run <manifest> [--input <file>] [--runs <dir>]
+ *   pelagus review <manifest>
+ */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfigError } from "./errors.js";
+import { review } from "./review.js";
 import { runTeam } from "./run.js";
 
-const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]";
+const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]\n       pelagus review <manifest.yaml>";
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
     options: { input: { type: "string" }, runs: { type: "string", default: "runs" }, help: { type: "boolean" } },
   });
   const [command, manifest] = positionals;
+  if (command === "review" && manifest) return review(manifest, (line) => console.log(line));
   if (values.help || command !== "run" || !manifest) {
     console.error(USAGE);
     return values.help ? 0 : 2;
   }
-  const input = values.input ? JSON.parse(readFileSync(values.input, "utf8")) : {};
+  const input = values.input ? readInput(values.input) : {};
+  if (input instanceof Error) {
+    console.error(`input error: ${input.message}`);
+    return 2;
+  }
   try {
-    const result = runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l) });
+    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true });
     console.log("");
     console.log(`run ${result.run.id}: ${result.run.status}`);
-    console.log(`records: ${result.dir}`);
-    if (result.output) console.log(`output: ${join(result.dir, "artifacts", result.output.id, "record.json")}`);
+    console.log(`records: ${join(result.dir, "records")}`);
+    console.log(`result: ${join(result.dir, "records", result.outcome.record, "record.json")}`);
     if (result.run.error) console.log(`error: ${result.run.error}`);
     return result.run.status === "succeeded" ? 0 : 1;
   } catch (err) {
@@ -37,4 +47,19 @@ function main(argv: string[]): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+/** The JSON in `file`, or an error that says in one line why it cannot be used. */
+function readInput(file: string): unknown {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    return new Error(`cannot read ${file}: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return new Error(`${file} is not valid JSON: ${(err as Error).message}`);
+  }
+}
+
+process.exitCode = await main(process.argv.slice(2));

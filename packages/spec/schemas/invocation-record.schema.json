@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "kind",
+    "id",
+    "run",
+    "path",
+    "node",
+    "manifest",
+    "attempt",
+    "input",
+    "state",
+    "evidence",
+    "files",
+    "startedAt",
+    "endedAt"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "invocation"
+    },
+    "id": {
+      "type": "string",
+      "description": "Record id: NNNN-invocation-<path>."
+    },
+    "run": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Node instance path, e.g. best-of-three/sim-a."
+    },
+    "node": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+    },
+    "manifest": {
+      "type": "string",
+      "description": "Absolute path of the node manifest."
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "firing": {
+      "type": "string",
+      "description": "Id of the firing record whose delivery caused this invocation."
+    },
+    "input": {},
+    "state": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "succeeded"
+        },
+        {
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "type": "string",
+          "const": "refused"
+        }
+      ]
+    },
+    "output": {},
+    "failure": {
+      "type": "object",
+      "required": [
+        "class",
+        "blame",
+        "retryable",
+        "counts_as_attempt",
+        "message"
+      ],
+      "properties": {
+        "class": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt."
+        },
+        "blame": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "node"
+            },
+            {
+              "type": "string",
+              "const": "environment"
+            },
+            {
+              "type": "string",
+              "const": "infrastructure"
+            }
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "counts_as_attempt": {
+          "type": "boolean",
+          "description": "False when the failure was predicted before any cost."
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "notes"
+      ],
+      "properties": {
+        "exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "What the engine observed, beyond the driver's own result."
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Attachment paths relative to the record directory."
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}

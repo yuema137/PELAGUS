@@ -12,41 +12,54 @@ would staff a project: first decide who is on the team, then decide how they
 work together. PELAGUS keeps every hand-off checkable by machines and readable
 by people.
 
-> **Status:** early development. Teams of deterministic nodes run today; LLM
-> nodes, human mirrors and the dashboard are not built yet.
+> **Status:** early development. Teams of program nodes run today, joined by
+> hyperedges and checked before they start; agent and human nodes, human
+> mirrors and the dashboard are not built yet.
 
 ![PELAGUS at a glance](docs/figures/out/fig1-overview.svg)
 
 ## The basic idea
 
 - **Nodes are the team roles.** Each node declares what it takes in and what it
-  hands back, field by field, each field required or optional. The work is done
-  by an LLM agent, by an ordinary program (a script, a simulation, a batch job),
-  or by a person who stands in for the node.
-- **Contracts are how roles cooperate.** A contract can join one role to one,
-  one to many (hand out ideas), or many to one (collect results). It first
-  checks that what arrives fits what the next role expects, and only then
-  decides what to do with it, for example keep the best of three proposals.
-- **Some nodes run other nodes.** Leaf nodes do the work and never call anyone.
-  A non-leaf node holds a small team of its own and decides who goes next,
-  either in a fixed order written in advance or by an agent choosing as it goes.
-- **Every hand-off is an artifact with a human mirror.** The artifact is the
-  complete record agents work from: consistent terms, evidence you can trace.
-  Its mirror explains the same facts for people, and is checked against the
-  artifact before anyone approves it.
+  hands back, as a schema. A driver does the work behind that interface: today
+  an ordinary program (a script, a simulation, a script that calls an LLM),
+  later a coding agent or a person. Changing the driver changes nothing that
+  other nodes see.
+- **Hyperedges are how roles cooperate.** A hyperedge hands results from some
+  nodes to others: one to one, one to many, many to one, or many to many. It
+  first admits what may be built on, then decides what each receiver gets, for
+  example "rank the three results and keep the best one".
+- **A team is a node too.** It lists its members and the hyperedges between
+  them, and a scheduler decides which hand-off happens next. Teams can contain
+  teams.
+- **Everything is recorded.** Every run of a node and every hand-off writes a
+  record: what came in, what was refused and why, what was chosen, and what
+  each receiver got. Later, each record gets a human mirror that explains the
+  same facts for people.
 
 ## An example
 
-Suppose a collaboration wants new ideas for a simulation study. A planner node
-hands the question to three explorer agents (one to many). Their proposals go
-through a contract that rejects any proposal missing required fields, then
-keeps the most promising one (many to one). A deterministic node runs the
-simulation it describes, and an analyst agent summarizes the result. A member
-of the collaboration reads the human mirror of that summary on the dashboard
-and approves it before anything builds on it.
+Three simulations try to recover the same value with different detector
+resolutions, and a fourth node summarizes the most precise one. The team says
+this in three hand-offs:
 
-A runnable, synthetic version of this pattern, with simple programs instead of
-agents, is in [`examples/best-of-three`](examples/best-of-three).
+```yaml
+hyperedges:
+  hand-out: { from: input, to: [sim-a, sim-b, sim-c], with: { ... } }
+  keep-most-precise: { from: [sim-a, sim-b, sim-c], to: summarize, require: any, rank: uncertainty, order: min, keep: 1 }
+  hand-back: { from: summarize, to: output }
+```
+
+The first hands the team's input to all three simulations, each with its own
+settings. The second ranks the results that arrived by their uncertainty and
+passes the best one on, even if one simulation failed (`require: any`). The
+third returns the summary as the team's output. Before anything runs,
+`pelagus review` checks that every piece fits.
+
+The same pattern carries over to agents: a planner hands a question to three
+explorer agents, their proposals are checked and ranked, and the most promising
+one goes on to a simulation. The runnable version above, with simple programs
+instead of agents, is in [`examples/best-of-three`](examples/best-of-three).
 
 ## PELAGUS and collaboration instances
 
@@ -55,10 +68,10 @@ contains only small synthetic examples, never a collaboration's data. Each
 collaboration builds its own instance on top of it, in a separate repository,
 much as straxen builds on strax:
 
-- **PELAGUS** provides the framework: nodes, contracts, artifacts, the engine
-  and the dashboard.
+- **PELAGUS** provides the framework: nodes, hyperedges, teams, records, the
+  engine and the dashboard.
 - **A collaboration's instance**, such as `pelagus-xe` for XENON, provides
-  ready-made template nodes and contracts, for example a simulation agent or a
+  ready-made template nodes and teams, for example a simulation agent or a
   data-selection agent, each with a defined knowledge scope.
 - **Collaboration members** use those templates directly or extend them with
   their own skills and knowledge, and propose template changes by pull request.
@@ -85,6 +98,9 @@ npm install
 npm run build
 npm test
 ```
+
+How to run and check a team is in the [engine README](packages/engine); the
+forms of nodes, hyperedges and teams are in the [spec README](packages/spec).
 
 ## License
 

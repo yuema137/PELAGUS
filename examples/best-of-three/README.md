@@ -3,18 +3,19 @@
 A synthetic example of a small PELAGUS team. It contains no experiment data.
 
 Three runs of the same toy measurement try to recover a true value from
-simulated events, each with a different detector resolution. A contract keeps
-the most precise result and passes it to a summarizing node.
+simulated events, each with a different detector resolution. The team ranks
+the results by their uncertainty and passes the most precise one to a
+summarizing node.
 
 One run is broken on purpose: `sim-b` leaves out a required field. Its output
-is rejected by its node's output schema, and the team's reject policy
-(`onReject: drop`) continues without it. So although `sim-b` had the finest
-resolution, the contract keeps the best of the remaining two.
+fails its node's output schema, so `sim-b` fails. The selecting hyperedge says
+`require: any`, so it goes on with the runs that succeeded. So although `sim-b`
+had the finest resolution, the team keeps the best of the remaining two.
 
 ```
-sim-a (resolution 2.0) ─┐
-sim-b (resolution 0.5) ─┼─► keep-most-precise ─► summarize
-sim-c (resolution 1.0) ─┘    (best by lowest uncertainty)
+              ┌─► sim-a (resolution 2.0) ─┐
+input ─ hand-out ─► sim-b (resolution 0.5) ─┼─ keep-most-precise ─► summarize ─ hand-back ─► output
+              └─► sim-c (resolution 1.0) ─┘  (lowest uncertainty)
 ```
 
 ## Run it
@@ -25,28 +26,53 @@ From the repository root, with Node.js 22+ and Python 3.10+:
 pip install -e packages/sdk-python   # the example nodes are Python scripts
 npm install
 npm run build
+npm run pelagus -- review examples/best-of-three/team.yaml
 npm run pelagus -- run examples/best-of-three/team.yaml --input examples/best-of-three/input.json
 ```
 
-The engine prints one line per step and ends with the run status. Everything is
-recorded under `runs/<run-id>/`:
+The example nodes are Python scripts that import `pelagus_sdk`, and they run
+with whatever `python3` is first on your `PATH`. To keep the SDK out of your
+system Python, install it into a virtual environment and activate it first:
 
-- `run.json`: the run's status, and the id of its output artifact;
-- `artifacts/<id>/record.json`: each input, output and contract decision, with
-  its status (accepted or rejected), the reasons for a rejection, and the
-  artifacts it came from;
-- `artifacts/<id>/files/`: attachments, such as each simulation's `events.csv`;
-- `work/`: each node invocation's working directory and logs.
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e packages/sdk-python
+```
+
+Or, without installing it, point Python at the SDK in this repository. The
+path must be absolute, because each node runs in its own manifest's directory:
+
+```bash
+PYTHONPATH="$PWD/packages/sdk-python/src" npm run pelagus -- run examples/best-of-three/team.yaml --input examples/best-of-three/input.json
+```
+
+`review` checks the team without running anything. `run` prints one line per
+invocation and hand-off and ends with the run status. Everything is recorded
+under `runs/<run-id>/`:
+
+- `run.json`: the run's status;
+- `records/*-invocation-*/record.json`: each run of a node, with its input, its
+  state, its output or the reason it failed (`sim-b` is here, with the missing
+  field named);
+- `records/*-firing-*/record.json`: each hand-off, with what came in, what was
+  admitted, the ranking, what was chosen and what each node received;
+- `records/*/files/`: attachments, such as each simulation's `events.csv`;
+- `work/`: each program's working directory and logs.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
-| `team.yaml` | The non-leaf node: its nodes, contract, workflow and reject policy |
-| `nodes/*.yaml` | The two leaf nodes and the programs they run |
+| `team.yaml` | The team: its four members and the three hyperedges between them |
+| `nodes/*.yaml` | The two node definitions and the programs they run |
 | `nodes/*.py` | The node programs, written with `pelagus_sdk` |
 | `schemas/*.json` | Input and output schemas |
 | `input.json` | Input for one run |
 
-Try changing `onReject` in `team.yaml` to `{ action: fail }` to stop the run at
-the rejection instead, or to `{ action: retry, maxRetries: 2 }`.
+Things to try in `team.yaml`:
+
+- remove `require: any` (the default is `all`): the run stops because `sim-b`
+  failed, and says so;
+- add `attempts: 3` to `sim-b` under `nodes`: it is tried three times, each
+  attempt recorded;
+- change `order: min` to `order: max`: the least precise run is chosen.

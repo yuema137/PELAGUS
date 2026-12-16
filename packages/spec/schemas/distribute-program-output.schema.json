@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "deliveries"
+  ],
+  "properties": {
+    "deliveries": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {}
+      },
+      "description": "Head id to the value it receives."
+    }
+  },
+  "additionalProperties": false
+}

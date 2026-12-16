@@ -3,7 +3,7 @@
 PELAGUS nodes and plugins talk to the engine across a process boundary, so any
 language works. This package only makes the Python case convenient.
 
-A deterministic node is a script whose work is a function from an input dict to
+A program node is a script whose work is a function from an input dict to
 an output dict::
 
     import pelagus_sdk
@@ -16,7 +16,8 @@ an output dict::
         pelagus_sdk.run(simulate)
 """
 
-from pelagus_sdk.node import files_dir, run
+from pelagus_sdk.node import Failure, files_dir, run
+from pelagus_sdk.validator import accept, item, reject
 
-__all__ = ["files_dir", "run"]
+__all__ = ["Failure", "accept", "files_dir", "item", "reject", "run"]
 __version__ = "0.0.0"
