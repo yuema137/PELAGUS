@@ -131,7 +131,7 @@ function perItem(units: Unit[], placement: Placement, onShort: "fail" | "skip"):
 
 async function distributeProgram(spec: Extract<CanonicalDistribute, { kind: "program" }>, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
   const { heads } = placement;
-  const output = (await runStageProgram("distribute", spec, { units, heads }, DistributeProgramOutput, context)) as { deliveries: Record<string, unknown> };
+  const output = (await runStageProgram("distribute", spec, { units, heads }, { schema: DistributeProgramOutput, expected: '{"deliveries": {"<head>": value}}' }, context)) as { deliveries: Record<string, unknown> };
   const unknown = Object.keys(output.deliveries).filter((h) => !heads.includes(h));
   if (unknown.length > 0) throw new StageError(`distribute program delivered to ${unknown.join(", ")}, which are not heads`);
   return {

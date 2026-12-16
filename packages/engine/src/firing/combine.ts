@@ -41,6 +41,8 @@ export interface FieldRead {
   at: string[];
 }
 
+const COMBINE_OUTPUT = { schema: CombineProgramOutput, expected: '{"units": [{"value": ..., "sources": [indices of admissible items]}]}' };
+
 type Kinds = { [K in CanonicalCombine["kind"]]: CombineKind<Extract<CanonicalCombine, { kind: K }>, Extract<Combine, { kind: K }>> };
 
 const asIs = <T>(authored: T) => authored;
@@ -92,9 +94,11 @@ const kinds: Kinds = {
     ranks: true,
     passesItems: false,
     run: async (spec, _h, admissible, context) => {
-      const output = (await runStageProgram("combine", spec, { items: admissible }, CombineProgramOutput, context)) as { units: Unit[] };
+      const output = (await runStageProgram("combine", spec, { items: admissible }, COMBINE_OUTPUT, context)) as { units: Unit[] };
       const all = admissible.map((i) => i.index);
-      return { result: { units: output.units.map((u) => ({ sources: u.sources ?? all, value: u.value })) } };
+      const units = output.units.map((u) => ({ sources: u.sources ?? all, value: u.value }));
+      for (const unit of units) checkSources(unit.sources, all);
+      return { result: { units } };
     },
   },
 };
@@ -124,6 +128,12 @@ function resolveMap(authored: Extract<Combine, { kind: "map" }>, from: Canonical
 
 export function combine(hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined> {
   return combineKind(hyperedge.combine).run(hyperedge.combine, hyperedge, admissible, context);
+}
+
+/** A program's unit may cite only admissible items, each once. */
+function checkSources(sources: number[], admissible: number[]): void {
+  const wrong = sources.find((i, at) => !admissible.includes(i) || sources.indexOf(i) !== at);
+  if (wrong !== undefined) throw new StageError(`combine program cited item ${wrong} as a source, which is not an admissible item or is cited twice`);
 }
 
 function unitOf(item: Item): Unit {

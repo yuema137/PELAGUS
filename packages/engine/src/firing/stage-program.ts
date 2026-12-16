@@ -36,27 +36,43 @@ export async function runToCleanExit(
   return work;
 }
 
-/** Reads and checks a JSON file a stage program wrote, or throws a StageError. */
-export function readStageFile(name: string, file: string, schema: object, context: StageContext): unknown {
-  if (!existsSync(file)) throw new StageError(`${name} wrote no ${file.split("/").pop()}`);
+/** The form of a file a stage program must write: its schema, and how to say what was expected in one line. */
+export interface StageFileForm {
+  schema: object;
+  /** What the file is, e.g. "verdict" or "output". */
+  what: string;
+  /** The environment variable that names the file. */
+  variable: string;
+  /** The expected form, in one line, e.g. {"selected": [unit indices]}. */
+  expected: string;
+}
+
+/** Reads and checks a file a stage program wrote; any problem is a StageError in one line. */
+export function readStageFile(name: string, file: string, form: StageFileForm, context: StageContext): unknown {
+  const expected = `expected ${form.expected}`;
+  if (!existsSync(file)) throw new StageError(`${name} exited 0 without writing its ${form.what} to ${form.variable}; ${expected}`);
   let value: unknown;
   try {
     value = JSON.parse(readFileSync(file, "utf8"));
-  } catch (err) {
-    throw new StageError(`${name} wrote a file that is not JSON: ${(err as Error).message}`);
+  } catch {
+    throw new StageError(`${name} wrote a ${form.what} that is not JSON; ${expected}`);
   }
-  const check = context.validator.check(schema, value);
-  if (!check.ok) throw new StageError(`${name} wrote an output of the wrong form: ${check.errors.join("; ")}`);
+  if (!context.validator.check(form.schema, value).ok) throw new StageError(`${name} wrote a malformed ${form.what} ${shortJson(value)}; ${expected}`);
   return value;
 }
 
+function shortJson(value: unknown): string {
+  const text = JSON.stringify(value);
+  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
+}
+
 /** Runs a stage written as a program: input to PELAGUS_INPUT, output from PELAGUS_OUTPUT, checked against `outputSchema`. */
-export async function runStageProgram(stage: string, program: StageProgram, input: unknown, outputSchema: object, context: StageContext): Promise<unknown> {
+export async function runStageProgram(stage: string, program: StageProgram, input: unknown, output: { schema: object; expected: string }, context: StageContext): Promise<unknown> {
   const name = `${stage} program`;
   const env = (work: string) => ({ PELAGUS_INPUT: join(work, "input.json"), PELAGUS_OUTPUT: join(work, "output.json") });
   const work = await runToCleanExit(name, program.command, program.wall_seconds!, (w) => {
     writeFileSync(join(w, "input.json"), JSON.stringify(input, null, 2) + "\n");
     return env(w);
   }, context);
-  return readStageFile(name, join(work, "output.json"), outputSchema, context);
+  return readStageFile(name, join(work, "output.json"), { ...output, what: "output", variable: "PELAGUS_OUTPUT" }, context);
 }

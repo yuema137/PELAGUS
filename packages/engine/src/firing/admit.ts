@@ -3,18 +3,20 @@
  * item stays in the record with its value and reasons; it is filtered out and
  * never blocks the firing.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Admission, type CanonicalHyperedge, type Item, type Predicate, type Validator, Verdict } from "@pelagus/spec";
 import { valueAt } from "../values.js";
 import { combineKind } from "./combine.js";
-import { runToCleanExit } from "./stage-program.js";
-import { type StageContext, StageError } from "./types.js";
+import { readStageFile, runToCleanExit } from "./stage-program.js";
+import type { StageContext } from "./types.js";
 
 /**
- * Checks, in order: the accepts schemas, the predicates, what the combine kind
- * needs of each value (a number to rank by, for example), then the validators.
+ * Checks, in order: the accepts schemas, the predicates, and what the combine
+ * kind needs of each value (a number to rank by, for example). Every reason
+ * from these declared checks is recorded. The validator programs run last,
+ * and only on items that passed all of them.
  */
 export async function admit(items: Item[], hyperedge: CanonicalHyperedge, accepts: object[], context: StageContext): Promise<Admission[]> {
   const spec = hyperedge.admit;
@@ -37,12 +39,12 @@ export async function admit(items: Item[], hyperedge: CanonicalHyperedge, accept
 function checkValue(item: Item, hyperedge: CanonicalHyperedge, accepts: object[], context: StageContext): string[] {
   if (!("value" in item)) return [`the output of ${item.instance} has no field '${item.field}'`];
   const reasons = accepts.flatMap((schema) => context.validator.check(schema, item.value).errors.map((e) => `accepts: ${e}`));
-  const forCombine = combineKind(hyperedge.combine).admission?.(hyperedge.combine, item.value);
-  if (forCombine) reasons.push(forCombine);
   for (const predicate of hyperedge.admit.predicates) {
     const failed = checkPredicate(item.value, predicate);
     if (failed) reasons.push(failed);
   }
+  const forCombine = combineKind(hyperedge.combine).admission?.(hyperedge.combine, item.value);
+  if (forCombine) reasons.push(forCombine);
   return reasons;
 }
 
@@ -74,20 +76,8 @@ async function runValidator(validator: Validator, item: Item, context: StageCont
     writeFileSync(itemFile, JSON.stringify(item, null, 2) + "\n");
     return { PELAGUS_ITEM: itemFile, PELAGUS_VERDICT: join(w, "verdict.json") };
   }, context);
-  const verdict = readVerdict(name, join(work, "verdict.json"), context);
+  const verdict = readStageFile(name, join(work, "verdict.json"), VERDICT, context) as Verdict;
   return verdict.accept ? [] : verdict.reasons.map((r) => `${name}: ${r}`);
 }
 
-const VERDICT_FORM = '{"accept": true} or {"accept": false, "reasons": ["..."]}';
-
-function readVerdict(name: string, file: string, context: StageContext): Verdict {
-  if (!existsSync(file)) throw new StageError(`${name} exited 0 without writing a verdict to PELAGUS_VERDICT; expected ${VERDICT_FORM}`);
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    throw new StageError(`${name} wrote a verdict that is not JSON; expected ${VERDICT_FORM}`);
-  }
-  if (!context.validator.check(Verdict, value).ok) throw new StageError(`${name} wrote a malformed verdict ${JSON.stringify(value)}; expected ${VERDICT_FORM}`);
-  return value as Verdict;
-}
+const VERDICT = { schema: Verdict, what: "verdict", variable: "PELAGUS_VERDICT", expected: '{"accept": true} or {"accept": false, "reasons": ["..."]}' };

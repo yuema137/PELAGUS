@@ -1,6 +1,7 @@
 /**
- * Select: chooses units by index, keeping their combine order. Each kind is
- * one descriptor; a new kind is one more entry in `kinds`.
+ * Select: chooses units by index. The built-in kinds keep the combine order;
+ * a select program returns indices in the order it wants, so it may reorder
+ * units. Each kind is one descriptor; a new kind is one more entry in `kinds`.
  */
 import { type Select, SelectProgramOutput, type Unit } from "@pelagus/spec";
 import { runStageProgram, withWallSeconds } from "./stage-program.js";
@@ -39,7 +40,7 @@ export function select(spec: Select, units: Unit[], context: StageContext): Prom
 }
 
 async function selectProgram(spec: Extract<Select, { kind: "program" }>, units: Unit[], context: StageContext): Promise<number[]> {
-  const { selected } = (await runStageProgram("select", spec, { units }, SelectProgramOutput, context)) as { selected: number[] };
+  const { selected } = (await runStageProgram("select", spec, { units }, { schema: SelectProgramOutput, expected: '{"selected": [unit indices]}' }, context)) as { selected: number[] };
   const wrong = selected.find((i, at) => i >= units.length || selected.indexOf(i) !== at);
   if (wrong !== undefined) throw new StageError(`select program chose unit ${wrong}, which does not exist or is chosen twice`);
   return selected;

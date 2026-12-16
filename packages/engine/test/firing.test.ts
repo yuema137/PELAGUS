@@ -118,6 +118,20 @@ describe("admit", () => {
     expect(delivered({ result })).toEqual({ c: "skipped" });
   });
 
+  it("records every declared reason in order: accepts, predicates, then what combine needs", async () => {
+    const def = edge(["a", "b"], ["d"], {
+      admit: { accepts: "none", predicates: [{ field: "ok", op: "eq", value: true }], validators: [], require: "all" },
+      combine: { kind: "rank", field: "u", order: "min" },
+      select: { kind: "first" },
+    });
+    const { record } = await run(def, { a: ok({ ok: false, u: "x" }), b: ok({ ok: true, u: 1 }) }, { accepts: [{ type: "object", required: ["id"] }] });
+    expect(record.admissions[0]!.reasons).toEqual([
+      "accepts: /: must have required property 'id'",
+      "predicate ok eq true: got false",
+      "rank: 'u' is missing or not a number",
+    ]);
+  });
+
   it.each([
     [{ field: "p", op: "eq", value: true }, { p: true }, undefined],
     [{ field: "p", op: "eq", value: true }, { p: false }, "predicate p eq true: got false"],
@@ -280,7 +294,7 @@ describe("stage programs and validators (real subprocess)", () => {
 
   it("fails the firing when a validator exits 0 without a verdict, so it cannot admit everything", async () => {
     const { result } = await run(withValidator("pass"), sources);
-    expect(result).toMatchObject({ outcome: "failed", reason: 'validator check exited 0 without writing a verdict to PELAGUS_VERDICT; expected {"accept": true} or {"accept": false, "reasons": ["..."]}' });
+    expect(result).toMatchObject({ outcome: "failed", reason: 'validator check exited 0 without writing its verdict to PELAGUS_VERDICT; expected {"accept": true} or {"accept": false, "reasons": ["..."]}' });
   });
 
   it("fails the firing when a stage program times out", async () => {
@@ -311,6 +325,14 @@ describe("stage programs and validators (real subprocess)", () => {
     expect(delivered(r)).toEqual({ x: "skipped", y: { n: 7 } });
     const bad = await run(def("{'deliveries': {'z': 1}}"), { input: ok({ n: 7 }) });
     expect(bad.result).toMatchObject({ outcome: "failed", reason: "distribute program delivered to z, which are not heads" });
+  });
+
+  it.each([
+    ["an item that is not admissible", "{'units': [{'value': 1, 'sources': [5]}]}", "combine program cited item 5 as a source, which is not an admissible item or is cited twice"],
+    ["the same item twice", "{'units': [{'value': 1, 'sources': [0, 0]}]}", "combine program cited item 0 as a source, which is not an admissible item or is cited twice"],
+  ])("fails the firing when a combine program's unit cites %s", async (_name, code, reason) => {
+    const def = edge(["a", "b"], ["d"], { combine: program(code) });
+    expect((await run(def, sources)).result).toMatchObject({ outcome: "failed", reason });
   });
 
   it("uses a combine program's units", async () => {
