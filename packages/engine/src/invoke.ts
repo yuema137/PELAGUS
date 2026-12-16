@@ -50,7 +50,8 @@ async function runAttempt(request: InvocationRequest, attempt: number, engine: E
     { node: request.node, path: request.path, attempt, input: request.input, work },
     engine,
   );
-  return recordAttempt(request, attempt, slot, decide(report, request.node), report.evidence, work, startedAt, engine);
+  const outcome = recordAttempt(request, attempt, slot, decide(report, request.node), report.evidence, work, startedAt, engine);
+  return report.cause && outcome.state === "failed" ? { ...outcome, cause: report.cause } : outcome;
 }
 
 function writeProtocolFiles(work: string, request: InvocationRequest, attempt: number, run: string): void {

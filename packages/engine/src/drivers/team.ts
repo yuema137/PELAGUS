@@ -25,7 +25,8 @@ export const teamDriver: DriverAdapter = {
     if (output) return { result: { state: "succeeded", output: output.value }, evidence };
     const cause = states.noOutputCause();
     const why = scheduleError ?? cause?.message ?? "no hyperedge delivered to the output";
-    return { failure: failures.noOutput(`nothing was delivered to the output: ${why}`, cause?.blame ?? "node"), evidence };
+    const failure = failures.noOutput(`nothing was delivered to the output: ${why}`, cause?.blame ?? "node");
+    return { failure, ...(cause ? { cause } : {}), evidence };
   },
 };
 

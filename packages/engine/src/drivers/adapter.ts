@@ -4,6 +4,7 @@
  * final state from that report (see `invoke.ts`).
  */
 import type { Failure, InvocationRecord, InvocationState } from "@pelagus/spec";
+import type { Cause } from "../firing/types.js";
 import type { LoadedNode } from "../model.js";
 import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
@@ -26,6 +27,8 @@ export interface DriverReport {
   result?: unknown;
   /** A failure the engine observed itself (could not start, timeout, exit code); it wins over `result`. */
   failure?: Failure;
+  /** For a failure that began elsewhere (a team's member, say): where it began, so callers can name it. */
+  cause?: Cause;
   evidence: Evidence;
 }
 
@@ -42,6 +45,8 @@ export interface InvocationOutcome {
   state: InvocationState;
   output?: unknown;
   failure?: Failure;
+  /** For a failure that began elsewhere: where it began. */
+  cause?: Cause;
   /** Id of the record of the last attempt. */
   record: string;
 }

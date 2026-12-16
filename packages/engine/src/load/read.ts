@@ -15,8 +15,8 @@ export interface Reference {
 
 export function readManifest(file: string, ref: Reference | undefined, findings: Findings): unknown {
   if (!existsSync(file)) {
-    const where = ref ?? { file, at: "/" };
-    findings.problem(where.file, where.at, `node file ${file} does not exist`, "correct the path; it is relative to the manifest that names it");
+    if (ref) findings.problem(ref.file, ref.at, `node file ${file} does not exist`, "correct the path; it is relative to the manifest that names it");
+    else findings.problem(file, "/", "the manifest does not exist", "check the path given on the command line");
     return undefined;
   }
   try {

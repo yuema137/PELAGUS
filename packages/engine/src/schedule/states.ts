@@ -39,7 +39,8 @@ export class TeamStates {
     if (outcome.output !== undefined) source.value = outcome.output;
     if (outcome.failure) {
       source.failure = outcome.failure;
-      source.cause = { path, message: `${path} ${outcome.state}: ${outcome.failure.class}: ${outcome.failure.message}`, blame: outcome.failure.blame };
+      // A failure that began inside the node (a nested team's member) keeps its own first cause.
+      source.cause = outcome.cause ?? { path, message: `${path} ${outcome.state}: ${outcome.failure.class}: ${outcome.failure.message}`, blame: outcome.failure.blame };
     }
     this.sources.set(instance, source);
   }

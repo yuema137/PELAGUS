@@ -134,9 +134,7 @@ describe("nested teams", () => {
     expect(firings.find((f) => f.path === "t/sub/back")).toMatchObject({ outcome: "rejected", reason: "no item is admissible" });
     const sub = invocations.find((r) => r.path === "t/sub")!;
     expect(sub.failure).toMatchObject({ class: "no_output", message: "nothing was delivered to the output: t/sub/back rejected: no item is admissible" });
-    expect(result.outcome.failure!.message).toBe(
-      "nothing was delivered to the output: t/sub failed: no_output: nothing was delivered to the output: t/sub/back rejected: no item is admissible",
-    );
+    expect(result.outcome.failure!.message).toBe("nothing was delivered to the output: t/sub/back rejected: no item is admissible");
     expect(invocations.map((r) => r.path)).toEqual(["t", "t/sub", "t/sub/a"]);
   });
 });

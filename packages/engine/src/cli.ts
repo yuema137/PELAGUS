@@ -25,7 +25,11 @@ async function main(argv: string[]): Promise<number> {
     console.error(USAGE);
     return values.help ? 0 : 2;
   }
-  const input = values.input ? JSON.parse(readFileSync(values.input, "utf8")) : {};
+  const input = values.input ? readInput(values.input) : {};
+  if (input instanceof Error) {
+    console.error(`input error: ${input.message}`);
+    return 2;
+  }
   try {
     const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true });
     console.log("");
@@ -40,6 +44,21 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     throw err;
+  }
+}
+
+/** The JSON in `file`, or an error that says in one line why it cannot be used. */
+function readInput(file: string): unknown {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    return new Error(`cannot read ${file}: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return new Error(`${file} is not valid JSON: ${(err as Error).message}`);
   }
 }
 
