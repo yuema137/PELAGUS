@@ -17,6 +17,7 @@ an output dict::
 """
 
 from pelagus_sdk.node import Failure, files_dir, run
+from pelagus_sdk.validator import item, reject
 
-__all__ = ["Failure", "files_dir", "run"]
+__all__ = ["Failure", "files_dir", "item", "reject", "run"]
 __version__ = "0.0.0"

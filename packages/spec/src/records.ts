@@ -168,3 +168,36 @@ export const RunRecord = closed({
   error: Type.Optional(Type.String()),
 });
 export type RunRecord = Static<typeof RunRecord>;
+
+/**
+ * The verdict a validator may write to PELAGUS_VERDICT. Without one, exit 0
+ * accepts; a rejection carries at least one reason.
+ */
+export const Verdict = Type.Union(
+  [
+    closed({ accept: Type.Literal(true), reasons: Type.Optional(Type.Array(Type.String())) }),
+    closed({ accept: Type.Literal(false), reasons: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }) }),
+  ],
+  { description: "a verdict: { accept: true } or { accept: false, reasons: [at least one] }" },
+);
+export type Verdict = Static<typeof Verdict>;
+
+/** What a combine program writes to PELAGUS_OUTPUT. It reads `{ items: [...] }`, the admissible items. */
+export const CombineProgramOutput = closed({
+  units: Type.Array(
+    closed({
+      value: Type.Unknown(),
+      sources: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { description: "Item indices; default every admissible item." })),
+    }),
+  ),
+});
+
+/** What a select program writes. It reads `{ units: [...] }`. */
+export const SelectProgramOutput = closed({
+  selected: Type.Array(Type.Integer({ minimum: 0 }), { description: "Indices of the chosen units, in the order wanted." }),
+});
+
+/** What a distribute program writes. It reads `{ units: [...], heads: [...] }`; a head it leaves out is skipped. */
+export const DistributeProgramOutput = closed({
+  deliveries: Type.Record(Identifier, Type.Unknown(), { description: "Head id to the value it receives." }),
+});

@@ -5,6 +5,7 @@
  */
 import type { CanonicalEndpoint, CanonicalHyperedge } from "@pelagus/spec";
 import type { LoadedHyperedge } from "../model.js";
+import { tailNamed } from "../values.js";
 import { compat, subSchema } from "./compat.js";
 import { type Findings, pointer } from "./problems.js";
 
@@ -19,6 +20,7 @@ export function checkStages(hyperedge: LoadedHyperedge, scope: StageScope, findi
   const h = hyperedge.definition;
   const report = (at: string, message: string, fix: string) => findings.problem(scope.file, at, message, fix);
   checkRoles(h, scope, report);
+  checkAdmit(h, scope, report);
   checkNames(h, scope, report);
   checkCardinality(h, scope, report);
   checkFields(h, scope, report);
@@ -35,6 +37,16 @@ function checkRoles(h: CanonicalHyperedge, scope: StageScope, report: Report): v
       report(pointer(scope.at, "from", i, "role"), `role '${t.role}' names another tail too`, "give each tail a distinct role");
     }
     names.add(t.role);
+  });
+}
+
+function checkAdmit(h: CanonicalHyperedge, scope: StageScope, report: Report): void {
+  const required = h.from.filter((t) => !t.optional).length;
+  if (typeof h.admit.require === "number" && h.admit.require > required) {
+    report(pointer(scope.at, "require"), `require: ${h.admit.require} can never be met with ${required} non-optional tails`, `use a number from 1 to ${required}, any, or all`);
+  }
+  h.admit.predicates.forEach((p, i) => {
+    if (p.op === "in" && !Array.isArray(p.value)) report(pointer(scope.at, "admit", "predicates", i, "value"), "op 'in' needs a list of values", "make value a list");
   });
 }
 
@@ -55,10 +67,6 @@ function checkNames(h: CanonicalHyperedge, scope: StageScope, report: Report): v
   if (h.select.kind === "top-k" && h.combine.kind !== "rank" && h.combine.kind !== "program") {
     report(pointer(scope.at, "select"), `top-k needs a ranking, but combine is '${h.combine.kind}'`, "rank first (rank: <field>, order: min|max), or use select: first");
   }
-}
-
-function tailNamed(h: CanonicalHyperedge, name: string): CanonicalEndpoint | undefined {
-  return h.from.find((t) => t.role === name) ?? h.from.find((t) => t.instance === name && !t.role);
 }
 
 /** How many units combine and select can produce at most; Infinity when a program decides. */

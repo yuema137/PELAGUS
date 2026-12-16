@@ -16,25 +16,19 @@ raises :class:`Failure`, which is reported to the engine as a typed failure.
 from __future__ import annotations
 
 import json
-import os
 import sys
 import traceback
 from pathlib import Path
 from typing import Any, Callable
 
+from pelagus_sdk._env import env_path
+
 NodeFunction = Callable[[dict[str, Any]], dict[str, Any]]
-
-
-def _env_path(name: str) -> Path:
-    value = os.environ.get(name)
-    if not value:
-        raise RuntimeError(f"{name} is not set; this script must be started by the PELAGUS engine")
-    return Path(value)
 
 
 def files_dir() -> Path:
     """Directory for attachments (plots, tables, logs) that belong to the output."""
-    path = _env_path("PELAGUS_FILES")
+    path = env_path("PELAGUS_FILES")
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -78,14 +72,14 @@ def run(fn: NodeFunction) -> None:
     ``driver_error``.
     """
     try:
-        inp = json.loads(_env_path("PELAGUS_INPUT").read_text(encoding="utf-8"))
+        inp = json.loads(env_path("PELAGUS_INPUT").read_text(encoding="utf-8"))
         out = fn(inp)
         if not isinstance(out, dict):
             raise TypeError(f"node function must return a dict, got {type(out).__name__}")
-        _env_path("PELAGUS_OUTPUT").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+        env_path("PELAGUS_OUTPUT").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     except Failure as failure:
         result = {"state": "failed", "failure": failure.failure}
-        (_env_path("PELAGUS_WORK") / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        (env_path("PELAGUS_WORK") / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(f"Failure {failure.failure['class']}: {failure}", file=sys.stderr)
         sys.exit(1)
     except Exception as exc:  # noqa: BLE001 - report every failure to the engine

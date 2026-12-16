@@ -7,7 +7,16 @@
  */
 import { CanonicalHyperedge, Hyperedge } from "./hyperedge.js";
 import { NodeDefinition } from "./node.js";
-import { FiringRecord, InvocationRecord, InvocationResult, RunRecord } from "./records.js";
+import {
+  CombineProgramOutput,
+  DistributeProgramOutput,
+  FiringRecord,
+  InvocationRecord,
+  InvocationResult,
+  RunRecord,
+  SelectProgramOutput,
+  Verdict,
+} from "./records.js";
 
 export * from "./common.js";
 export * from "./hyperedge.js";
@@ -22,6 +31,10 @@ export const schemas = {
   hyperedge: Hyperedge,
   "canonical-hyperedge": CanonicalHyperedge,
   result: InvocationResult,
+  verdict: Verdict,
+  "combine-program-output": CombineProgramOutput,
+  "select-program-output": SelectProgramOutput,
+  "distribute-program-output": DistributeProgramOutput,
   "invocation-record": InvocationRecord,
   "firing-record": FiringRecord,
   "run-record": RunRecord,
