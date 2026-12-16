@@ -1,6 +1,6 @@
 # Figure 1: PELAGUS at a glance.
 # Key message: building an agent team is two decisions (the roles, then how they
-# cooperate). Artifacts are written for agents; each one has an aligned human mirror.
+# cooperate). Records are written for agents; each one will have an aligned human mirror.
 
 [canvas]
 name = "fig1-overview"
@@ -8,7 +8,7 @@ width = 1260
 height = 1670
 background = "paper"
 title = "PELAGUS at a glance"
-desc = "Nodes are the team roles: each has an input and output schema with required or optional fields. Work is done by LLM nodes (API call, SDK, pi, Claude Code / Codex, each with its own integration), by deterministic nodes (scripts, simulation, HPC jobs), or by a person standing in for any node. Contracts connect nodes in any shape: a compatibility check at the entry, then a decision step that shapes what happens next. Run order comes from non-leaf nodes, which hold a subgraph and are the only tier that may call nodes, by a fixed workflow or by live orchestration; leaf nodes do the work and call no one. Every input, output and message is an artifact written for agents, with a human mirror for the frontend that is checked against it. The framework maintainers build PELAGUS, collaboration teams build templates such as pelagus-xe, and users use or extend those templates and propose template changes by pull request."
+desc = "Nodes are the team roles: each has an input and output schema, and a driver that does the work: a program today (a script, a simulation, or a script that calls an LLM API), and later a coding agent (pi, Claude Code / Codex) or a person standing in for the node. Changing the driver changes no hyperedge. Hyperedges connect nodes in any shape: admit checks each item against a schema, predicates and validators; combine, select and distribute decide what each head receives, for example rank three results and keep the best one. A team is a node whose members are node instances joined by hyperedges; a scheduler decides which ready hyperedge fires next, in a fixed sequence or as soon as it is ready, and a member may itself be a team. Every invocation and every firing writes a record for agents; a human mirror for the frontend, checked against it, is planned. The framework maintainers build PELAGUS, collaboration teams build templates such as pelagus-xe, and users use or extend those templates and propose template changes by pull request."
 
 [[elements]]
 type = "text"
@@ -68,18 +68,18 @@ type = "text"
 id = "node-kinds-label"
 x = 70
 y = 378
-text = "Who does the work"
+text = "Who does the work: the driver"
 size = "small"
 bold = true
 color = "muted_text"
 container = "node-card"
 [[elements]]
 type = "entry"
-id = "node-llm"
+id = "node-agent"
 x = 70
 y = 400
-title = "LLM node"
-sub = "API call · SDK · pi · Claude Code / Codex"
+title = "Agent · later"
+sub = "pi · Claude Code / Codex"
 icon = "robot"
 fill = "gold_tint"
 icon_color = "navy"
@@ -88,11 +88,11 @@ container = "node-card"
 max_width = 440
 [[elements]]
 type = "entry"
-id = "node-det"
+id = "node-program"
 x = 70
 y = 485
-title = "Deterministic node"
-sub = "scripts, simulation, HPC jobs; no LLM"
+title = "Program"
+sub = "scripts, simulation, API calls"
 icon = "code"
 fill = "navy"
 container = "node-card"
@@ -102,7 +102,7 @@ type = "entry"
 id = "node-human"
 x = 70
 y = 570
-title = "A person"
+title = "A person · later"
 sub = "can stand in for any node"
 icon = "person"
 fill = "teal"
@@ -113,21 +113,21 @@ type = "text"
 id = "node-note"
 x = 70
 y = 690
-text = ["LLM and deterministic nodes are managed separately;", "each LLM backend has its own integration."]
+text = ["Changing the driver changes no hyperedge:", "other nodes see only the schemas."]
 size = "small"
 color = "muted_text"
 container = "node-card"
 [[elements]]
 type = "step"
-id = "step-contracts"
+id = "step-hyperedges"
 x = 674
 y = 200
 number = 2
-label = "Contracts · how they cooperate"
+label = "Hyperedges · how they cooperate"
 
 [[elements]]
 type = "rect"
-id = "contract-card"
+id = "hyperedge-card"
 x = 650
 y = 230
 w = 570
@@ -138,7 +138,7 @@ stroke_width = 3
 
 [[elements]]
 type = "chip"
-id = "contract-out-a"
+id = "hyperedge-out-a"
 x = 723
 y = 256
 w = 112
@@ -149,7 +149,7 @@ stroke = "coral"
 
 [[elements]]
 type = "chip"
-id = "contract-out-b"
+id = "hyperedge-out-b"
 x = 845
 y = 256
 w = 112
@@ -160,7 +160,7 @@ stroke = "coral"
 
 [[elements]]
 type = "chip"
-id = "contract-out-c"
+id = "hyperedge-out-c"
 x = 967
 y = 256
 w = 112
@@ -171,25 +171,25 @@ stroke = "coral"
 
 [[elements]]
 type = "arrow"
-id = "arrow-a-compat"
+id = "arrow-a-admit"
 from = [737, 300]
 to = [813, 358]
 
 [[elements]]
 type = "arrow"
-id = "arrow-b-compat"
+id = "arrow-b-admit"
 from = [845, 300]
 to = [845, 356]
 
 [[elements]]
 type = "arrow"
-id = "arrow-c-compat"
+id = "arrow-c-admit"
 from = [953, 300]
 to = [877, 358]
 
 [[elements]]
 type = "rect"
-id = "contract-compat"
+id = "hyperedge-admit"
 x = 680
 y = 365
 w = 330
@@ -200,14 +200,14 @@ stroke_width = 2.5
 
 [[elements]]
 type = "entry"
-id = "contract-compat-entry"
+id = "hyperedge-admit-entry"
 x = 700
 y = 392
-title = "Compatibility"
-sub = "fits the input schema?"
+title = "Admit"
+sub = "fits? checks pass?"
 icon = "magnifier"
 fill = "teal"
-container = "contract-compat"
+container = "hyperedge-admit"
 max_width = 220
 
 [[elements]]
@@ -219,7 +219,7 @@ color = "coral"
 
 [[elements]]
 type = "chip"
-id = "contract-rejected"
+id = "hyperedge-rejected"
 x = 1058
 y = 399
 text = "rejected"
@@ -230,18 +230,18 @@ bold = true
 
 [[elements]]
 type = "arrow"
-id = "arrow-compat-decision"
+id = "arrow-admit-deliver"
 from = [845, 479]
 to = [845, 537]
 color = "teal"
-label = "passes"
+label = "admissible"
 label_at = [863, 514]
 label_anchor = "start"
 label_color = "teal"
 
 [[elements]]
 type = "rect"
-id = "contract-decision"
+id = "hyperedge-deliver"
 x = 680
 y = 545
 w = 330
@@ -252,28 +252,28 @@ stroke_width = 2.5
 
 [[elements]]
 type = "entry"
-id = "contract-decision-entry"
+id = "hyperedge-deliver-entry"
 x = 700
 y = 572
-title = "Decision"
-sub = "e.g. keep the best one"
+title = "Deliver"
+sub = "e.g. keep the best"
 icon = "podium"
 fill = "plum"
-container = "contract-decision"
-max_width = 220
+container = "hyperedge-deliver"
+max_width = 230
 
 [[elements]]
 type = "arrow"
-id = "arrow-decision-next"
+id = "arrow-deliver-heads"
 from = [1014, 600]
 to = [1050, 600]
 
 [[elements]]
 type = "chip"
-id = "contract-next"
+id = "hyperedge-heads"
 x = 1058
 y = 579
-text = "next step"
+text = "heads"
 fill = "navy"
 stroke = "navy"
 color = "white"
@@ -281,33 +281,32 @@ bold = true
 
 [[elements]]
 type = "text"
-id = "contract-shapes"
+id = "hyperedge-shapes"
 x = 680
 y = 702
 text = "Any shape: 1→1 · 1→N · N→1 · N→M"
 size = "small"
 bold = true
-container = "contract-card"
+container = "hyperedge-card"
 
 [[elements]]
 type = "text"
-id = "contract-orchestrator"
+id = "hyperedge-scheduling"
 x = 680
 y = 731
-text = "Who runs next is not part of a contract (see 3)"
+text = "Stages: admit · combine · select · distribute"
 size = "small"
 color = "muted_text"
-container = "contract-card"
+container = "hyperedge-card"
 
-# ---------------------------------------------------------------- 3 artifacts
+# ---------------------------------------------------------------- 3 teams
 [[elements]]
-# ---------------------------------------------------------------- 3 run order
 type = "step"
-id = "step-run-order"
+id = "step-teams"
 x = 64
 y = 800
 number = 3
-label = "Run order · who calls whom"
+label = "Teams · who goes next"
 [[elements]]
 type = "rect"
 id = "tier-card"
@@ -320,11 +319,11 @@ stroke = "navy"
 stroke_width = 3
 [[elements]]
 type = "entry"
-id = "tier-orchestrator"
+id = "tier-team"
 x = 70
 y = 856
-title = "Non-leaf node"
-sub = "holds a subgraph; only tier that calls nodes"
+title = "Team node"
+sub = "members + hyperedges; a scheduler picks what fires"
 icon = "hub"
 fill = "navy"
 icon_accent = "gold"
@@ -332,18 +331,18 @@ container = "tier-card"
 max_width = 440
 [[elements]]
 type = "chip"
-id = "tier-workflow"
+id = "tier-sequence"
 x = 70
 y = 950
-text = "workflow · fixed order"
+text = "sequence · fixed order"
 fill = "white"
 stroke = "plum"
 [[elements]]
 type = "chip"
-id = "tier-orchestration"
+id = "tier-graph"
 x = 322
 y = 950
-text = "orchestration · decided live"
+text = "graph · as soon as ready"
 fill = "white"
 stroke = "plum"
 [[elements]]
@@ -351,7 +350,7 @@ type = "arrow"
 id = "arrow-calls-1"
 from = [600, 884]
 to = [836, 869]
-label = "calls"
+label = "delivers to"
 label_at = [700, 864]
 [[elements]]
 type = "arrow"
@@ -365,37 +364,37 @@ from = [600, 900]
 to = [836, 973]
 [[elements]]
 type = "chip"
-id = "tier-leaf-1"
+id = "tier-member-1"
 x = 850
 y = 848
 w = 150
-text = "leaf node"
+text = "member node"
 fill = "teal_tint"
 stroke = "teal"
 [[elements]]
 type = "chip"
-id = "tier-leaf-2"
+id = "tier-member-2"
 x = 850
 y = 900
 w = 150
-text = "leaf node"
+text = "member node"
 fill = "teal_tint"
 stroke = "teal"
 [[elements]]
 type = "chip"
-id = "tier-leaf-3"
+id = "tier-member-3"
 x = 850
 y = 952
 w = 150
-text = "leaf node"
+text = "member node"
 fill = "teal_tint"
 stroke = "teal"
 [[elements]]
 type = "text"
-id = "tier-leaf-note"
+id = "tier-member-note"
 x = 1022
 y = 912
-text = ["does the work,", "calls no one"]
+text = ["does the work;", "may be a team"]
 size = "small"
 bold = true
 color = "teal"
@@ -403,15 +402,15 @@ container = "tier-card"
 
 [[elements]]
 type = "step"
-id = "step-artifacts"
+id = "step-records"
 x = 64
 y = 1060
 number = 4
-label = "Artifacts · everything they exchange"
+label = "Records · everything that happened"
 
 [[elements]]
 type = "rect"
-id = "artifact-card"
+id = "record-card"
 x = 40
 y = 1090
 w = 1180
@@ -422,15 +421,15 @@ stroke_width = 3
 
 [[elements]]
 type = "entry"
-id = "artifact-record"
+id = "record-record"
 x = 70
 y = 1122
-title = "Artifact · for agents"
-sub = "complete, consistent, traceable"
+title = "Record · for agents"
+sub = "every invocation and hand-off"
 icon = "doc"
 fill = "navy"
 icon_accent = "gold"
-container = "artifact-card"
+container = "record-card"
 max_width = 400
 [[elements]]
 type = "arrow"
@@ -441,14 +440,14 @@ label = "mirrored"
 label_at = [637, 1134]
 [[elements]]
 type = "entry"
-id = "artifact-mirror"
+id = "record-mirror"
 x = 720
 y = 1122
 title = "Human mirror · for people"
-sub = "meaning first, shown in the frontend"
+sub = "planned: meaning first, in the frontend"
 icon = "person"
 fill = "teal"
-container = "artifact-card"
+container = "record-card"
 max_width = 400
 [[elements]]
 type = "arrow"
@@ -529,5 +528,5 @@ x = 40
 y = 1520
 w = 1180
 h = 110
-lines = ["Define the roles. Define the contracts.", "Agents read artifacts; people read mirrors."]
+lines = ["Define the roles. Define the hyperedges.", "Agents read records; people will read mirrors."]
 size = 24

@@ -1,13 +1,207 @@
 # @pelagus/spec
 
-The core types of PELAGUS, defined once in TypeScript with TypeBox:
+The forms of PELAGUS: what a node, a hyperedge and a team look like, and what a
+run records. They are defined once in TypeScript with TypeBox and exported as
+JSON Schema in [`schemas/`](schemas), so a coding agent or a plugin in any
+language reads the same definitions. After changing a type, run
+`npm run schemas` from the repository root.
 
-- **node manifest**: a deterministic leaf node, or a non-leaf node with its
-  nodes, contracts, workflow and reject policy;
-- **contract**: the steps it reads from, optional validators (compatibility
-  layer) and a decision policy (decision layer);
-- **artifact record** and **run record**: what the engine writes for every run.
+This page explains the forms with one example first, then lists their fields.
 
-The same types are exported as JSON Schema in [`schemas/`](schemas), so coding
-agents and plugins in any language read the same definitions. After changing a
-type, run `npm run schemas` from the repository root.
+## A team in one file
+
+```yaml
+pelagus: v1alpha
+id: best-of-three
+input: schemas/study.json
+output: schemas/summary.json
+driver:
+  kind: team
+  nodes:
+    sim-a: { use: nodes/simulate.yaml }
+    sim-b: { use: nodes/simulate.yaml }
+    sim-c: { use: nodes/simulate.yaml }
+    summarize: { use: nodes/summarize.yaml }
+  hyperedges:
+    hand-out:
+      from: input
+      to: [sim-a, sim-b, sim-c]
+      with: { sim-a: { seed: 1 }, sim-b: { seed: 2 }, sim-c: { seed: 3 } }
+    keep-most-precise: { from: [sim-a, sim-b, sim-c], to: summarize, require: any, rank: uncertainty, order: min, keep: 1 }
+    hand-back: { from: summarize, to: output }
+```
+
+A team is a node whose driver is a set of **node instances** (`nodes`) and the
+**hyperedges** between them. `input` and `output` name the team's own boundary:
+the team's input enters through a hyperedge, and its output is whatever a
+hyperedge delivers to `output`. Each instance is invoked once per delivery it
+receives.
+
+## Node
+
+```yaml
+pelagus: v1alpha
+id: simulate
+description: Draw toy events and estimate the true value.
+input: ../schemas/simulation-request.json
+output: ../schemas/simulation-result.json
+driver: { kind: program, command: [python3, simulate.py] }
+runtime: { resources: { wall_seconds: 600 } }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `pelagus` | Version of the form: `v1alpha`. |
+| `id` | Lowercase identifier. |
+| `description` | What a consumer of this node should know. |
+| `input`, `output` | A JSON Schema: a file path relative to the manifest, an inline object, or `any`. |
+| `driver` | Who does the work: `{ kind: program, command: [...] }` or `{ kind: team, nodes, hyperedges, schedule }`. |
+| `runtime` | `where: local` (the only value now) and `resources.wall_seconds`, a limit the engine enforces with a `timeout` failure. |
+| `extensions` | Declared capabilities. No driver honours one yet, so any extension is refused at load. |
+
+Changing the driver changes no hyperedge: other nodes see only `input` and
+`output`. Fields of later versions (`reads`, `sees`, other runtimes, the
+`agent` and `human` drivers) are refused with a "not supported yet" problem.
+
+## Hyperedge
+
+A hyperedge is one hand-off from its tails (`from`) to its heads (`to`). Each
+firing runs four stages in order: **admit** decides which items may be built
+on, **combine** builds units from them, **select** chooses units, and
+**distribute** decides what each head receives. Every delivery is then checked
+against the head's input schema.
+
+### Endpoints
+
+`from` and `to` take one endpoint or a list. A tail is a node instance,
+`input`, or a field of either (`sim-a.result.score`). A head is a node instance
+or `output`. The long form of an endpoint is
+`{ instance, field, role, optional }`: a `role` lets a stage name a tail, and an
+`optional` tail does not count for `require`.
+
+### Short form and canonical form
+
+An entry may leave out every default and use these shorthands:
+
+| Shorthand | Stands for |
+| --- | --- |
+| `with: { <head>: {...} }` | `distribute: { kind: replicate, with: ... }` |
+| `rank: <field>` + `order: min \| max` | `combine: { kind: rank, field, order }` |
+| `keep: <n>` | `select: { kind: top-k, k: n }` |
+| `collect: true` | `combine: { kind: collect }` |
+| `require: <...>` | `admit: { require: ... }` |
+
+The loader turns every entry into its canonical form, with every default
+written out (see `canonical-hyperedge.schema.json`). A short entry and its long
+form load to the same canonical definition, and firing records carry it.
+
+| Left out | Default |
+| --- | --- |
+| `when` | `{ ready: all }`: fires when every tail has ended |
+| `admit.require` | `all` |
+| `admit.accepts` | `heads` when items reach the heads unchanged (`pass` with `single`, or `replicate` without `with`); otherwise `none` |
+| `combine` | `pass` for one tail; `collect` for several tails and one head whose input has an `items` list; otherwise it must be stated |
+| `select` | `all` |
+| `distribute` | `single` for one head; `replicate` for one tail and several heads; otherwise it must be stated |
+| `per-item.on_short` | `fail` |
+| a validator's or stage program's `wall_seconds` | 60 |
+| `schedule` | `{ kind: graph }` |
+
+### Present or not: `require`
+
+Before any stage, the firing counts the non-optional tails whose source
+succeeded. `require` is `all`, `any` or a number. When it is not met the
+hyperedge does not fire (`not_fired`) and its heads are `blocked`; they are
+`skipped` instead when every missing tail was itself skipped. A failure is never
+turned into "nothing to do".
+
+### admit
+
+| Field | Meaning |
+| --- | --- |
+| `accepts` | `heads`, `none`, or a JSON Schema each item must satisfy. |
+| `predicates` | `{ field: <dotted.path>, op: eq \| ne \| gt \| ge \| lt \| le \| in, value }`. |
+| `validators` | Programs: `{ id, command, wall_seconds }`. |
+| `require` | See above. |
+
+`admit: open` means `accepts: none` and is listed by `pelagus review` as a
+loose point. An item that fails a check is `rejected`: it stays in the record
+with its value and reasons and is left out; it never blocks. If no item is
+admissible, the firing is `rejected` and its heads are `skipped`.
+
+A validator reads the item from the file named by `PELAGUS_ITEM` (also
+`PELAGUS_ARTIFACT`). It accepts by exiting 0. It rejects by writing
+`{ "accept": false, "reasons": ["..."] }` to the file named by
+`PELAGUS_VERDICT` and exiting 0 (`verdict.schema.json`). Any other ending (a
+non-zero exit, a signal, the time limit, a malformed verdict) is an error and
+fails the firing, so a crash never reads as a rejection.
+
+### combine, select, distribute
+
+| Stage | Kinds |
+| --- | --- |
+| combine | `pass`: one unit per item. `collect`: one unit `{ items: [...] }`. `map`: one unit built field by field, `fields: { plan: propose, code: implement.source }`; a path that does not resolve fails the firing. `rank`: one unit per item, ordered by a numeric `field` (`order: min` or `max`); an item without a number there is rejected. |
+| select | `all`, `first`, `top-k` (`k`; needs a ranking). |
+| distribute | `single`: the one unit to the one head. `replicate`: the one unit to every head, shallow-merged with that head's `with` (an added field replaces an existing one). `per-item`: after `pass`, tail i pairs with head i and a filtered tail leaves a hole; otherwise the k-th unit goes to head k; `on_short: fail` or `skip` for heads without a unit. |
+
+Ties keep declared order; completion order is never used. Any stage may be a
+program instead: `{ kind: program, command, wall_seconds }`. It reads
+`PELAGUS_INPUT` and writes `PELAGUS_OUTPUT` in the form of
+`combine-program-output`, `select-program-output` or
+`distribute-program-output`. `concat`, `threshold`, `split` and `project` are
+not supported yet.
+
+### Checks when the team loads
+
+The loader reports every problem at once, each with its place and a fix:
+unknown endpoints; a node instance or `output` that is not the head of exactly
+one hyperedge (teams have no loops yet); a cycle; a sequence out of order;
+combine or distribute that must be stated; a number of units that cannot fit
+the heads; `top-k` without a ranking; fields that a closed output schema does
+not have; and a tail whose output schema can never satisfy `accepts`. That last
+check only claims "cannot" when it can prove it from the two schemas.
+
+## Team
+
+| Field | Meaning |
+| --- | --- |
+| `nodes` | Instance id to `{ use: <manifest path>, attempts: <n> }`. `attempts` (default 1) is how many attempts one invocation may take. |
+| `hyperedges` | Hyperedge id to hyperedge. |
+| `schedule` | `{ kind: graph }`: fire every ready hyperedge, in declared order. `{ kind: sequence, order: [ids] }`: fire in the listed order. |
+
+A team has succeeded when something was delivered to its `output`. Otherwise
+it has failed with class `no_output`, naming the first cause and taking its
+blame.
+
+## Strictness is a choice
+
+| Setting | Written as | What the engine does |
+| --- | --- | --- |
+| Loose | `output: any`, `admit: open` | Accepts and records; `pelagus review` lists it. |
+| Typed | a JSON Schema | Checks at load and at every delivery. |
+| Guarded | predicates, validators | Runs them at admit and records the reasons. |
+
+## Results and states
+
+An invocation ends `succeeded` (with an output that satisfies the output
+schema), `failed` (with a failure) or `refused` (its input did not satisfy the
+input schema; nothing ran). A failure is
+`{ class, blame, retryable, counts_as_attempt, message }`; `blame` is `node`,
+`environment` or `infrastructure`. The engine's own classes are
+`output_invalid`, `timeout`, `driver_error`, `input_invalid` and `no_output`.
+
+| Firing outcome | Meaning | Heads |
+| --- | --- | --- |
+| `delivered` | At least one head received an input. | `delivered` or `skipped` |
+| `rejected` | Nothing admissible, nothing ranked or nothing selected. | `skipped` |
+| `failed` | A stage errored, or a delivery did not fit its head. | `blocked` |
+| `not_fired` | `require` is not met. | `blocked` (or `skipped`, see above) |
+
+## What a run records
+
+| Schema | Written |
+| --- | --- |
+| `result` | By a driver, as `result.json`: `{ state: succeeded, output }` or `{ state: failed, failure }`. |
+| `invocation-record` | One per attempt: input, state, output or failure, what the engine observed, attachments. |
+| `firing-record` | One per firing: the canonical hyperedge, items, admissions, the combine result and ranking, the selection, each delivery, the outcome. |
+| `run-record` | One per run, as `run.json`. |
