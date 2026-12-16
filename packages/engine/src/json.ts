@@ -1,13 +1,35 @@
 /**
- * Reading JSON written by a node (its output or its result file) without
- * silent loss. Plain JSON.parse rounds an integer it cannot hold exactly
+ * Reading JSON written by a node (its output or its result file, or a stage
+ * program's file) within a size bound and without silent loss. Plain JSON.parse rounds an integer it cannot hold exactly
  * (9007199254740993 becomes 9007199254740992), so the node's answer would be
  * recorded changed. Here such an integer is reported with its place and its
  * text, and the node is told to send it as a string.
  */
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { basename } from "node:path";
 import { pointer } from "./json-pointer.js";
 
 export type NodeJson = { ok: true; value: unknown } | { ok: false; problem: string };
+
+/** A node JSON file: absent, or read (with a problem when it cannot be used). */
+export type NodeJsonFile = { present: false } | ({ present: true } & NodeJson);
+
+/** Node JSON files are bounded; larger content is written under files/ and handed on with `$file`. */
+export const MAX_NODE_JSON_BYTES = 4 * 1024 * 1024;
+
+/** Reads a JSON file a node wrote: within the size bound, and without silent loss. */
+export function readNodeJsonFile(file: string): NodeJsonFile {
+  if (!existsSync(file)) return { present: false };
+  const size = statSync(file).size;
+  if (size > MAX_NODE_JSON_BYTES) {
+    return {
+      present: true,
+      ok: false,
+      problem: `${basename(file)} is ${size} bytes, over the 4 MiB bound for node JSON; write large content under files/ and return it as {"$file": "<path>"}`,
+    };
+  }
+  return { present: true, ...parseNodeJson(readFileSync(file, "utf8")) };
+}
 
 /** An integer literal whose value JavaScript cannot hold exactly; replaced after parsing by its place. */
 class UnsafeInteger {
