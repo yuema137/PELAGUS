@@ -1,0 +1,170 @@
+/**
+ * What a run writes: the result file a driver returns, one record per
+ * invocation attempt, one record per firing, and the run record.
+ */
+import Type, { type Static } from "typebox";
+import { closed, FieldPath, Identifier } from "./common.js";
+import { CanonicalHyperedge } from "./hyperedge.js";
+
+const Timestamp = Type.String({ format: "date-time" });
+
+/** Why an invocation produced no valid output. `class` is open; a few values are reserved. */
+export const Failure = closed({
+  class: Type.String({
+    minLength: 1,
+    description: "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt.",
+  }),
+  blame: Type.Union([Type.Literal("node"), Type.Literal("environment"), Type.Literal("infrastructure")]),
+  retryable: Type.Boolean(),
+  counts_as_attempt: Type.Boolean({ description: "False when the failure was predicted before any cost." }),
+  message: Type.String(),
+});
+export type Failure = Static<typeof Failure>;
+
+/** `result.json`, written once by a driver into its work directory. */
+export const InvocationResult = Type.Union(
+  [
+    closed({ state: Type.Literal("succeeded"), output: Type.Unknown() }),
+    closed({ state: Type.Literal("failed"), failure: Failure }),
+  ],
+  { description: "a result: { state: succeeded, output } or { state: failed, failure }" },
+);
+export type InvocationResult = Static<typeof InvocationResult>;
+
+export const InvocationState = Type.Union([
+  Type.Literal("succeeded"),
+  Type.Literal("failed"),
+  Type.Literal("refused"),
+]);
+export type InvocationState = Static<typeof InvocationState>;
+
+/** One attempt of one invocation of a node instance. */
+export const InvocationRecord = closed({
+  kind: Type.Literal("invocation"),
+  id: Type.String({ description: "Record id: NNNN-invocation-<path>." }),
+  run: Type.String(),
+  path: Type.String({ description: "Node instance path, e.g. best-of-three/sim-a." }),
+  node: Identifier,
+  manifest: Type.String({ description: "Absolute path of the node manifest." }),
+  attempt: Type.Integer({ minimum: 1 }),
+  firing: Type.Optional(Type.String({ description: "Id of the firing record whose delivery caused this invocation." })),
+  input: Type.Unknown(),
+  state: InvocationState,
+  output: Type.Optional(Type.Unknown()),
+  failure: Type.Optional(Failure),
+  evidence: closed(
+    {
+      exit_code: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+      signal: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+      notes: Type.Array(Type.String()),
+    },
+    "What the engine observed, beyond the driver's own result.",
+  ),
+  files: Type.Array(Type.String(), { description: "Attachment paths relative to the record directory." }),
+  startedAt: Timestamp,
+  endedAt: Timestamp,
+});
+export type InvocationRecord = Static<typeof InvocationRecord>;
+
+/** The state of a node instance as seen by a hyperedge. */
+export const SourceState = Type.Union([
+  Type.Literal("succeeded"),
+  Type.Literal("failed"),
+  Type.Literal("refused"),
+  Type.Literal("skipped"),
+  Type.Literal("blocked"),
+]);
+export type SourceState = Static<typeof SourceState>;
+
+/** What one tail contributes to a firing. */
+export const Item = closed({
+  index: Type.Integer({ minimum: 0 }),
+  instance: Identifier,
+  field: Type.Optional(FieldPath),
+  role: Type.Optional(Identifier),
+  optional: Type.Boolean(),
+  state: SourceState,
+  record: Type.Optional(Type.String({ description: "Id of the source's invocation record." })),
+  value: Type.Optional(Type.Unknown()),
+  failure: Type.Optional(Failure),
+});
+export type Item = Static<typeof Item>;
+
+export const Admission = closed({
+  item: Type.Integer({ minimum: 0 }),
+  admission: Type.Union([Type.Literal("absent"), Type.Literal("rejected"), Type.Literal("admissible")]),
+  reasons: Type.Array(Type.String()),
+});
+export type Admission = Static<typeof Admission>;
+
+/** A unit built by combine: a value and the items it came from. */
+export const Unit = closed({
+  sources: Type.Array(Type.Integer({ minimum: 0 }), { description: "Indices of the items this unit came from." }),
+  value: Type.Unknown(),
+});
+export type Unit = Static<typeof Unit>;
+
+export const CombineResult = closed({
+  units: Type.Array(Unit),
+  ranking: Type.Optional(
+    Type.Array(closed({ item: Type.Integer({ minimum: 0 }), value: Type.Number() }), {
+      description: "Ranked items, best first, with the value they were ranked by.",
+    }),
+  ),
+  rejected: Type.Array(closed({ item: Type.Integer({ minimum: 0 }), reason: Type.String() }), {
+    description: "Items that combine could not use, with the reason.",
+  }),
+});
+export type CombineResult = Static<typeof CombineResult>;
+
+export const HeadStatus = Type.Union([Type.Literal("delivered"), Type.Literal("skipped"), Type.Literal("blocked")]);
+export type HeadStatus = Static<typeof HeadStatus>;
+
+export const Delivery = closed({
+  head: Identifier,
+  status: HeadStatus,
+  value: Type.Optional(Type.Unknown()),
+  reason: Type.Optional(Type.String()),
+});
+export type Delivery = Static<typeof Delivery>;
+
+export const FiringOutcome = Type.Union([
+  Type.Literal("delivered"),
+  Type.Literal("rejected"),
+  Type.Literal("failed"),
+  Type.Literal("not_fired"),
+]);
+export type FiringOutcome = Static<typeof FiringOutcome>;
+
+/** One firing of a hyperedge: everything that entered, what was refused and why, and what each head received. */
+export const FiringRecord = closed({
+  kind: Type.Literal("firing"),
+  id: Type.String({ description: "Record id: NNNN-firing-<path>." }),
+  run: Type.String(),
+  path: Type.String({ description: "Hyperedge path, e.g. best-of-three/keep-most-precise." }),
+  occurrence: Type.Integer({ minimum: 1 }),
+  definition: CanonicalHyperedge,
+  items: Type.Array(Item),
+  admissions: Type.Array(Admission),
+  combine: Type.Optional(CombineResult),
+  selection: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { description: "Indices of the chosen units." })),
+  deliveries: Type.Array(Delivery),
+  outcome: FiringOutcome,
+  reason: Type.Optional(Type.String()),
+  startedAt: Timestamp,
+  endedAt: Timestamp,
+});
+export type FiringRecord = Static<typeof FiringRecord>;
+
+/** The record of one run of a node. */
+export const RunRecord = closed({
+  id: Type.String(),
+  node: Type.String(),
+  manifest: Type.String(),
+  status: Type.Union([Type.Literal("running"), Type.Literal("succeeded"), Type.Literal("failed")]),
+  startedAt: Timestamp,
+  endedAt: Type.Optional(Timestamp),
+  output: Type.Optional(Type.String({ description: "Id of the invocation record of the node that was run." })),
+  error: Type.Optional(Type.String()),
+});
+export type RunRecord = Static<typeof RunRecord>;

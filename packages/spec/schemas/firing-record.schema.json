@@ -1,0 +1,883 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "kind",
+    "id",
+    "run",
+    "path",
+    "occurrence",
+    "definition",
+    "items",
+    "admissions",
+    "deliveries",
+    "outcome",
+    "startedAt",
+    "endedAt"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "firing"
+    },
+    "id": {
+      "type": "string",
+      "description": "Record id: NNNN-firing-<path>."
+    },
+    "run": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Hyperedge path, e.g. best-of-three/keep-most-precise."
+    },
+    "occurrence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "definition": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "to",
+        "when",
+        "admit",
+        "combine",
+        "select",
+        "distribute"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "instance",
+              "optional"
+            ],
+            "properties": {
+              "instance": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "field": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                "description": "Dotted path into a JSON object, for example metrics.score."
+              },
+              "role": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "optional": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "instance",
+              "optional"
+            ],
+            "properties": {
+              "instance": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "field": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                "description": "Dotted path into a JSON object, for example metrics.score."
+              },
+              "role": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "optional": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "when": {
+          "type": "object",
+          "required": [
+            "ready"
+          ],
+          "properties": {
+            "ready": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "additionalProperties": false
+        },
+        "admit": {
+          "type": "object",
+          "required": [
+            "accepts",
+            "predicates",
+            "validators",
+            "require"
+          ],
+          "properties": {
+            "accepts": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "heads"
+                },
+                {
+                  "type": "string",
+                  "const": "none"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "any",
+                      "description": "Accept any JSON value (a loose point)."
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Path to a JSON Schema file, relative to this manifest."
+                    },
+                    {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": true,
+                      "description": "Inline JSON Schema."
+                    }
+                  ],
+                  "description": "a JSON Schema: a file path, an inline object, or the word any"
+                }
+              ],
+              "description": "heads, none, or a JSON Schema"
+            },
+            "predicates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "field",
+                  "op",
+                  "value"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                    "description": "Dotted path into a JSON object, for example metrics.score."
+                  },
+                  "op": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "eq"
+                      },
+                      {
+                        "type": "string",
+                        "const": "ne"
+                      },
+                      {
+                        "type": "string",
+                        "const": "gt"
+                      },
+                      {
+                        "type": "string",
+                        "const": "ge"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lt"
+                      },
+                      {
+                        "type": "string",
+                        "const": "le"
+                      },
+                      {
+                        "type": "string",
+                        "const": "in"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "description": "A JSON value; a list of values for `in`."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "validators": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "command"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$",
+                    "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+                  },
+                  "command": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "Program and arguments, run in the directory of the manifest that declares it."
+                  },
+                  "wall_seconds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "require": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "all"
+                },
+                {
+                  "type": "string",
+                  "const": "any"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              ],
+              "description": "all, any, or a minimum number of present tails"
+            }
+          },
+          "additionalProperties": false
+        },
+        "combine": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "pass"
+                }
+              },
+              "additionalProperties": false,
+              "description": "One unit per admissible item, in declared order."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "collect"
+                }
+              },
+              "additionalProperties": false,
+              "description": "One unit { items: [...] } holding every admissible item."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "fields"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "map"
+                },
+                "fields": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^.*$": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*(\\.[A-Za-z0-9_-]+)*$",
+                      "description": "A tail id or role, optionally followed by a dotted path into its value."
+                    }
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "description": "One unit assembled field by field from named tails."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "field",
+                "order"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "rank"
+                },
+                "field": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                  "description": "Dotted path into a JSON object, for example metrics.score."
+                },
+                "order": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "min"
+                    },
+                    {
+                      "type": "string",
+                      "const": "max"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "description": "One unit per item, ordered by a numeric field; ties keep declared order."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "command"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "program"
+                },
+                "command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "description": "Program and arguments, run in the directory of the manifest that declares it."
+                },
+                "wall_seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                }
+              },
+              "additionalProperties": false,
+              "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
+            }
+          ],
+          "description": "a combine kind: pass, collect, map, rank or program"
+        },
+        "select": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "all"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Every unit."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "first"
+                }
+              },
+              "additionalProperties": false,
+              "description": "The first unit."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "k"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "top-k"
+                },
+                "k": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false,
+              "description": "The first k units of a ranking."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "command"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "program"
+                },
+                "command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "description": "Program and arguments, run in the directory of the manifest that declares it."
+                },
+                "wall_seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                }
+              },
+              "additionalProperties": false,
+              "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
+            }
+          ],
+          "description": "a select kind: all, first, top-k or program"
+        },
+        "distribute": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "single"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "with"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "replicate"
+                },
+                "with": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[a-z][a-z0-9-]*$": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": true
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "on_short"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "per-item"
+                },
+                "on_short": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "fail"
+                    },
+                    {
+                      "type": "string",
+                      "const": "skip"
+                    }
+                  ],
+                  "description": "fail: a head left without a unit fails the firing. skip: that head is skipped."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "command"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "program"
+                },
+                "command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "description": "Program and arguments, run in the directory of the manifest that declares it."
+                },
+                "wall_seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Wall-time limit in seconds; the engine stops the program when it is exceeded."
+                }
+              },
+              "additionalProperties": false,
+              "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "index",
+          "instance",
+          "optional",
+          "state"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "instance": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "field": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+            "description": "Dotted path into a JSON object, for example metrics.score."
+          },
+          "role": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "optional": {
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "succeeded"
+              },
+              {
+                "type": "string",
+                "const": "failed"
+              },
+              {
+                "type": "string",
+                "const": "refused"
+              },
+              {
+                "type": "string",
+                "const": "skipped"
+              },
+              {
+                "type": "string",
+                "const": "blocked"
+              }
+            ]
+          },
+          "record": {
+            "type": "string",
+            "description": "Id of the source's invocation record."
+          },
+          "value": {},
+          "failure": {
+            "type": "object",
+            "required": [
+              "class",
+              "blame",
+              "retryable",
+              "counts_as_attempt",
+              "message"
+            ],
+            "properties": {
+              "class": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt."
+              },
+              "blame": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "node"
+                  },
+                  {
+                    "type": "string",
+                    "const": "environment"
+                  },
+                  {
+                    "type": "string",
+                    "const": "infrastructure"
+                  }
+                ]
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "counts_as_attempt": {
+                "type": "boolean",
+                "description": "False when the failure was predicted before any cost."
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "admissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "item",
+          "admission",
+          "reasons"
+        ],
+        "properties": {
+          "item": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "admission": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "absent"
+              },
+              {
+                "type": "string",
+                "const": "rejected"
+              },
+              {
+                "type": "string",
+                "const": "admissible"
+              }
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "combine": {
+      "type": "object",
+      "required": [
+        "units",
+        "rejected"
+      ],
+      "properties": {
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "sources",
+              "value"
+            ],
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "description": "Indices of the items this unit came from."
+              },
+              "value": {}
+            },
+            "additionalProperties": false
+          }
+        },
+        "ranking": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "value"
+            ],
+            "properties": {
+              "item": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Ranked items, best first, with the value they were ranked by."
+        },
+        "rejected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "reason"
+            ],
+            "properties": {
+              "item": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Items that combine could not use, with the reason."
+        }
+      },
+      "additionalProperties": false
+    },
+    "selection": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "Indices of the chosen units."
+    },
+    "deliveries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "head",
+          "status"
+        ],
+        "properties": {
+          "head": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "delivered"
+              },
+              {
+                "type": "string",
+                "const": "skipped"
+              },
+              {
+                "type": "string",
+                "const": "blocked"
+              }
+            ]
+          },
+          "value": {},
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "delivered"
+        },
+        {
+          "type": "string",
+          "const": "rejected"
+        },
+        {
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "type": "string",
+          "const": "not_fired"
+        }
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}

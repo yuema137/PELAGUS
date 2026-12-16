@@ -44,7 +44,7 @@
     },
     "output": {
       "type": "string",
-      "description": "Id of the accepted output artifact."
+      "description": "Id of the invocation record of the node that was run."
     },
     "error": {
       "type": "string"

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "state",
+        "output"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "succeeded"
+        },
+        "output": {}
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "state",
+        "failure"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "failed"
+        },
+        "failure": {
+          "type": "object",
+          "required": [
+            "class",
+            "blame",
+            "retryable",
+            "counts_as_attempt",
+            "message"
+          ],
+          "properties": {
+            "class": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt."
+            },
+            "blame": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "node"
+                },
+                {
+                  "type": "string",
+                  "const": "environment"
+                },
+                {
+                  "type": "string",
+                  "const": "infrastructure"
+                }
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "counts_as_attempt": {
+              "type": "boolean",
+              "description": "False when the failure was predicted before any cost."
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "description": "a result: { state: succeeded, output } or { state: failed, failure }"
+}
