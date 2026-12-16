@@ -5,6 +5,7 @@
  */
 import type { Failure, InvocationRecord, InvocationState } from "@pelagus/spec";
 import type { LoadedNode } from "../model.js";
+import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
 
 /** One attempt of one invocation, as handed to an adapter. */
@@ -48,6 +49,8 @@ export interface InvocationOutcome {
 /** What the engine offers an adapter: the run store, a log, and invocation of other node instances (for teams). */
 export interface Engine {
   store: RunStore;
+  /** The process groups this run has started, so an interruption can stop them. */
+  groups: ProcessGroups;
   log(line: string): void;
   invoke(request: InvocationRequest): Promise<InvocationOutcome>;
 }

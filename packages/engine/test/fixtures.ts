@@ -1,12 +1,26 @@
 /** Builders for small teams written to a temporary directory. */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stringify } from "yaml";
 
+const created: string[] = [];
+
+/** A new temporary directory, removed by `removeTempDirs`. */
+export function tempDir(prefix = "pelagus-test-"): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  created.push(dir);
+  return dir;
+}
+
+/** Removes every directory made by `tempDir` in this test file; call it from `afterAll`. */
+export function removeTempDirs(): void {
+  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
+}
+
 /** Writes `files` (path -> text, or an object written as YAML or JSON by extension) and returns the directory. */
 export function writeFiles(files: Record<string, unknown>): string {
-  const dir = mkdtempSync(join(tmpdir(), "pelagus-test-"));
+  const dir = tempDir();
   for (const [path, content] of Object.entries(files)) {
     const file = join(dir, path);
     mkdirSync(dirname(file), { recursive: true });

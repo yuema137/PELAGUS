@@ -27,7 +27,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const input = values.input ? JSON.parse(readFileSync(values.input, "utf8")) : {};
   try {
-    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l) });
+    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true });
     console.log("");
     console.log(`run ${result.run.id}: ${result.run.status}`);
     console.log(`records: ${join(result.dir, "records")}`);

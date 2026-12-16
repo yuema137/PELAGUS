@@ -1,9 +1,11 @@
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { compat } from "../src/load/compat.js";
 import { loadManifest } from "../src/load/index.js";
 import { review } from "../src/review.js";
-import { numbers, programNode, teamNode, writeFiles } from "./fixtures.js";
+import { numbers, programNode, removeTempDirs, teamNode, writeFiles } from "./fixtures.js";
+
+afterAll(removeTempDirs);
 
 /**
  * A small world: `a` maps {x} to {x, score}; `list` takes {items: [...]};

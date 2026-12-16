@@ -39,7 +39,7 @@ async function runMembers(team: LoadedTeam, path: string, validator: SchemaValid
     if (next.done) return undefined;
     if ("error" in next) return next.error;
     const id = next.hyperedge.definition.id;
-    const firing = await fire({ hyperedge: next.hyperedge, path: `${path}/${id}`, sourceOf: states.sourceOf, store: engine.store, validator, log: engine.log });
+    const firing = await fire({ hyperedge: next.hyperedge, path: `${path}/${id}`, sourceOf: states.sourceOf, store: engine.store, groups: engine.groups, validator, log: engine.log });
     fired.add(id);
     await invokeHeads(team, path, firing, states, engine);
   }

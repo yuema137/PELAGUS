@@ -10,11 +10,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { failures } from "../failures.js";
 import { lastLogLine, type Supervised, supervise } from "../process.js";
-import type { Attempt, DriverAdapter, DriverReport, Evidence } from "./adapter.js";
+import type { Attempt, DriverAdapter, DriverReport, Engine, Evidence } from "./adapter.js";
 
 export const programDriver: DriverAdapter = {
   kind: "program",
-  async run(attempt: Attempt): Promise<DriverReport> {
+  async run(attempt: Attempt, engine: Engine): Promise<DriverReport> {
     const { node, work } = attempt;
     if (node.definition.driver.kind !== "program") throw new Error(`program driver given a ${node.definition.driver.kind} node`);
     const wallSeconds = node.definition.runtime?.resources?.wall_seconds;
@@ -22,6 +22,7 @@ export const programDriver: DriverAdapter = {
       cwd: node.dir,
       env: protocolEnv(work),
       logDir: work,
+      groups: engine.groups,
       ...(wallSeconds !== undefined ? { wallSeconds } : {}),
     });
     return report(ended, work, node.definition.driver.command[0]!, wallSeconds);

@@ -4,6 +4,7 @@
  */
 import type { Delivery, FiringOutcome, FiringRecord, HeadStatus } from "@pelagus/spec";
 import type { LoadedHyperedge } from "../model.js";
+import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
 import type { SchemaValidator } from "../validate.js";
 import { admit } from "./admit.js";
@@ -19,6 +20,7 @@ export interface FiringRequest {
   path: string;
   sourceOf(instance: string): Source;
   store: RunStore;
+  groups: ProcessGroups;
   validator: SchemaValidator;
   log(line: string): void;
 }
@@ -80,7 +82,7 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
 async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusion> {
   const { hyperedge, sourceOf } = request;
   const h = hyperedge.definition;
-  const context: StageContext = { store: request.store, path: request.path, dir: hyperedge.dir, validator: request.validator };
+  const context: StageContext = { store: request.store, path: request.path, dir: hyperedge.dir, validator: request.validator, groups: request.groups };
   draft.items = buildItems(h, sourceOf);
   const required = checkRequire(h, draft.items, sourceOf);
   if (!required.met) return everyHead(request, "not_fired", required.heads, required.reason, required.cause);

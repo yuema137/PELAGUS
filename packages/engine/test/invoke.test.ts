@@ -1,14 +1,16 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { InvocationRecord } from "@pelagus/spec";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Engine } from "../src/drivers/adapter.js";
 import { decide, invoke } from "../src/invoke.js";
 import { loadManifestOrThrow } from "../src/load/index.js";
+import { createProcessGroups } from "../src/process.js";
 import { RunStore } from "../src/store.js";
 import { createValidator } from "../src/validate.js";
-import { numbers, programNode, writeFiles } from "./fixtures.js";
+import { numbers, programNode, removeTempDirs, tempDir, writeFiles } from "./fixtures.js";
+
+afterAll(removeTempDirs);
 
 const repo = resolve(import.meta.dirname, "../../..");
 
@@ -24,8 +26,8 @@ function node(code: string, runtime?: object) {
 }
 
 function engine(): Engine {
-  const store = new RunStore(mkdtempSync(join(tmpdir(), "pelagus-runs-")));
-  const self: Engine = { store, log: () => {}, invoke: (r) => invoke(r, self) };
+  const store = new RunStore(tempDir("pelagus-runs-"));
+  const self: Engine = { store, groups: createProcessGroups(), log: () => {}, invoke: (r) => invoke(r, self) };
   return self;
 }
 
@@ -74,7 +76,7 @@ describe("program driver, real subprocess", () => {
   });
 
   it("stops a program at its wall time, and leaves none of its processes running", async () => {
-    const pidFile = join(mkdtempSync(join(tmpdir(), "pelagus-pid-")), "pid");
+    const pidFile = join(tempDir("pelagus-pid-"), "pid");
     const code = `import subprocess,time; p=subprocess.Popen(['sleep','300']); open('${pidFile}','w').write(str(p.pid)); time.sleep(300)`;
     const started = Date.now();
     const { outcome } = await run(code, { runtime: { resources: { wall_seconds: 1 } } });
@@ -84,8 +86,16 @@ describe("program driver, real subprocess", () => {
     expect(await gone(grandchild)).toBe(true);
   });
 
+  it("stops a background child that a finished program left in its group", async () => {
+    const pidFile = join(tempDir("pelagus-pid-"), "pid");
+    const code = `import subprocess; p=subprocess.Popen(['sleep','300']); open('${pidFile}','w').write(str(p.pid)); ${writeOutput("{'y': 1}")}`;
+    const { outcome } = await run(code);
+    expect(outcome.state).toBe("succeeded");
+    expect(await gone(Number(readFileSync(pidFile, "utf8")))).toBe(true);
+  });
+
   it("retries a failure that does not count as an attempt", async () => {
-    const marker = join(mkdtempSync(join(tmpdir(), "pelagus-mark-")), "seen");
+    const marker = join(tempDir("pelagus-mark-"), "seen");
     const code =
       `import os,pelagus_sdk\n` +
       `def f(i):\n` +

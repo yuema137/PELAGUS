@@ -1,14 +1,16 @@
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { CanonicalHyperedge, FiringRecord } from "@pelagus/spec";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkPredicate } from "../src/firing/admit.js";
 import { fire } from "../src/firing/fire.js";
 import type { Source } from "../src/firing/types.js";
+import { createProcessGroups } from "../src/process.js";
 import { RunStore } from "../src/store.js";
 import { createValidator } from "../src/validate.js";
-import { numbers } from "./fixtures.js";
+import { numbers, removeTempDirs, tempDir } from "./fixtures.js";
+
+afterAll(removeTempDirs);
 
 const repo = resolve(import.meta.dirname, "../../..");
 beforeAll(() => {
@@ -40,7 +42,7 @@ const failed: Source = {
 
 /** Fires `definition` with the given sources; heads take anything unless `headSchemas` says otherwise. */
 async function run(definition: CanonicalHyperedge, sources: Record<string, Source>, options: { accepts?: object[]; headSchemas?: Record<string, object> } = {}) {
-  const store = new RunStore(mkdtempSync(join(tmpdir(), "pelagus-runs-")));
+  const store = new RunStore(tempDir("pelagus-runs-"));
   const headSchemas = Object.fromEntries(definition.to.map((e) => [e.instance, options.headSchemas?.[e.instance] ?? {}]));
   const result = await fire({
     hyperedge: { definition, accepts: options.accepts ?? [], headSchemas, dir: repo },
@@ -48,6 +50,7 @@ async function run(definition: CanonicalHyperedge, sources: Record<string, Sourc
     sourceOf: (i) => sources[i]!,
     store,
     validator: createValidator(),
+    groups: createProcessGroups(),
     log: () => {},
   });
   const record = JSON.parse(readFileSync(store.recordFile(result.record), "utf8")) as FiringRecord;

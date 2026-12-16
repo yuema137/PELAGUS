@@ -18,7 +18,7 @@ export async function runToCleanExit(
   context: StageContext,
 ): Promise<string> {
   const work = context.store.workDir(context.path, name);
-  const ended = await supervise(command, { cwd: context.dir, env: { PELAGUS_WORK: work, ...env(work) }, logDir: work, wallSeconds });
+  const ended = await supervise(command, { cwd: context.dir, env: { PELAGUS_WORK: work, ...env(work) }, logDir: work, wallSeconds, groups: context.groups });
   if (ended.startError) throw new StageError(`${name} could not start: ${ended.startError.message}`);
   if (ended.timedOut) throw new StageError(`${name} exceeded its wall-time limit of ${wallSeconds} s`);
   if (ended.code !== 0) {

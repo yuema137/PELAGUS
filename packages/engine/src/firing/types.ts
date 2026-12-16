@@ -1,5 +1,6 @@
 /** Types shared by the stages of a firing. */
 import type { Failure, SourceState } from "@pelagus/spec";
+import type { ProcessGroups } from "../process.js";
 import type { RunStore } from "../store.js";
 import type { SchemaValidator } from "../validate.js";
 
@@ -29,6 +30,7 @@ export interface StageContext {
   /** Directory the commands run in: the team manifest's. */
   dir: string;
   validator: SchemaValidator;
+  groups: ProcessGroups;
 }
 
 /** A stage could not do its work. It fails the firing; it is never read as "no" (P3). */

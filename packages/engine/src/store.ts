@@ -23,15 +23,18 @@ export class RunStore {
     mkdirSync(join(this.dir, "records"), { recursive: true });
   }
 
-  /** Reserves the id and directory of the next record, so records are numbered in the order they began. */
+  /**
+   * Reserves the id of the next record, so records are numbered in the order
+   * they began. The directory is created only when the record is written, so
+   * an interrupted run leaves no empty record directory.
+   */
   reserveRecord(kind: "invocation" | "firing", path: string): { id: string; dir: string } {
     const id = `${String(++this.recordSeq).padStart(4, "0")}-${kind}-${slug(path)}`;
-    const dir = join(this.dir, "records", id);
-    mkdirSync(dir, { recursive: true });
-    return { id, dir };
+    return { id, dir: join(this.dir, "records", id) };
   }
 
   writeRecord(recordDir: string, record: object): void {
+    mkdirSync(recordDir, { recursive: true });
     writeFileSync(join(recordDir, "record.json"), JSON.stringify(record, null, 2) + "\n");
   }
 

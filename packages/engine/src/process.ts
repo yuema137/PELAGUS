@@ -13,19 +13,41 @@ export interface Supervised {
   startError?: Error;
 }
 
+/** The process groups of the programs a run has started and not yet seen end. One set per run. */
+export interface ProcessGroups {
+  add(pid: number): void;
+  remove(pid: number): void;
+  /** Stops every live group, for an interrupted run. */
+  killAll(): void;
+}
+
+export function createProcessGroups(): ProcessGroups {
+  const live = new Set<number>();
+  return {
+    add: (pid) => live.add(pid),
+    remove: (pid) => live.delete(pid),
+    killAll: () => {
+      for (const pid of live) killGroup(pid);
+      live.clear();
+    },
+  };
+}
+
 export interface SuperviseOptions {
   cwd: string;
   env: Record<string, string>;
   /** Directory that receives stdout.log and stderr.log. */
   logDir: string;
   wallSeconds?: number;
+  /** Where the program's group is registered while it runs. */
+  groups: ProcessGroups;
 }
 
 /**
  * Runs a command in its own process group, writes its output to log files,
  * and stops the whole group at the wall-time limit. When the program ends,
- * anything it left running in its group is stopped too, so no process of an
- * invocation outlives it.
+ * whatever it left running in its group is stopped too. A process that leaves
+ * the group on purpose (by starting its own session) is not reached.
  */
 export function supervise(command: string[], options: SuperviseOptions): Promise<Supervised> {
   const [program, ...args] = command as [string, ...string[]];
@@ -35,9 +57,11 @@ export function supervise(command: string[], options: SuperviseOptions): Promise
     let settled = false;
     let timedOut = false;
     let timer: NodeJS.Timeout | undefined;
+    let pid: number | undefined;
     const finish = (result: Supervised) => {
       if (settled) return;
       settled = true;
+      if (pid !== undefined) options.groups.remove(pid);
       if (timer) clearTimeout(timer);
       closeSync(stdout);
       closeSync(stderr);
@@ -54,6 +78,8 @@ export function supervise(command: string[], options: SuperviseOptions): Promise
     } catch (error) {
       return finish({ code: null, signal: null, timedOut: false, startError: error as Error });
     }
+    pid = child.pid;
+    if (pid !== undefined) options.groups.add(pid);
     if (options.wallSeconds !== undefined) {
       timer = setTimeout(() => {
         timedOut = true;

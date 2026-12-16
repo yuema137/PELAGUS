@@ -1,10 +1,12 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { type FiringRecord, FiringRecord as FiringRecordSchema, type InvocationRecord, InvocationRecord as InvocationRecordSchema, RunRecord } from "@pelagus/spec";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { ConfigError, createValidator, loadManifest, runTeam } from "../src/index.js";
+import { removeTempDirs, tempDir } from "./fixtures.js";
+
+afterAll(removeTempDirs);
 
 const repo = resolve(import.meta.dirname, "../../..");
 const example = join(repo, "examples/best-of-three");
@@ -17,7 +19,7 @@ beforeAll(() => {
 
 /** Copies the example to a temporary directory and applies `edit` to its team manifest. */
 function exampleCopy(edit: (team: Record<string, any>) => void = () => {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "pelagus-test-"));
+  const dir = tempDir("pelagus-test-");
   cpSync(example, dir, { recursive: true });
   const teamFile = join(dir, "team.yaml");
   const team = parse(readFileSync(teamFile, "utf8"));
@@ -27,7 +29,7 @@ function exampleCopy(edit: (team: Record<string, any>) => void = () => {}): stri
 }
 
 async function run(teamFile: string, teamInput: unknown = input) {
-  const result = await runTeam(teamFile, teamInput, { runsDir: mkdtempSync(join(tmpdir(), "pelagus-runs-")) });
+  const result = await runTeam(teamFile, teamInput, { runsDir: tempDir("pelagus-runs-") });
   const ids = readdirSync(join(result.dir, "records")).sort();
   const read = (id: string) => JSON.parse(readFileSync(join(result.dir, "records", id, "record.json"), "utf8"));
   const invocations: InvocationRecord[] = ids.filter((i) => i.includes("-invocation-")).map(read);
@@ -167,7 +169,7 @@ describe("old behaviours in the new form", () => {
 
 describe("the runs directory", () => {
   it("may be given as a relative path, as the CLI's default is", async () => {
-    const runsDir = relative(process.cwd(), mkdtempSync(join(tmpdir(), "pelagus-runs-")));
+    const runsDir = relative(process.cwd(), tempDir("pelagus-runs-"));
     const result = await runTeam(join(example, "team.yaml"), input, { runsDir });
     expect(result.run.status).toBe("succeeded");
   });
@@ -188,7 +190,7 @@ describe("failures", () => {
 
   it("refuses an unknown node file before anything runs", async () => {
     const team = exampleCopy((t) => (t.driver.nodes["sim-a"].use = "nodes/missing.yaml"));
-    const runs = mkdtempSync(join(tmpdir(), "pelagus-runs-"));
+    const runs = tempDir("pelagus-runs-");
     const error = await runTeam(team, input, { runsDir: runs }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as ConfigError).problems.map((p) => p.at)).toEqual(["/driver/nodes/sim-a/use"]);

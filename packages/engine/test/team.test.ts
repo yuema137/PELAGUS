@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { FiringRecord, InvocationRecord } from "@pelagus/spec";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runTeam } from "../src/run.js";
-import { numbers, programNode, teamNode, writeFiles } from "./fixtures.js";
+import { numbers, programNode, removeTempDirs, teamNode, tempDir, writeFiles } from "./fixtures.js";
+
+afterAll(removeTempDirs);
 
 const repo = resolve(import.meta.dirname, "../../..");
 beforeAll(() => {
@@ -24,7 +25,7 @@ const members = {
 
 async function run(files: Record<string, unknown>, input: unknown = { x: 1 }) {
   const dir = writeFiles({ ...members, ...files });
-  const result = await runTeam(join(dir, "team.yaml"), input, { runsDir: mkdtempSync(join(tmpdir(), "pelagus-runs-")) });
+  const result = await runTeam(join(dir, "team.yaml"), input, { runsDir: tempDir("pelagus-runs-") });
   const ids = readdirSync(join(result.dir, "records")).sort();
   const read = (id: string) => JSON.parse(readFileSync(join(result.dir, "records", id, "record.json"), "utf8"));
   const invocations: InvocationRecord[] = ids.filter((i) => i.includes("-invocation-")).map(read);
