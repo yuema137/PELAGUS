@@ -4,6 +4,9 @@
  */
 import type { CanonicalHyperedge, NodeDefinition, Schedule } from "@pelagus/spec";
 
+/** Endpoint names that stand for the team's own boundary. */
+export const BOUNDARY = { input: "input", output: "output" } as const;
+
 /** A node definition with its schemas resolved and its location remembered. */
 export interface LoadedNode {
   definition: NodeDefinition;

@@ -9,7 +9,6 @@ import { loadNodeFile } from "./node.js";
 import { Findings, formatProblem, type LoosePoint, type Problem } from "./problems.js";
 
 export { formatProblem, type LoosePoint, type Problem } from "./problems.js";
-export { BOUNDARY } from "./team.js";
 
 export interface LoadResult {
   /** Present only when there are no problems. */

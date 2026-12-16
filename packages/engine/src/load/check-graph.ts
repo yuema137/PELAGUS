@@ -1,5 +1,6 @@
 /** Checks on the hypergraph of a team: endpoints, deliveries per head, cycles, and the schedule. */
 import type { CanonicalEndpoint, Schedule } from "@pelagus/spec";
+import { BOUNDARY } from "../model.js";
 import { type Findings, pointer } from "./problems.js";
 
 /** The endpoints of one hyperedge, as written, for the graph checks. */
@@ -17,8 +18,8 @@ export interface TeamGraph {
   schedule: Schedule;
 }
 
-const INPUT = "input";
-const OUTPUT = "output";
+const INPUT = BOUNDARY.input;
+const OUTPUT = BOUNDARY.output;
 
 export function checkGraph(graph: TeamGraph, findings: Findings): void {
   for (const edge of graph.edges) checkEndpoints(edge, graph, findings);

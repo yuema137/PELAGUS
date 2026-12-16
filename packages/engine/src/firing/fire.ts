@@ -113,6 +113,6 @@ function checkDeliveries(request: FiringRequest, deliveries: Delivery[]): Conclu
 
 function everyHead(request: FiringRequest, outcome: FiringOutcome, status: HeadStatus, reason: string, cause?: Cause): Conclusion {
   const deliveries = request.hyperedge.definition.to.map((e) => ({ head: e.instance, status, reason }));
-  const own: Cause = { path: request.path, message: `${request.hyperedge.definition.id} ${outcome}: ${reason}`, blame: "node" };
+  const own: Cause = { path: request.path, message: `${request.path} ${outcome}: ${reason}`, blame: "node" };
   return { outcome, deliveries, reason, cause: cause ?? own };
 }

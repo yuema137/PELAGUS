@@ -1,9 +1,11 @@
 /** The registered driver adapters. A new driver kind is one more entry here. */
 import type { DriverAdapter } from "./adapter.js";
 import { programDriver } from "./program.js";
+import { teamDriver } from "./team.js";
 
 const adapters: Record<string, DriverAdapter> = {
   [programDriver.kind]: programDriver,
+  [teamDriver.kind]: teamDriver,
 };
 
 export function adapterFor(kind: string): DriverAdapter {

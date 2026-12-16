@@ -1,9 +1,11 @@
 /**
- * PELAGUS engine: loads a team of nodes and contracts, runs non-leaf nodes,
- * applies each contract's compatibility and decision layers, and records the
- * resulting artifacts.
+ * PELAGUS engine: loads a node manifest (usually a team), runs it, fires its
+ * hyperedges, invokes its members through their drivers, and records every
+ * invocation attempt and every firing.
  */
 export { runTeam, type RunOptions, type RunResult } from "./run.js";
-export { loadNode, type LoadedNode } from "./load.js";
+export { loadManifest, loadManifestOrThrow, formatProblem, type LoadResult, type LoosePoint, type Problem } from "./load/index.js";
+export type { LoadedNode } from "./model.js";
+export { review } from "./review.js";
 export { validate, type ValidationResult } from "./validate.js";
-export { ConfigError, ExecutionError, RejectedError } from "./errors.js";
+export { ConfigError } from "./errors.js";

@@ -1,7 +1,7 @@
 /** Loading a team driver: its node instances, its hyperedges in canonical form, and their checks. */
 import { resolve } from "node:path";
 import type { CanonicalHyperedge, TeamDriver } from "@pelagus/spec";
-import type { LoadedHyperedge, LoadedInstance, LoadedNode, LoadedTeam } from "../model.js";
+import { BOUNDARY, type LoadedHyperedge, type LoadedInstance, type LoadedNode, type LoadedTeam } from "../model.js";
 import { canonicalHyperedge, endpointList } from "./canonical.js";
 import { checkGraph, type GraphEdge } from "./check-graph.js";
 import { checkStages } from "./check-stages.js";
@@ -9,8 +9,6 @@ import type { LoadContext } from "./context.js";
 import { pointer } from "./problems.js";
 import { resolveSchema } from "./read.js";
 
-/** Instance names that stand for the team's own boundary. */
-export const BOUNDARY = { input: "input", output: "output" } as const;
 const RESERVED = new Set<string>([BOUNDARY.input, BOUNDARY.output, "state"]);
 
 export function loadTeam(driver: TeamDriver, owner: LoadedNode, ctx: LoadContext): LoadedTeam | undefined {

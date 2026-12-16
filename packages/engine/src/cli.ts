@@ -13,7 +13,7 @@ import { runTeam } from "./run.js";
 
 const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]\n       pelagus review <manifest.yaml>";
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -27,11 +27,11 @@ function main(argv: string[]): number {
   }
   const input = values.input ? JSON.parse(readFileSync(values.input, "utf8")) : {};
   try {
-    const result = runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l) });
+    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l) });
     console.log("");
     console.log(`run ${result.run.id}: ${result.run.status}`);
-    console.log(`records: ${result.dir}`);
-    if (result.output) console.log(`output: ${join(result.dir, "artifacts", result.output.id, "record.json")}`);
+    console.log(`records: ${join(result.dir, "records")}`);
+    console.log(`result: ${join(result.dir, "records", result.outcome.record, "record.json")}`);
     if (result.run.error) console.log(`error: ${result.run.error}`);
     return result.run.status === "succeeded" ? 0 : 1;
   } catch (err) {
@@ -43,4 +43,4 @@ function main(argv: string[]): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));
