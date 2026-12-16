@@ -3,9 +3,9 @@
  * truncates: more units than heads fails the firing. Each kind is one
  * descriptor; a new kind is one more entry in `kinds`.
  */
-import { type CanonicalDistribute, type Delivery, DistributeProgramOutput, type Unit } from "@pelagus/spec";
-import { runStageProgram } from "./stage-program.js";
-import { type StageContext, StageError } from "./types.js";
+import { type CanonicalDistribute, type Delivery, type Distribute, DistributeProgramOutput, type Unit } from "@pelagus/spec";
+import { runStageProgram, withWallSeconds } from "./stage-program.js";
+import { type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** Per head, delivered with a value or skipped with a reason; or the reason the firing fails. */
 export type Distribution = { ok: true; deliveries: Delivery[] } | { ok: false; reason: string };
@@ -28,25 +28,21 @@ export interface Placement {
   holeReason(k: number): string;
 }
 
-/** A problem with a distribute stage; `at` is its place relative to the stage. */
-export interface ShapeProblem {
-  message: string;
-  fix: string;
-  at?: string[];
-}
-
-export interface DistributeKind<S extends CanonicalDistribute = CanonicalDistribute> {
+export interface DistributeKind<S extends CanonicalDistribute = CanonicalDistribute, A extends Distribute = Distribute> {
+  /** The canonical form of an authored stage of this kind, with its defaults written out. */
+  canonical(authored: A): S;
   /** It hands the one unit to its heads unchanged, so admit may default to the heads' schemas. */
   passesUnit(spec: S): boolean;
   /** What cannot work for this shape, as { message, fix }; checked when the team loads. */
-  problems(spec: S, shape: Shape): ShapeProblem[];
+  problems(spec: S, shape: Shape): StageProblem[];
   run(spec: S, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution>;
 }
 
-type Kinds = { [K in CanonicalDistribute["kind"]]: DistributeKind<Extract<CanonicalDistribute, { kind: K }>> };
+type Kinds = { [K in CanonicalDistribute["kind"]]: DistributeKind<Extract<CanonicalDistribute, { kind: K }>, Extract<Distribute, { kind: K }>> };
 
 const kinds: Kinds = {
   single: {
+    canonical: (authored) => authored,
     passesUnit: () => true,
     problems: (_s, shape) => [
       ...(shape.heads.length !== 1 ? [{ message: `single delivers to one head, but there are ${shape.heads.length}`, fix: "use replicate or per-item" }] : []),
@@ -55,6 +51,7 @@ const kinds: Kinds = {
     run: async (_s, units, placement) => oneUnit(units, "single", (unit) => [{ head: placement.heads[0]!, status: "delivered", value: unit.value }]),
   },
   replicate: {
+    canonical: (authored) => ({ kind: "replicate", with: authored.with ?? {} }),
     passesUnit: (s) => Object.keys(s.with).length === 0,
     problems: (s, shape) => [
       ...Object.keys(s.with)
@@ -66,6 +63,7 @@ const kinds: Kinds = {
       oneUnit(units, "replicate", (unit) => placement.heads.map((head) => ({ head, status: "delivered", value: withAdditions(unit.value, s.with[head]) }))),
   },
   "per-item": {
+    canonical: (authored) => ({ kind: "per-item", on_short: authored.on_short ?? "fail" }),
     passesUnit: () => false,
     problems: (_s, shape) => {
       const heads = shape.heads.length;
@@ -79,11 +77,11 @@ const kinds: Kinds = {
     },
     run: async (s, units, placement) => perItem(units, placement, s.on_short),
   },
-  program: { passesUnit: () => false, problems: () => [], run: distributeProgram },
+  program: { canonical: withWallSeconds, passesUnit: () => false, problems: () => [], run: distributeProgram },
 };
 
-export function distributeKind(spec: CanonicalDistribute): DistributeKind {
-  return kinds[spec.kind] as DistributeKind;
+export function distributeKind(spec: { kind: CanonicalDistribute["kind"] }): DistributeKind {
+  return kinds[spec.kind] as unknown as DistributeKind;
 }
 
 export function distribute(spec: CanonicalDistribute, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
@@ -91,7 +89,7 @@ export function distribute(spec: CanonicalDistribute, units: Unit[], placement: 
 }
 
 /** A kind that delivers one unit cannot follow stages that may yield more; unknown counts are checked at run time. */
-function oneUnitProblems(kind: string, shape: Shape): ShapeProblem[] {
+function oneUnitProblems(kind: string, shape: Shape): StageProblem[] {
   if (shape.units === undefined || shape.units <= 1) return [];
   return [{ message: `${kind} delivers one unit, but combine and select can produce up to ${shape.units} units`, fix: "add keep: 1 (with rank), select: first, or collect" }];
 }

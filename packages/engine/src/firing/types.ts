@@ -33,6 +33,13 @@ export interface StageContext {
   groups: ProcessGroups;
 }
 
+/** A problem with a stage's declaration, found when the team loads; `at` is its place relative to the stage. */
+export interface StageProblem {
+  message: string;
+  fix: string;
+  at?: string[];
+}
+
 /** A stage could not do its work. It fails the firing; it is never read as "no". */
 export class StageError extends Error {
   override name = "StageError";

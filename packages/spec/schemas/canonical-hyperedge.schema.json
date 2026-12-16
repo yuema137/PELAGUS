@@ -255,7 +255,8 @@
               "const": "pass"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "One unit per admissible item, in declared order."
         },
         {
           "type": "object",
@@ -268,7 +269,8 @@
               "const": "collect"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "One unit { items: [...] } holding every admissible item."
         },
         {
           "type": "object",
@@ -305,7 +307,8 @@
               }
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "One unit assembled field by field; each source names a tail by its position in from."
         },
         {
           "type": "object",
@@ -334,10 +337,12 @@
                   "type": "string",
                   "const": "max"
                 }
-              ]
+              ],
+              "description": "min: lowest first. max: highest first."
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "One unit per item, ordered by a numeric field; ties keep declared order."
         },
         {
           "type": "object",
@@ -462,7 +467,8 @@
               "const": "single"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "The one unit to the one head."
         },
         {
           "type": "object",
@@ -487,7 +493,8 @@
               "additionalProperties": false
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "The one unit to every head."
         },
         {
           "type": "object",
@@ -514,7 +521,8 @@
               "description": "fail: a head left without a unit fails the firing. skip: that head is skipped."
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "Unit i to head i."
         },
         {
           "type": "object",

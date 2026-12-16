@@ -9,6 +9,14 @@ import type { StageProgram } from "@pelagus/spec";
 import { lastLogLine, supervise } from "../process.js";
 import { type StageContext, StageError } from "./types.js";
 
+/** Wall-time limit of a validator or stage program that declares none. */
+export const DEFAULT_STAGE_WALL_SECONDS = 60;
+
+/** A validator or stage program with its defaults written out, for the canonical form. */
+export function withWallSeconds<T extends { wall_seconds?: number }>(program: T): T {
+  return { ...program, wall_seconds: program.wall_seconds ?? DEFAULT_STAGE_WALL_SECONDS };
+}
+
 /** Runs a command to a clean exit in a fresh work directory, or throws a StageError saying how it ended. */
 export async function runToCleanExit(
   name: string,

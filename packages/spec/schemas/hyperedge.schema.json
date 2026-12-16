@@ -411,7 +411,8 @@
                   "type": "string",
                   "const": "max"
                 }
-              ]
+              ],
+              "description": "min: lowest first. max: highest first."
             }
           },
           "additionalProperties": false,
@@ -670,7 +671,8 @@
           "type": "string",
           "const": "max"
         }
-      ]
+      ],
+      "description": "min: lowest first. max: highest first."
     },
     "keep": {
       "type": "integer",

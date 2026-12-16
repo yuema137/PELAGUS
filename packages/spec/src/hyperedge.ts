@@ -126,36 +126,42 @@ const SourceRef = Type.String({
   description: "A tail id or role, optionally followed by a dotted path into its value.",
 });
 
-export const Combine = Type.Union(
-  [
-    closed({ kind: Type.Literal("pass") }, "One unit per admissible item, in declared order."),
-    closed({ kind: Type.Literal("collect") }, "One unit { items: [...] } holding every admissible item."),
-    closed(
-      { kind: Type.Literal("map"), fields: Type.Record(Type.String({ minLength: 1 }), SourceRef) },
-      "One unit assembled field by field from named tails.",
-    ),
-    closed(
-      { kind: Type.Literal("rank"), field: FieldPath, order: Type.Union([Type.Literal("min"), Type.Literal("max")]) },
-      "One unit per item, ordered by a numeric field; ties keep declared order.",
-    ),
-    StageProgram,
-  ],
-  { description: "a combine kind: pass, collect, map, rank or program" },
+/** Which end of a ranking is best. */
+export const RankOrder = Type.Union([Type.Literal("min"), Type.Literal("max")], { description: "min: lowest first. max: highest first." });
+export type RankOrder = Static<typeof RankOrder>;
+
+// Each stage kind is one member schema. The authored and the canonical unions
+// share every member that has the same form in both, and differ only where
+// the loader writes something out (map sources, replicate's with, per-item's
+// on_short).
+
+const PassCombine = closed({ kind: Type.Literal("pass") }, "One unit per admissible item, in declared order.");
+const CollectCombine = closed({ kind: Type.Literal("collect") }, "One unit { items: [...] } holding every admissible item.");
+const MapCombine = closed(
+  { kind: Type.Literal("map"), fields: Type.Record(Type.String({ minLength: 1 }), SourceRef) },
+  "One unit assembled field by field from named tails.",
 );
-export type Combine = Static<typeof Combine>;
+const RankCombine = closed(
+  { kind: Type.Literal("rank"), field: FieldPath, order: RankOrder },
+  "One unit per item, ordered by a numeric field; ties keep declared order.",
+);
 
 /** A `map` field in canonical form: the tail by its position in `from`, and an optional path in its value. */
 export const MapSource = closed({ tail: Type.Integer({ minimum: 0 }), path: Type.Optional(FieldPath) });
 export type MapSource = Static<typeof MapSource>;
 
+const CanonicalMapCombine = closed(
+  { kind: Type.Literal("map"), fields: Type.Record(Type.String({ minLength: 1 }), MapSource) },
+  "One unit assembled field by field; each source names a tail by its position in from.",
+);
+
+export const Combine = Type.Union([PassCombine, CollectCombine, MapCombine, RankCombine, StageProgram], {
+  description: "a combine kind: pass, collect, map, rank or program",
+});
+export type Combine = Static<typeof Combine>;
+
 /** Combine in canonical form: `map` names its tails by position, resolved once when the team loads. */
-export const CanonicalCombine = Type.Union([
-  closed({ kind: Type.Literal("pass") }),
-  closed({ kind: Type.Literal("collect") }),
-  closed({ kind: Type.Literal("map"), fields: Type.Record(Type.String({ minLength: 1 }), MapSource) }),
-  closed({ kind: Type.Literal("rank"), field: FieldPath, order: Type.Union([Type.Literal("min"), Type.Literal("max")]) }),
-  StageProgram,
-]);
+export const CanonicalCombine = Type.Union([PassCombine, CollectCombine, CanonicalMapCombine, RankCombine, StageProgram]);
 export type CanonicalCombine = Static<typeof CanonicalCombine>;
 
 export const Select = Type.Union(
@@ -176,9 +182,11 @@ const OnShort = Type.Union([Type.Literal("fail"), Type.Literal("skip")], {
   description: "fail: a head left without a unit fails the firing. skip: that head is skipped.",
 });
 
+const SingleDistribute = closed({ kind: Type.Literal("single") }, "The one unit to the one head.");
+
 export const Distribute = Type.Union(
   [
-    closed({ kind: Type.Literal("single") }, "The one unit to the one head."),
+    SingleDistribute,
     closed({ kind: Type.Literal("replicate"), with: Type.Optional(PerHead) }, "The one unit to every head."),
     closed({ kind: Type.Literal("per-item"), on_short: Type.Optional(OnShort) }, "Unit i to head i."),
     StageProgram,
@@ -187,10 +195,11 @@ export const Distribute = Type.Union(
 );
 export type Distribute = Static<typeof Distribute>;
 
+/** Distribute in canonical form: replicate's `with` and per-item's `on_short` are written out. */
 export const CanonicalDistribute = Type.Union([
-  closed({ kind: Type.Literal("single") }),
-  closed({ kind: Type.Literal("replicate"), with: PerHead }),
-  closed({ kind: Type.Literal("per-item"), on_short: OnShort }),
+  SingleDistribute,
+  closed({ kind: Type.Literal("replicate"), with: PerHead }, "The one unit to every head."),
+  closed({ kind: Type.Literal("per-item"), on_short: OnShort }, "Unit i to head i."),
   StageProgram,
 ]);
 export type CanonicalDistribute = Static<typeof CanonicalDistribute>;
@@ -217,7 +226,7 @@ export const Hyperedge = closed({
   require: Type.Optional(Require),
   with: Type.Optional(PerHead),
   rank: Type.Optional(FieldPath),
-  order: Type.Optional(Type.Union([Type.Literal("min"), Type.Literal("max")])),
+  order: Type.Optional(RankOrder),
   keep: Type.Optional(Type.Integer({ minimum: 1 })),
   collect: Type.Optional(Type.Literal(true)),
 });

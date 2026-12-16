@@ -5,10 +5,10 @@
  * Each kind is one descriptor: what it does, and the facts the loader and the
  * other stages need about it. A new kind is one more entry in `kinds`.
  */
-import { type CanonicalCombine, type CanonicalHyperedge, CombineProgramOutput, type CombineResult, type Item, type Unit } from "@pelagus/spec";
+import { type CanonicalCombine, type CanonicalEndpoint, type CanonicalHyperedge, type Combine, CombineProgramOutput, type CombineResult, type Item, type Unit } from "@pelagus/spec";
 import { valueAt } from "../values.js";
-import { runStageProgram } from "./stage-program.js";
-import { type StageContext, StageError } from "./types.js";
+import { runStageProgram, withWallSeconds } from "./stage-program.js";
+import { type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** The result, and the reason the firing is rejected when combine has nothing to build from. */
 export interface Combined {
@@ -16,7 +16,9 @@ export interface Combined {
   shortfall?: string;
 }
 
-export interface CombineKind<S extends CanonicalCombine = CanonicalCombine> {
+export interface CombineKind<S extends CanonicalCombine = CanonicalCombine, A extends Combine = Combine> {
+  /** The canonical form of an authored stage of this kind, or what is wrong with it. */
+  canonical(authored: A, from: CanonicalEndpoint[]): S | StageProblem[];
   /** The most units it can yield from this many tails; undefined when only the run can tell. */
   maxUnits(tails: number): number | undefined;
   /** Each unit is one item and keeps its tail's position, so `per-item` pairs tail i with head i. */
@@ -39,10 +41,13 @@ export interface FieldRead {
   at: string[];
 }
 
-type Kinds = { [K in CanonicalCombine["kind"]]: CombineKind<Extract<CanonicalCombine, { kind: K }>> };
+type Kinds = { [K in CanonicalCombine["kind"]]: CombineKind<Extract<CanonicalCombine, { kind: K }>, Extract<Combine, { kind: K }>> };
+
+const asIs = <T>(authored: T) => authored;
 
 const kinds: Kinds = {
   pass: {
+    canonical: asIs,
     maxUnits: (tails) => tails,
     keepsPosition: true,
     ranks: false,
@@ -50,6 +55,7 @@ const kinds: Kinds = {
     run: async (_spec, _h, admissible) => ({ result: { units: admissible.map(unitOf) } }),
   },
   collect: {
+    canonical: asIs,
     maxUnits: () => 1,
     keepsPosition: false,
     ranks: false,
@@ -59,6 +65,7 @@ const kinds: Kinds = {
     }),
   },
   map: {
+    canonical: resolveMap,
     maxUnits: () => 1,
     keepsPosition: false,
     ranks: false,
@@ -68,6 +75,7 @@ const kinds: Kinds = {
     run: async (spec, _h, admissible) => combineMap(spec.fields, admissible),
   },
   rank: {
+    canonical: asIs,
     maxUnits: (tails) => tails,
     keepsPosition: false,
     ranks: true,
@@ -77,6 +85,7 @@ const kinds: Kinds = {
     run: async (spec, _h, admissible) => combineRank(admissible, spec.field, spec.order),
   },
   program: {
+    canonical: withWallSeconds,
     maxUnits: () => undefined,
     keepsPosition: false,
     // A program may order its units, so top-k after it is allowed.
@@ -91,8 +100,26 @@ const kinds: Kinds = {
 };
 
 /** The descriptor of a combine stage's kind. */
-export function combineKind(spec: CanonicalCombine): CombineKind {
-  return kinds[spec.kind] as CombineKind;
+export function combineKind(spec: { kind: CanonicalCombine["kind"] }): CombineKind {
+  return kinds[spec.kind] as unknown as CombineKind;
+}
+
+/**
+ * `map` names its sources as `<tail id or role>` or `<tail id or role>.<path>`.
+ * They are resolved here, once, when the team loads, to the tail's position
+ * and the path.
+ */
+function resolveMap(authored: Extract<Combine, { kind: "map" }>, from: CanonicalEndpoint[]): Extract<CanonicalCombine, { kind: "map" }> | StageProblem[] {
+  const fields: Record<string, { tail: number; path?: string }> = {};
+  const problems: StageProblem[] = [];
+  for (const [field, ref] of Object.entries(authored.fields)) {
+    const [name, ...path] = ref.split(".");
+    const byRole = from.findIndex((t) => t.role === name);
+    const tail = byRole >= 0 ? byRole : from.findIndex((t) => t.instance === name && !t.role);
+    if (tail < 0) problems.push({ message: `'${ref}' names no tail or role of this hyperedge`, fix: "name a tail id or a role", at: ["fields", field] });
+    else fields[field] = path.length > 0 ? { tail, path: path.join(".") } : { tail };
+  }
+  return problems.length > 0 ? problems : { kind: "map", fields };
 }
 
 export function combine(hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined> {
