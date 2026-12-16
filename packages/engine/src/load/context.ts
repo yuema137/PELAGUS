@@ -2,7 +2,6 @@
 import type { LoadedNode } from "../model.js";
 import type { SchemaValidator } from "../validate.js";
 import type { Findings } from "./problems.js";
-import type { Reference } from "./read.js";
 
 export interface LoadContext {
   findings: Findings;
@@ -16,4 +15,10 @@ export interface LoadContext {
   stack: string[];
   /** Loads a node definition named by a team; passed in so the team loader does not import the node loader. */
   loadNode(path: string, ref: Reference): LoadedNode | undefined;
+}
+
+/** Where a file was named, so a missing file is reported at the reference. */
+export interface Reference {
+  file: string;
+  at: string;
 }

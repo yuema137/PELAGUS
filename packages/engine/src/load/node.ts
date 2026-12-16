@@ -2,9 +2,9 @@
 import { dirname, resolve } from "node:path";
 import { keyedById, NodeDefinition, NodeInstance } from "@pelagus/spec";
 import type { LoadedNode } from "../model.js";
-import type { LoadContext } from "./context.js";
+import type { LoadContext, Reference } from "./context.js";
 import { type Findings, pointer } from "./problems.js";
-import { readManifest, type Reference, resolveSchema } from "./read.js";
+import { readManifest, resolveSchema } from "./read.js";
 import { reportSchemaProblems } from "./schema-problems.js";
 import { loadTeam } from "./team.js";
 

@@ -3,15 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SchemaRef } from "@pelagus/spec";
 import { parse as parseYaml } from "yaml";
-import type { LoadContext } from "./context.js";
+import type { LoadContext, Reference } from "./context.js";
 import { unknownKeywords } from "./schema-keywords.js";
 import { type Findings } from "./problems.js";
 
-/** Where a file was named, so a missing file is reported at the reference. */
-export interface Reference {
-  file: string;
-  at: string;
-}
 
 export function readManifest(file: string, ref: Reference | undefined, findings: Findings): unknown {
   if (!existsSync(file)) {
