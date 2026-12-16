@@ -1,7 +1,7 @@
 /**
  * Checks on the stages of one hyperedge: names they refer to, fields they
  * read, the number of units they can produce for their heads, and the static
- * compatibility of each tail with what admit accepts (K1).
+ * compatibility of each tail with what admit accepts.
  */
 import type { CanonicalEndpoint, CanonicalHyperedge } from "@pelagus/spec";
 import type { LoadedHyperedge } from "../model.js";
@@ -93,7 +93,7 @@ function tailSchema(tail: CanonicalEndpoint, scope: StageScope): object | undefi
   return "found" in sub ? sub.found : undefined;
 }
 
-/** K1: a tail whose output can never satisfy what admit accepts is refused before any run. */
+/** A tail whose output can never satisfy what admit accepts is refused before any run. */
 function checkAccepts(hyperedge: LoadedHyperedge, scope: StageScope, report: Report): void {
   hyperedge.definition.from.forEach((tail, i) => {
     const output = scope.outputOf(tail.instance);

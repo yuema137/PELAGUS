@@ -33,7 +33,7 @@ export interface StageContext {
   groups: ProcessGroups;
 }
 
-/** A stage could not do its work. It fails the firing; it is never read as "no" (P3). */
+/** A stage could not do its work. It fails the firing; it is never read as "no". */
 export class StageError extends Error {
   override name = "StageError";
 }

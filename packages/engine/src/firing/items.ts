@@ -26,7 +26,7 @@ export type RequireCheck = { met: true } | { met: false; reason: string; heads: 
  * `require`: how many non-optional tails must be present (their source
  * succeeded). When it is not met the hyperedge does not fire. Its heads are
  * blocked, unless every missing tail was itself skipped: a skipped required
- * tail propagates `skipped` (spec 4.2; blocked wins over skipped).
+ * tail propagates `skipped` (and blocked wins over skipped).
  */
 export function checkRequire(hyperedge: CanonicalHyperedge, items: Item[], sourceOf: (instance: string) => Source): RequireCheck {
   const required = items.filter((i) => !i.optional);

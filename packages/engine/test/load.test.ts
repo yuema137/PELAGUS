@@ -232,7 +232,7 @@ describe("load checks", () => {
     expect(problems(team)).toEqual([]);
   });
 
-  it("refuses a tail whose output can never be admitted (K1)", () => {
+  it("refuses a tail whose output can never be admitted", () => {
     // p's output {score} lacks the x that a1's input requires, and p's output schema is closed.
     const team = chain(
       { in: { from: "input", to: "a1" }, first: { from: "a1", to: "p" }, bad: { from: "p", to: "a2" }, back: { from: "a2", to: "output" } },
@@ -335,7 +335,7 @@ describe("unreadable files are problems, not crashes", () => {
   });
 });
 
-describe("static compatibility (K1)", () => {
+describe("static compatibility", () => {
   const closedX = numbers("x");
   it("fits when the schemas are the same", () => expect(compat(closedX, numbers("x"))).toEqual({ verdict: "fits" }));
   it("fits anything into an empty schema", () => expect(compat(closedX, {})).toEqual({ verdict: "fits" }));

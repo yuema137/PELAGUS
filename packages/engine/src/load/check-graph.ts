@@ -48,7 +48,7 @@ function checkEndpoints(edge: GraphEdge, graph: TeamGraph, findings: Findings): 
 }
 
 /**
- * Static form of "one invocation is caused by one delivery" (spec 2.1) for a
+ * Static form of "one invocation is caused by one delivery" for a
  * team without loops or routes: every node instance and the team `output` is
  * the head of exactly one hyperedge. When loops arrive this check is relaxed
  * here, and only here; the dynamic rule stays.
