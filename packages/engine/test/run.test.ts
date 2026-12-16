@@ -146,7 +146,7 @@ describe("old behaviours in the new form", () => {
         validators: [
           {
             id: "max-resolution",
-            command: ["python3", "-c", "import pelagus_sdk\nif pelagus_sdk.item()['value']['resolution'] >= 2: pelagus_sdk.reject('resolution too coarse')"],
+            command: ["python3", "-c", "import pelagus_sdk\nif pelagus_sdk.item()['value']['resolution'] >= 2: pelagus_sdk.reject('resolution too coarse')\npelagus_sdk.accept()"],
           },
         ],
       };

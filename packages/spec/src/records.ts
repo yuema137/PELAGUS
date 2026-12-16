@@ -166,10 +166,7 @@ export const RunRecord = closed({
 });
 export type RunRecord = Static<typeof RunRecord>;
 
-/**
- * The verdict a validator may write to PELAGUS_VERDICT. Without one, exit 0
- * accepts; a rejection carries at least one reason.
- */
+/** The verdict a validator must write to PELAGUS_VERDICT. A rejection carries at least one reason. */
 export const Verdict = Type.Union(
   [
     closed({ accept: Type.Literal(true), reasons: Type.Optional(Type.Array(Type.String())) }),

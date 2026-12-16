@@ -110,6 +110,25 @@ describe("program driver, real subprocess", () => {
     expect(records[0]!.failure).toEqual({ class: "resource", blame: "environment", retryable: true, counts_as_attempt: false, message: "no GPU free yet" });
   });
 
+  it("keeps the node's message when its failure has an invalid blame", async () => {
+    const { outcome } = await run(writeResult("{'state': 'failed', 'failure': {'class': 'x', 'blame': 'nobody', 'retryable': False, 'counts_as_attempt': True, 'message': 'disk full'}}"));
+    expect(outcome.failure!.class).toBe("driver_error");
+    expect(outcome.failure!.message).toMatch(/^the result does not have the result form: .*blame.*; the node's message: disk full$/);
+  });
+
+  it("refuses the reserved class halt, which is not supported yet", async () => {
+    const { outcome } = await run("import pelagus_sdk\ndef f(i): raise pelagus_sdk.Failure('halt', 'stop everything')\npelagus_sdk.run(f)");
+    expect(outcome.failure).toMatchObject({
+      class: "driver_error",
+      message: "failure class 'halt' is reserved and not supported yet; the node's message: stop everything",
+    });
+  });
+
+  it("makes an SDK Failure retryable unless the node says otherwise", async () => {
+    const { records } = await run("import pelagus_sdk\ndef f(i): raise pelagus_sdk.Failure('no_data', 'empty')\npelagus_sdk.run(f)", { attempts: 2 });
+    expect(records.map((r) => r.failure!.retryable)).toEqual([true, true]);
+  });
+
   it("does not believe a result that claims success with an invalid output", async () => {
     const { outcome } = await run(writeResult("{'state': 'succeeded', 'output': {'y': 'not a number'}}"));
     expect(outcome.failure).toMatchObject({ class: "output_invalid" });

@@ -61,10 +61,10 @@ export type Predicate = Static<typeof Predicate>;
 
 /**
  * A validator program for rules a schema cannot express. The engine sets
- * PELAGUS_ITEM (and PELAGUS_ARTIFACT) to the item file and PELAGUS_VERDICT to
- * where a verdict may be written. Exit 0 without a verdict accepts; exit 0
- * with a verdict `{ "accept": false, "reasons": [...] }` rejects. Any other
- * ending is a stage error and fails the firing.
+ * PELAGUS_ITEM to the item file and PELAGUS_VERDICT to where the verdict must
+ * be written. The validator writes `{ "accept": true }` or
+ * `{ "accept": false, "reasons": [...] }` and exits 0. Any other ending (no
+ * verdict, a malformed one, another exit) is a stage error and fails the firing.
  */
 export const Validator = closed({
   id: Identifier,

@@ -253,7 +253,7 @@ describe("stage programs and validators (real subprocess)", () => {
   const sources = { a: ok({ r: 2 }), b: ok({ r: 1 }) };
 
   it("rejects through the verdict file, keeping the value and the reason", async () => {
-    const code = "import pelagus_sdk\nif pelagus_sdk.item()['value']['r'] >= 2: pelagus_sdk.reject('resolution too coarse')";
+    const code = "import pelagus_sdk\nif pelagus_sdk.item()['value']['r'] >= 2: pelagus_sdk.reject('resolution too coarse')\npelagus_sdk.accept()";
     const { result, record } = await run(withValidator(code), sources);
     expect(delivered({ result })).toEqual({ d: { items: [{ r: 1 }] } });
     expect(record.admissions[0]).toEqual({ item: 0, admission: "rejected", reasons: ["validator check: resolution too coarse"] });
@@ -271,7 +271,14 @@ describe("stage programs and validators (real subprocess)", () => {
     const code = "import json,os; open(os.environ['PELAGUS_VERDICT'],'w').write(json.dumps({'accept': False}))";
     const { result } = await run(withValidator(code), sources);
     expect(result.outcome).toBe("failed");
-    expect(result.reason).toContain("validator check wrote an output of the wrong form");
+    expect(result.reason).toBe(
+      'validator check wrote a malformed verdict {"accept":false}; expected {"accept": true} or {"accept": false, "reasons": ["..."]}',
+    );
+  });
+
+  it("fails the firing when a validator exits 0 without a verdict, so it cannot admit everything", async () => {
+    const { result } = await run(withValidator("pass"), sources);
+    expect(result).toMatchObject({ outcome: "failed", reason: 'validator check exited 0 without writing a verdict to PELAGUS_VERDICT; expected {"accept": true} or {"accept": false, "reasons": ["..."]}' });
   });
 
   it("fails the firing when a stage program times out", async () => {

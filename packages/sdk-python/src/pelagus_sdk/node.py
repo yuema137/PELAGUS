@@ -39,9 +39,11 @@ class Failure(Exception):
     ``failure_class`` is the node's own name for the failure (reserved by the
     engine: ``output_invalid``, ``timeout``, ``resource``, ``driver_error``,
     ``halt``). ``blame`` is ``"node"``, ``"environment"`` or
-    ``"infrastructure"``. ``counts_as_attempt=False`` says the failure was
-    predicted before any cost, so it does not use one of the instance's
-    attempts.
+    ``"infrastructure"``. ``retryable`` defaults to true, as for the engine's
+    own failures of a node; set it false when trying again cannot help.
+    ``counts_as_attempt=False`` says the failure was predicted before any cost,
+    so it does not use one of the instance's attempts. The class ``halt`` is
+    reserved and not supported yet; the engine records it as a ``driver_error``.
     """
 
     def __init__(
@@ -50,7 +52,7 @@ class Failure(Exception):
         message: str,
         *,
         blame: str = "node",
-        retryable: bool = False,
+        retryable: bool = True,
         counts_as_attempt: bool = True,
     ) -> None:
         super().__init__(message)

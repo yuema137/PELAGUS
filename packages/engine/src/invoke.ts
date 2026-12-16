@@ -69,12 +69,21 @@ function writeProtocolFiles(work: string, request: InvocationRequest, attempt: n
 export function decide(report: DriverReport, node: Pick<LoadedNode, "outputSchema" | "validator">): Decision {
   if (report.failure) return { state: "failed", failure: report.failure };
   const form = node.validator.check(InvocationResult, report.result);
-  if (!form.ok) return { state: "failed", failure: failures.driverError(`the result does not have the result form: ${form.errors.join("; ")}`) };
+  if (!form.ok) return { state: "failed", failure: failures.driverError(`the result does not have the result form: ${form.errors.join("; ")}${ownMessage(report.result)}`) };
   const result = report.result as InvocationResult;
+  if (result.state === "failed" && result.failure.class === "halt") {
+    return { state: "failed", failure: failures.driverError(`failure class 'halt' is reserved and not supported yet${ownMessage(result)}`) };
+  }
   if (result.state === "failed") return { state: "failed", failure: result.failure };
   const check = node.validator.check(node.outputSchema, result.output);
   if (!check.ok) return { state: "failed", failure: failures.outputInvalid(`output does not satisfy the output schema: ${check.errors.join("; ")}`) };
   return { state: "succeeded", output: result.output };
+}
+
+/** The node's own failure message, when a result that cannot be used still carries one. */
+function ownMessage(result: unknown): string {
+  const message = (result as { failure?: { message?: unknown } } | undefined)?.failure?.message;
+  return typeof message === "string" ? `; the node's message: ${message}` : "";
 }
 
 function recordAttempt(

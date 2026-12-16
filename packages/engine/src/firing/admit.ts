@@ -3,14 +3,14 @@
  * item stays in the record with its value and reasons; it is filtered out and
  * never blocks the firing.
  */
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Admission, type CanonicalHyperedge, type Item, type Predicate, type Validator, Verdict } from "@pelagus/spec";
 import { valueAt } from "../values.js";
 import { combineKind } from "./combine.js";
-import { readStageFile, runToCleanExit } from "./stage-program.js";
-import type { StageContext } from "./types.js";
+import { runToCleanExit } from "./stage-program.js";
+import { type StageContext, StageError } from "./types.js";
 
 /**
  * Checks, in order: the accepts schemas, the predicates, what the combine kind
@@ -62,19 +62,32 @@ export function checkPredicate(value: unknown, predicate: Predicate): string | u
 
 /**
  * Runs one validator on one item. The item, as recorded, is in the file named
- * by PELAGUS_ITEM (and PELAGUS_ARTIFACT, as earlier validators read it). Exit 0
- * without a verdict accepts; a verdict `{ accept: false, reasons }` rejects;
- * anything else throws a StageError.
+ * by PELAGUS_ITEM. The validator must write a verdict to PELAGUS_VERDICT and
+ * exit 0: `{ accept: true }` or `{ accept: false, reasons }`. Anything else
+ * (no verdict, a malformed one, another exit) throws a StageError, so a
+ * validator that does nothing, or writes to the wrong place, admits nothing.
  */
 async function runValidator(validator: Validator, item: Item, context: StageContext): Promise<string[]> {
   const name = `validator ${validator.id}`;
   const work = await runToCleanExit(`${name} item ${item.index}`, validator.command, validator.wall_seconds!, (w) => {
     const itemFile = join(w, "item.json");
     writeFileSync(itemFile, JSON.stringify(item, null, 2) + "\n");
-    return { PELAGUS_ITEM: itemFile, PELAGUS_ARTIFACT: itemFile, PELAGUS_VERDICT: join(w, "verdict.json") };
+    return { PELAGUS_ITEM: itemFile, PELAGUS_VERDICT: join(w, "verdict.json") };
   }, context);
-  const verdictFile = join(work, "verdict.json");
-  if (!existsSync(verdictFile)) return [];
-  const verdict = readStageFile(name, verdictFile, Verdict, context) as Verdict;
+  const verdict = readVerdict(name, join(work, "verdict.json"), context);
   return verdict.accept ? [] : verdict.reasons.map((r) => `${name}: ${r}`);
+}
+
+const VERDICT_FORM = '{"accept": true} or {"accept": false, "reasons": ["..."]}';
+
+function readVerdict(name: string, file: string, context: StageContext): Verdict {
+  if (!existsSync(file)) throw new StageError(`${name} exited 0 without writing a verdict to PELAGUS_VERDICT; expected ${VERDICT_FORM}`);
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new StageError(`${name} wrote a verdict that is not JSON; expected ${VERDICT_FORM}`);
+  }
+  if (!context.validator.check(Verdict, value).ok) throw new StageError(`${name} wrote a malformed verdict ${JSON.stringify(value)}; expected ${VERDICT_FORM}`);
+  return value as Verdict;
 }
