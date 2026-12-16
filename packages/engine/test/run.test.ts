@@ -175,6 +175,28 @@ describe("the runs directory", () => {
   });
 });
 
+describe("signal handlers in library use", () => {
+  const counts = () => [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")];
+
+  it("are not installed by runTeam without exitOnSignal, during or after the run", async () => {
+    const before = counts();
+    const running = runTeam(join(example, "team.yaml"), input, { runsDir: tempDir("pelagus-runs-") });
+    expect(counts()).toEqual(before);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(counts()).toEqual(before);
+    await running;
+    expect(counts()).toEqual(before);
+  });
+
+  it("with exitOnSignal are installed during the run and removed after it", async () => {
+    const before = counts();
+    const running = runTeam(join(example, "team.yaml"), input, { runsDir: tempDir("pelagus-runs-"), exitOnSignal: true });
+    expect(counts()).toEqual(before.map((n) => n + 1));
+    await running;
+    expect(counts()).toEqual(before);
+  });
+});
+
 describe("failures", () => {
   it("records a program that cannot start, and fails the run naming it", async () => {
     const team = exampleCopy();
