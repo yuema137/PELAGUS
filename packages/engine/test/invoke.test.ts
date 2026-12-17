@@ -1,15 +1,14 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { InvocationRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Engine } from "../src/drivers/adapter.js";
+import type { LoadedNode } from "../src/model.js";
+import { openRun } from "../src/engine.js";
 import { decide, invoke } from "../src/invoke.js";
 import { loadManifestOrThrow } from "../src/load/index.js";
 import { stopRun } from "../src/interrupt.js";
 import { createProcessGroups, supervise } from "../src/process.js";
-import { RunStore } from "../src/store.js";
 import { createValidator } from "../src/validate.js";
-import { gone, numbers, programNode, removeTempDirs, tempDir, writeFiles } from "./fixtures.js";
+import { gone, numbers, programNode, readRun, removeTempDirs, tempDir, treeFiles, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -26,19 +25,17 @@ function node(code: string, runtime?: object) {
   return loadManifestOrThrow(join(dir, "n.yaml"));
 }
 
-function engine(): Engine {
-  const store = new RunStore(tempDir("pelagus-runs-"));
-  const self: Engine = { store, groups: createProcessGroups(), stop: { reason: undefined }, log: () => {}, invoke: (r) => invoke(r, self) };
-  return self;
+/** Invokes a node as the root of a run of its own; returns the outcome and the attempts read back from the journal. */
+async function invokeAlone(loaded: LoadedNode, options: { attempts?: number; input?: unknown } = {}) {
+  const engine = openRun(loaded, { runsDir: tempDir("pelagus-runs-"), differential: true }, invoke);
+  const outcome = await invoke({ node: loaded, path: "t/n", input: options.input ?? { x: 1 }, attempts: options.attempts ?? 1, firing: null, parent: null }, engine);
+  engine.run.release();
+  const { invocations, store } = readRun(engine.run.dir);
+  return { outcome, records: invocations, store, dir: engine.run.dir };
 }
 
 async function run(code: string, options: { attempts?: number; input?: unknown; runtime?: object } = {}) {
-  const e = engine();
-  const outcome = await invoke({ node: node(code, options.runtime), path: "t/n", input: options.input ?? { x: 1 }, attempts: options.attempts ?? 1 }, e);
-  const records = readdirSync(join(e.store.dir, "records")).sort().map(
-    (id) => JSON.parse(readFileSync(e.store.recordFile(id), "utf8")) as InvocationRecord,
-  );
-  return { outcome, records, store: e.store };
+  return invokeAlone(node(code, options.runtime), options);
 }
 
 const writeOutput = (value: string) => `import json,os; open(os.environ['PELAGUS_OUTPUT'],'w').write(json.dumps(${value}))`;
@@ -47,20 +44,20 @@ const writeResult = (value: string) => `import json,os; open(os.path.join(os.env
 describe("program driver, real subprocess", () => {
   it("succeeds with output.json and records the attachments", async () => {
     const code = `${writeOutput("{'y': 2}")}; open(os.path.join(os.environ['PELAGUS_FILES'],'a.txt'),'w').write('hi')`;
-    const { outcome, records } = await run(code);
+    const { outcome, records, store } = await run(code);
     expect(outcome).toMatchObject({ state: "succeeded", output: { y: 2 } });
     expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({ kind: "invocation", path: "t/n", attempt: 1, state: "succeeded", input: { x: 1 }, files: ["files/a.txt"] });
+    expect(records[0]).toMatchObject({ path: "t/n", attempt: 1, state: "succeeded", input: { x: 1 }, output: { y: 2 } });
+    expect(treeFiles(store, records[0]!.files)).toEqual(["a.txt"]);
     expect(records[0]!.evidence).toEqual({ exit_code: 0, signal: null, notes: [] });
   });
 
   it("fails a program that cannot start, blamed on the environment, without retrying", async () => {
-    const e = engine();
     const dir = writeFiles({ "x.json": numbers("x"), "n.yaml": programNode("n", "x.json", "x.json", ["definitely-not-a-program"]) });
-    const outcome = await invoke({ node: loadManifestOrThrow(join(dir, "n.yaml")), path: "t/n", input: { x: 1 }, attempts: 3 }, e);
+    const { outcome, records } = await invokeAlone(loadManifestOrThrow(join(dir, "n.yaml")), { attempts: 3 });
     expect(outcome.failure).toMatchObject({ class: "driver_error", blame: "environment", retryable: false });
     expect(outcome.failure!.message).toContain("cannot start 'definitely-not-a-program'");
-    expect(readdirSync(join(e.store.dir, "records"))).toHaveLength(1);
+    expect(records).toHaveLength(1);
   });
 
   it("fails a non-zero exit with the last stderr line, and retries it within the attempts", async () => {
@@ -154,16 +151,66 @@ describe("program driver, real subprocess", () => {
   });
 
   it("refuses an input that does not satisfy the input schema, and runs nothing", async () => {
-    const { outcome, records, store } = await run("raise SystemExit('must not run')", { input: { x: "one" } });
+    const { outcome, records, dir } = await run("raise SystemExit('must not run')", { input: { x: "one" } });
     expect(outcome.state).toBe("refused");
     expect(outcome.failure).toMatchObject({ class: "input_invalid", blame: "environment" });
-    expect(records).toHaveLength(1);
-    expect(readdirSync(join(store.dir, "work"))).toEqual([]);
+    expect(records.map((r) => [r.attempt, r.work, r.state])).toEqual([[1, null, "refused"]]);
+    expect(readdirSync(join(dir, "work"))).toEqual([]);
   });
 
   it("writes invocation.json and keeps PELAGUS_INPUT for existing programs", async () => {
     const code = `import json,os; i=json.load(open(os.environ['PELAGUS_INVOCATION'])); x=json.load(open(os.environ['PELAGUS_INPUT']))['x']; ${writeOutput("{'y': x + i['identity']['attempt']}")}`;
     expect((await run(code, { input: { x: 41 } })).outcome.output).toEqual({ y: 42 });
+  });
+});
+
+describe("launching a program (real processes)", () => {
+  /** A node whose command is `command`, with `files` (path -> [text, mode]) next to its manifest. */
+  async function launch(command: string[], files: Record<string, [string, number]> = {}, attempts = 1) {
+    const dir = writeFiles({ "x.json": numbers("x"), "y.json": { type: "object" }, "n.yaml": { ...(programNode("n", "x.json", "y.json") as object), driver: { kind: "program", command, sources: [] } } });
+    for (const [path, [text, mode]] of Object.entries(files)) {
+      writeFileSync(join(dir, path), text);
+      chmodSync(join(dir, path), mode);
+    }
+    return invokeAlone(loadManifestOrThrow(join(dir, "n.yaml")), { attempts });
+  }
+  const cannotStart = (message: string) => ({ class: "driver_error", blame: "environment", retryable: false, counts_as_attempt: true, message });
+
+  it("does not start a file without execute permission, and does not retry", async () => {
+    const { outcome, records } = await launch(["./tool"], { tool: ["#!/bin/sh\necho hi\n", 0o644] }, 3);
+    expect(outcome.failure).toEqual(cannotStart("cannot start './tool': not executable"));
+    expect(records).toHaveLength(1);
+  });
+
+  it("decides 'cannot start' by the launch marker when the shell cannot run a file that resolved", async () => {
+    const { outcome } = await launch(["./tool"], { tool: ["#!/nonexistent/interpreter\n", 0o755] });
+    expect(outcome.failure).toEqual(cannotStart("cannot start './tool': the shell could not run it"));
+  });
+
+  it("takes a program's own exit 127 as an ordinary failure with its stderr line", async () => {
+    const { outcome } = await launch(["python3", "-c", "import sys; print('no such thing here', file=sys.stderr); sys.exit(127)"]);
+    expect(outcome.failure).toEqual({ class: "driver_error", blame: "node", retryable: true, counts_as_attempt: true, message: "the program exited with code 127: no such thing here" });
+  });
+
+  it("passes arguments with spaces, $, ; and backticks unchanged, and gives the attempt's token to the program", async () => {
+    const args = ["a b", "$HOME", "x;y", "`id`"];
+    const code = "import json,os,sys; open(os.environ['PELAGUS_OUTPUT'],'w').write(json.dumps({'args': sys.argv[1:], 'token': os.environ['PELAGUS_ATTEMPT']}))";
+    const { outcome, records } = await launch(["python3", "-c", code, ...args]);
+    expect(outcome.output).toEqual({ args, token: records[0]!.started });
+  });
+
+  it("keeps a program's pgid on record in its work directory", async () => {
+    const { records, dir } = await launch(["python3", "-c", "import json,os; open(os.environ['PELAGUS_OUTPUT'],'w').write(json.dumps({'pgid': os.getpgid(0)}))"]);
+    expect(Number(readFileSync(join(dir, records[0]!.work!, "pgid"), "utf8"))).toBe((records[0]!.output as { pgid: number }).pgid);
+    expect(existsSync(join(dir, records[0]!.work!, "exec-failed"))).toBe(false);
+  });
+
+  it("refuses the class interrupted from a node: only the engine says an attempt was interrupted", async () => {
+    const { outcome } = await run("import pelagus_sdk\ndef f(i): raise pelagus_sdk.Failure('interrupted', 'I was stopped')\npelagus_sdk.run(f)");
+    expect(outcome.failure).toMatchObject({
+      class: "driver_error",
+      message: "failure class 'interrupted' is the engine's own: only the engine can say an attempt was interrupted; the node's message: I was stopped",
+    });
   });
 });
 
@@ -191,7 +238,7 @@ describe("the engine decides the state (hand-written reports)", () => {
 describe("process groups of a stopping run", () => {
   it("are closed by stopRun, which acts once even when two stop sources fire", () => {
     const recorded: string[] = [];
-    const run = { stop: { reason: undefined }, groups: createProcessGroups(), record: (reason: string) => recorded.push(reason) };
+    const run = { stop: { reason: undefined }, groups: createProcessGroups(), record: (reason: string) => void recorded.push(reason) };
     stopRun(run, "SIGINT");
     stopRun(run, "abort: late");
     expect(run.groups.closed).toBe(true);

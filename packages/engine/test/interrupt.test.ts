@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { gone, pidOnceWritten, removeTempDirs, sleeperTeam, tempDir } from "./fixtures.js";
+import { gone, pidOnceWritten, readRun, removeTempDirs, sleeperTeam, tempDir } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -22,15 +22,17 @@ describe("interrupting a run (real processes)", () => {
   it.each([
     ["SIGINT", 130],
     ["SIGTERM", 143],
-  ] as const)("on %s stops the node, records the run as interrupted and exits %i", async (signal, code) => {
+  ] as const)("on %s stops the node, records its attempt as interrupted, writes no run end and exits %i", async (signal, code) => {
     const { engine, exited, pidFile, runs } = startRun();
     const node = await pidOnceWritten(pidFile);
     engine.kill(signal);
     expect(await exited).toBe(code);
     expect(await gone(node)).toBe(true);
-    const [run] = readdirSync(runs);
-    const record = JSON.parse(readFileSync(join(runs, run!, "run.json"), "utf8"));
-    expect(record).toMatchObject({ status: "failed", error: `interrupted: ${signal}` });
-    for (const id of readdirSync(join(runs, run!, "records"))) expect(existsSync(join(runs, run!, "records", id, "record.json"))).toBe(true);
+    const { model, invocations } = readRun(join(runs, readdirSync(runs)[0]!));
+    expect(model.state).toBe("interrupted");
+    expect(model.read.lines.some((l) => l.entry.kind === "run_ended")).toBe(false);
+    const stopped = invocations.filter((i) => i.failure?.class === "interrupted");
+    expect(stopped.map((i) => [i.path, i.failure!.message, i.failure!.details])).toEqual([["t/s", `stopped by the engine: ${signal}`, { interruption: "stopped", group: "gone" }]]);
+    expect(model.open.map((a) => a.path)).toEqual(["t"]);
   });
 });

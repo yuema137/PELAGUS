@@ -23,6 +23,8 @@ export const programDriver: DriverAdapter = {
       env: protocolEnv(work),
       logDir: work,
       groups: engine.groups,
+      token: attempt.started,
+      spawned: () => engine.faults.at("spawned"),
       ...(wallSeconds !== undefined ? { wallSeconds } : {}),
     });
     return report(ended, work, node.definition.driver.command[0]!, wallSeconds);

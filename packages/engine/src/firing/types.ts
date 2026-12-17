@@ -1,7 +1,7 @@
 /** Types shared by the stages of a firing. */
-import type { CanonicalEndpoint, CanonicalStageProgram, Failure, SourceState, StageProgram } from "@pelagus/spec";
+import type { CanonicalEndpoint, CanonicalStageProgram, Failure, ProgramRun, SourceState, StageProgram } from "@pelagus/spec";
 import type { ProcessGroups } from "../process.js";
-import type { RunStore } from "../store.js";
+import type { RunDirectory } from "../run-dir.js";
 import type { SchemaValidator } from "../validate.js";
 
 /** Why something did not happen, traced to where it began; used to name a team's first cause. */
@@ -15,22 +15,24 @@ export interface Cause {
 export interface Source {
   state: SourceState;
   value?: unknown;
-  /** Id of the source's invocation record. */
+  /** Digest of the entry its value comes from: its invocation_ended, or for `input` the team attempt's invocation_started. */
   record?: string;
   failure?: Failure;
   /** For a source that did not succeed: the first cause. */
   cause?: Cause;
 }
 
-/** Where stage programs of one firing run. */
+/** Where stage programs of one firing run, and where what they wrote is kept for the firing entry. */
 export interface StageContext {
-  store: RunStore;
+  run: RunDirectory;
   /** Hyperedge path, e.g. best-of-three/keep-most-precise. */
   path: string;
   /** Directory the commands run in: the team manifest's. */
   dir: string;
   validator: SchemaValidator;
   groups: ProcessGroups;
+  /** Each validator's verdict and each stage program's output, in the order they ran. */
+  programs: ProgramRun[];
 }
 
 /** What a stage kind's canonical form may need from the loader. */

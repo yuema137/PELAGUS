@@ -49,6 +49,9 @@ export class ContentStore {
   /** Digest of each file this store hashed, by the file's identity and times; see `fileKey`. */
   private readonly hashed = new Map<string, string>();
 
+  /** Called after each object entered the store; fault injection counts these. */
+  onStored: (() => void) | undefined;
+
   /** The store of the run directory `runDir`; `create` makes and syncs its directories first. */
   constructor(
     runDir: string,
@@ -169,6 +172,7 @@ export class ContentStore {
     if (!existsSync(target)) {
       renameSync(temporary, target);
       syncDirectory(this.objects);
+      this.onStored?.();
       return;
     }
     if (this.digestOf(target) !== digest) throw new StoreError(`store object ${target} does not have the content its name says; it was not overwritten`);

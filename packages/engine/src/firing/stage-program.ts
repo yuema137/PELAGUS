@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CanonicalStageProgram } from "@pelagus/spec";
+import type { CanonicalStageProgram, ProgramRun } from "@pelagus/spec";
 import { lastLogLine, supervise } from "../process.js";
 import { type StageContext, StageError } from "./types.js";
 
@@ -25,7 +25,7 @@ export async function runToCleanExit(
   env: (work: string) => Record<string, string>,
   context: StageContext,
 ): Promise<string> {
-  const work = context.store.workDir(context.path, name);
+  const work = context.run.workDir(context.path, name);
   const ended = await supervise(command, { cwd: context.dir, env: { PELAGUS_WORK: work, ...env(work) }, logDir: work, wallSeconds, groups: context.groups });
   if (ended.startError) throw new StageError(`${name} could not start: ${ended.startError.message}`);
   if (ended.timedOut) throw new StageError(`${name} exceeded its wall-time limit of ${wallSeconds} s`);
@@ -66,13 +66,19 @@ function shortJson(value: unknown): string {
   return text.length > 200 ? `${text.slice(0, 200)}...` : text;
 }
 
-/** Runs a stage written as a program: input to PELAGUS_INPUT, output from PELAGUS_OUTPUT, checked against `outputSchema`. */
-export async function runStageProgram(stage: string, program: CanonicalStageProgram, input: unknown, output: { schema: object; expected: string }, context: StageContext): Promise<unknown> {
+/**
+ * Runs a stage written as a program: input to PELAGUS_INPUT, output from
+ * PELAGUS_OUTPUT, checked against `outputSchema` and kept for the firing
+ * entry, so the firing can be recomputed without running the program.
+ */
+export async function runStageProgram(stage: Exclude<ProgramRun["stage"], "validator">, program: CanonicalStageProgram, input: unknown, output: { schema: object; expected: string }, context: StageContext): Promise<unknown> {
   const name = `${stage} program`;
   const env = (work: string) => ({ PELAGUS_INPUT: join(work, "input.json"), PELAGUS_OUTPUT: join(work, "output.json") });
   const work = await runToCleanExit(name, program.command, program.wall_seconds, (w) => {
     writeFileSync(join(w, "input.json"), JSON.stringify(input, null, 2) + "\n");
     return env(w);
   }, context);
-  return readStageFile(name, join(work, "output.json"), { ...output, what: "output", variable: "PELAGUS_OUTPUT" }, context);
+  const value = readStageFile(name, join(work, "output.json"), { ...output, what: "output", variable: "PELAGUS_OUTPUT" }, context);
+  context.programs.push({ stage, output: value });
+  return value;
 }

@@ -1,5 +1,5 @@
 /** The failures the engine itself decides. A node may report any other class of its own. */
-import type { Failure } from "@pelagus/spec";
+import type { Failure, InterruptionDetails } from "@pelagus/spec";
 
 type Blame = Failure["blame"];
 
@@ -20,4 +20,16 @@ export const failures = {
   inputInvalid: (message: string) => ({ ...failure("input_invalid", "environment", false, message), counts_as_attempt: false }),
   /** A team ended without a delivery to its output. */
   noOutput: (message: string, blame: Blame) => failure("no_output", blame, false, message),
+  /** The engine stopped the attempt when the run was stopped from outside. Uses no attempt; the work may run again. */
+  interrupted: (reason: string, group: InterruptionDetails["group"]): Failure => ({
+    ...failure("interrupted", "infrastructure", true, `stopped by the engine: ${reason}`),
+    counts_as_attempt: false,
+    details: { interruption: "stopped", group },
+  }),
+};
+
+/** Classes a node may not report itself, and why. */
+export const ENGINE_CLASSES: Record<string, string> = {
+  halt: "is reserved and not supported yet",
+  interrupted: "is the engine's own: only the engine can say an attempt was interrupted",
 };

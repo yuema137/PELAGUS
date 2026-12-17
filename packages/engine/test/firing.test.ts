@@ -1,17 +1,18 @@
-import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { CanonicalHyperedge, FiringRecord } from "@pelagus/spec";
+import type { CanonicalHyperedge, FiringEntry } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { openRun } from "../src/engine.js";
 import { checkPredicate } from "../src/firing/admit.js";
 import { combineKind } from "../src/firing/combine.js";
 import { distributeKind } from "../src/firing/distribute.js";
-import { selectKind } from "../src/firing/select.js";
 import { fire } from "../src/firing/fire.js";
+import { selectKind } from "../src/firing/select.js";
 import type { Source } from "../src/firing/types.js";
-import { createProcessGroups } from "../src/process.js";
-import { RunStore } from "../src/store.js";
+import { invoke } from "../src/invoke.js";
+import { readJournal } from "../src/journal/reader.js";
+import { loadManifestOrThrow } from "../src/load/index.js";
 import { createValidator } from "../src/validate.js";
-import { numbers, removeTempDirs, tempDir } from "./fixtures.js";
+import { numbers, programNode, removeTempDirs, tempDir, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -36,29 +37,38 @@ function edge(from: string[], to: string[], stages: Stages = {}, optional: strin
   };
 }
 
-const ok = (value: unknown): Source => ({ state: "succeeded", value, record: "0001-invocation-x" });
+/** The digest an item cites for its source; any well-formed digest serves here. */
+const SOURCE_ENTRY = `sha256:${"a".repeat(64)}`;
+const ok = (value: unknown): Source => ({ state: "succeeded", value, record: SOURCE_ENTRY });
 const failed: Source = {
   state: "failed",
   failure: { class: "driver_error", blame: "node", retryable: true, counts_as_attempt: true, message: "boom" },
   cause: { path: "t/b", message: "b failed: boom", blame: "node" },
 };
 
-/** Fires `definition` with the given sources; heads take anything unless `headSchemas` says otherwise. */
+/** A run to fire in: opened on a trivial node, so its journal starts with run_started. */
+function scratchEngine() {
+  const dir = writeFiles({ "x.json": numbers("x"), "n.yaml": { ...(programNode("n", "x.json", "x.json") as object), driver: { kind: "program", command: ["true"], sources: [] } } });
+  return openRun(loadManifestOrThrow(join(dir, "n.yaml")), { runsDir: tempDir("pelagus-runs-") }, invoke);
+}
+
+/** Fires `definition` with the given sources; heads take anything unless `headSchemas` says otherwise. Returns the result and the committed entry. */
 async function run(definition: CanonicalHyperedge, sources: Record<string, Source>, options: { accepts?: object[]; headSchemas?: Record<string, object> } = {}) {
-  const store = new RunStore(tempDir("pelagus-runs-"));
+  const engine = scratchEngine();
   const headSchemas = Object.fromEntries(definition.to.map((e) => [e.instance, options.headSchemas?.[e.instance] ?? {}]));
   const result = await fire({
     hyperedge: { definition, accepts: options.accepts ?? [], headSchemas, dir: repo },
+    hyperedgeDigest: SOURCE_ENTRY,
     path: "t/h",
+    parent: SOURCE_ENTRY,
     sourceOf: (i) => sources[i]!,
-    store,
     validator: createValidator(),
-    groups: createProcessGroups(),
-    stop: { reason: undefined },
-    log: () => {},
+    engine,
   });
-  const record = JSON.parse(readFileSync(store.recordFile(result.record), "utf8")) as FiringRecord;
-  return { result, record };
+  engine.run.release();
+  const lines = readJournal(engine.run.journalFile, createValidator()).lines;
+  const record = lines.at(-1)!.entry as FiringEntry;
+  return { result, record, firingEntries: lines.filter((l) => l.entry.kind === "firing").length };
 }
 
 const delivered = (r: { result: { deliveries: { head: string; status: string; value?: unknown }[] } }) =>
@@ -281,10 +291,22 @@ describe("stage programs and validators (real subprocess)", () => {
   });
 
   it("fails the firing when the validator raises an exception (exit 1), never reading it as a rejection", async () => {
-    const { result } = await run(withValidator("raise RuntimeError('bug in the check')"), sources);
+    const { result, record, firingEntries } = await run(withValidator("raise RuntimeError('bug in the check')"), sources);
     expect(result.outcome).toBe("failed");
     expect(result.reason).toBe("validator check item 0 exited with code 1: RuntimeError: bug in the check");
     expect(delivered({ result })).toEqual({ d: "blocked" });
+    expect([firingEntries, record.outcome, record.id]).toEqual([1, "failed", result.id]);
+  });
+
+  it("commits an engine defect inside a stage as a failed firing, then raises it", async () => {
+    const engine = scratchEngine();
+    const definition = edge(["a"], ["c"], { combine: { kind: "unheard-of" } as never });
+    const hyperedge = { definition, accepts: [], headSchemas: { c: {} }, dir: repo };
+    const firing = fire({ hyperedge, hyperedgeDigest: SOURCE_ENTRY, path: "t/h", parent: SOURCE_ENTRY, sourceOf: () => ok(1), validator: createValidator(), engine });
+    await expect(firing).rejects.toThrow("no combine kind 'unheard-of'");
+    engine.run.release();
+    const last = readJournal(engine.run.journalFile, createValidator()).lines.at(-1)!.entry;
+    expect(last).toMatchObject({ kind: "firing", outcome: "failed", reason: "no combine kind 'unheard-of'" });
   });
 
   it("fails the firing on a malformed verdict", async () => {

@@ -77,6 +77,7 @@ async function runValidator(validator: CanonicalValidator, item: Item, context: 
     return { PELAGUS_ITEM: itemFile, PELAGUS_VERDICT: join(w, "verdict.json") };
   }, context);
   const verdict = readStageFile(name, join(work, "verdict.json"), VERDICT, context) as Verdict;
+  context.programs.push({ stage: "validator", validator: validator.id, item: item.index, output: verdict });
   return verdict.accept ? [] : verdict.reasons.map((r) => `${name}: ${r}`);
 }
 

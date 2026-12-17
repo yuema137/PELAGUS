@@ -1,23 +1,27 @@
 /**
- * The states of a team's node instances during one invocation of the team,
- * and how they propagate: a head not delivered to is skipped, a head whose
- * hyperedge failed or did not fire is blocked, and each carries the first
- * cause so the team can name it.
+ * The states of a team's node instances during one attempt of the team, the
+ * hyperedges it has fired, and how states propagate: a head not delivered to
+ * is skipped, a head whose hyperedge failed or did not fire is blocked, and
+ * each carries the first cause so the team can name it.
  */
 import type { Delivery, SourceState } from "@pelagus/spec";
 import type { InvocationOutcome } from "../drivers/adapter.js";
 import type { Cause, Source } from "../firing/types.js";
+import type { TeamProjection } from "../journal/differential.js";
 import { BOUNDARY } from "../model.js";
 
 type State = SourceState | "pending";
 
 export class TeamStates {
+  /** Ids of the hyperedges fired in this attempt. */
+  readonly fired = new Set<string>();
   private readonly sources = new Map<string, Source | "pending">();
   private delivered: { value: unknown } | undefined;
   private outputCause: Cause | undefined;
 
-  constructor(input: unknown, instances: string[]) {
-    this.sources.set(BOUNDARY.input, { state: "succeeded", value: input });
+  /** `started` is the digest of the team attempt's invocation_started entry, which holds the input. */
+  constructor(input: unknown, started: string, instances: string[]) {
+    this.sources.set(BOUNDARY.input, { state: "succeeded", value: input, record: started });
     for (const id of instances) this.sources.set(id, "pending");
   }
 
@@ -64,5 +68,15 @@ export class TeamStates {
   /** Why nothing reached the output: the first cause, as carried along the hyperedges. */
   noOutputCause(): Cause | undefined {
     return this.outputCause;
+  }
+
+  /** This attempt in the shape the differential check compares with the journal. */
+  project(): TeamProjection {
+    const instances: TeamProjection["instances"] = {};
+    for (const [id, source] of this.sources) {
+      if (id === BOUNDARY.input || source === "pending") continue;
+      instances[id] = { state: source.state, ...(source.value !== undefined ? { output: source.value } : {}) };
+    }
+    return { fired: [...this.fired].sort(), instances, ...(this.delivered ? { output: this.delivered } : {}) };
   }
 }

@@ -1,12 +1,16 @@
 /**
  * Firing a hyperedge: items, require, admit, combine, select, distribute, and
- * the delivery check, written as one firing record whatever the outcome.
+ * the delivery check, committed as one `firing` entry whatever the outcome.
+ * The firing id is known before any stage runs: the digest of the run, the
+ * firing's path, the hyperedge's digest and the entries its tails came from,
+ * so a resumed run recognises a firing it already made.
  */
-import type { Delivery, FiringOutcome, FiringRecord, HeadStatus } from "@pelagus/spec";
-import { type StopState, throwIfStopping } from "../interrupt.js";
+import type { Admission, CombineResult, Delivery, FiringOutcome, HeadStatus, Item, ProgramRun } from "@pelagus/spec";
+import { digestOfJson } from "../digest.js";
+import type { Engine } from "../drivers/adapter.js";
+import { now } from "../engine.js";
+import { throwIfStopping } from "../interrupt.js";
 import type { LoadedHyperedge } from "../model.js";
-import type { ProcessGroups } from "../process.js";
-import type { RunStore } from "../store.js";
 import type { SchemaValidator } from "../validate.js";
 import { admit } from "./admit.js";
 import { combine, combineKind } from "./combine.js";
@@ -17,15 +21,14 @@ import { type Cause, type Source, type StageContext, StageError } from "./types.
 
 export interface FiringRequest {
   hyperedge: LoadedHyperedge;
-  /** Hyperedge path, e.g. best-of-three/keep-most-precise. */
+  hyperedgeDigest: string;
+  /** Firing path: the team's members path and the hyperedge id, e.g. best-of-three/keep-most-precise. */
   path: string;
+  /** Token of the team attempt that fires it. */
+  parent: string;
   sourceOf(instance: string): Source;
-  store: RunStore;
-  groups: ProcessGroups;
-  /** A firing whose stage was stopped with the run is not recorded. */
-  stop: StopState;
   validator: SchemaValidator;
-  log(line: string): void;
+  engine: Engine;
 }
 
 export interface FiringResult {
@@ -35,11 +38,18 @@ export interface FiringResult {
   reason?: string;
   /** For an outcome other than delivered: the first cause, for a team's failure message. */
   cause?: Cause;
-  /** Id of the firing record. */
-  record: string;
+  /** The firing id. */
+  id: string;
 }
 
-type Draft = Omit<FiringRecord, "kind" | "id" | "run" | "path" | "definition" | "outcome" | "deliveries" | "startedAt" | "endedAt">;
+/** What the stages found, for the entry. */
+interface Draft {
+  items: Item[];
+  admissions: Admission[];
+  combine?: CombineResult;
+  selection?: number[];
+  programs: ProgramRun[];
+}
 
 interface Conclusion {
   outcome: FiringOutcome;
@@ -49,9 +59,10 @@ interface Conclusion {
 }
 
 export async function fire(request: FiringRequest): Promise<FiringResult> {
-  const startedAt = new Date().toISOString();
-  const slot = request.store.reserveRecord("firing", request.path);
-  const draft: Draft = { items: [], admissions: [] };
+  const { engine } = request;
+  const startedAt = now();
+  const draft: Draft = { items: buildItems(request.hyperedge.definition, request.sourceOf), admissions: [], programs: [] };
+  const id = firingId(request, draft.items);
   let conclusion: Conclusion;
   let unexpected: unknown;
   try {
@@ -62,32 +73,39 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
     if (!(err instanceof StageError)) unexpected = err;
     conclusion = everyHead(request, "failed", "blocked", err instanceof Error ? err.message : String(err));
   }
-  throwIfStopping(request.stop);
-  const record: FiringRecord = {
+  // A firing whose stage was stopped with the run is not committed; it is made again when the run continues.
+  throwIfStopping(engine.stop);
+  engine.faults.at("before-firing-commit");
+  engine.run.append({
     kind: "firing",
-    id: slot.id,
-    run: request.store.id,
+    at: now(),
+    started_at: startedAt,
+    id,
     path: request.path,
-    definition: request.hyperedge.definition,
+    hyperedge: request.hyperedgeDigest,
+    parent: request.parent,
     ...draft,
+    deliveries: conclusion.deliveries,
     outcome: conclusion.outcome,
     ...(conclusion.reason ? { reason: conclusion.reason } : {}),
-    deliveries: conclusion.deliveries,
-    startedAt,
-    endedAt: new Date().toISOString(),
-  };
-  request.store.writeRecord(slot.dir, record);
-  request.log(`${conclusion.outcome.padEnd(9)} ${request.path} -> ${slot.id}${conclusion.reason ? `: ${conclusion.reason}` : ""}`);
+  });
+  engine.faults.at("after-firing-commit");
+  engine.log(`${conclusion.outcome.padEnd(9)} ${request.path}${conclusion.reason ? `: ${conclusion.reason}` : ""}`);
   if (unexpected !== undefined) throw unexpected;
-  return { ...conclusion, record: slot.id };
+  return { ...conclusion, id };
+}
+
+/** The firing's identity: the run, its path, the hyperedge's digest, and each tail's state and the entry its item came from. */
+function firingId(request: FiringRequest, items: Item[]): string {
+  const tails = items.map((item) => ({ instance: item.instance, record: item.record ?? null, state: item.state }));
+  return digestOfJson({ format: "pelagus-firing-id/1", hyperedge: request.hyperedgeDigest, path: request.path, run: request.engine.run.id, tails });
 }
 
 /** Runs the stages in order; each early ending is a conclusion, so the caller writes the record in one place. */
 async function runStages(request: FiringRequest, draft: Draft): Promise<Conclusion> {
-  const { hyperedge, sourceOf } = request;
+  const { hyperedge, sourceOf, engine } = request;
   const h = hyperedge.definition;
-  const context: StageContext = { store: request.store, path: request.path, dir: hyperedge.dir, validator: request.validator, groups: request.groups };
-  draft.items = buildItems(h, sourceOf);
+  const context: StageContext = { run: engine.run, path: request.path, dir: hyperedge.dir, validator: request.validator, groups: engine.groups, programs: draft.programs };
   const required = checkRequire(h, draft.items, sourceOf);
   if (!required.met) return everyHead(request, "not_fired", required.heads, required.reason, required.cause);
 

@@ -1,8 +1,14 @@
-/** Builders for small teams written to a temporary directory, and waits on real processes. */
+/** Builders for small teams written to a temporary directory, reading a run back through its run model, and waits on real processes. */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { FiringEntry, InvocationEnded, InvocationStarted } from "@pelagus/spec";
 import { stringify } from "yaml";
+import { ContentStore } from "../src/content/store.js";
+import { lockHeld } from "../src/journal/lock.js";
+import { interpret, type RunModel } from "../src/journal/model.js";
+import { readJournal } from "../src/journal/reader.js";
+import { createValidator } from "../src/validate.js";
 
 const created: string[] = [];
 
@@ -92,4 +98,33 @@ function alive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** One attempt as a test reads it: its started and ended entries side by side, values resolved, and both digests. */
+export type AttemptRead = Omit<InvocationStarted, "kind" | "seq" | "prev" | "at" | "input" | "input_stored"> &
+  Partial<Pick<InvocationEnded, "state" | "failure" | "evidence" | "files" | "logs">> & { input: unknown; output?: unknown; started: string; record?: string };
+
+/** A firing entry as a test reads it, with its digest. */
+export type FiringRead = FiringEntry & { digest: string };
+
+/** A run read back through the run model, the way every consumer reads it. */
+export function readRun(dir: string): { model: RunModel; store: ContentStore; invocations: AttemptRead[]; firings: FiringRead[] } {
+  const store = new ContentStore(dir);
+  const model = interpret(readJournal(join(dir, "journal.jsonl"), createValidator()), store, lockHeld(dir));
+  const invocations = [...model.attempts.values()].map((a): AttemptRead => {
+    const { kind: _k, seq: _s, prev: _p, at: _a, input: _i, input_stored: _is, ...started } = a.started.entry;
+    const read: AttemptRead = { ...started, input: model.value(a.started.entry, "input"), started: a.started.digest };
+    if (!a.ended) return read;
+    const e = a.ended.entry;
+    const output = model.value(e, "output");
+    return { ...read, state: e.state, evidence: e.evidence, files: e.files, logs: e.logs, record: a.ended.digest, ...(e.failure ? { failure: e.failure } : {}), ...(output !== undefined ? { output } : {}) };
+  });
+  return { model, store, invocations, firings: model.firings.map((f) => ({ ...f.entry, digest: f.digest })) };
+}
+
+/** The names of the files in a stored tree reference. */
+export function treeFiles(store: ContentStore, reference: { $content: string } | null | undefined): string[] {
+  if (!reference) return [];
+  const manifest = store.readJson(reference.$content) as { entries: Record<string, { type: string }> };
+  return Object.entries(manifest.entries).flatMap(([path, e]) => (e.type === "file" ? [path] : []));
 }

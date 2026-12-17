@@ -5,7 +5,7 @@
  * process groups (so a timeout can stop each as a whole), which also means a
  * signal to the engine does not reach them; `stopRun` stops them itself.
  */
-import type { ProcessGroups } from "./process.js";
+import type { GroupFate, ProcessGroups } from "./process.js";
 
 const EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const;
 type Interrupt = keyof typeof EXIT_CODES;
@@ -33,21 +33,20 @@ export function throwIfStopping(stop: StopState): void {
 export interface StoppableRun {
   stop: StopState;
   groups: ProcessGroups;
-  /** Records that the run was stopped, synchronously (a signal handler exits right after). */
-  record(reason: string): void;
+  /** Records that the run was stopped, with the fate of each stopped attempt's group, synchronously (a signal handler exits right after). */
+  record(reason: string, groups: Map<string, GroupFate>): void;
 }
 
 /**
  * The one way a run is stopped from outside. Synchronous and idempotent: no
- * program starts afterwards, every live program group is stopped, and the
- * stop is recorded.
+ * program starts afterwards, every live program group is stopped (waiting a
+ * bounded time for it to empty), and the stop is recorded.
  */
 export function stopRun(run: StoppableRun, reason: string): void {
   if (run.stop.reason !== undefined) return;
   run.stop.reason = reason;
   run.groups.close();
-  run.groups.killAll();
-  run.record(reason);
+  run.record(reason, run.groups.killAll());
 }
 
 /** How a run may be stopped from outside; part of the run options. */

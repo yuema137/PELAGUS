@@ -1,15 +1,19 @@
 /**
- * Invoking a node instance: one input, attempts up to the instance's budget,
- * one record per attempt. Whatever the driver, the engine decides each
+ * Invoking a node instance: one input, attempts up to the instance's budget.
+ * Each attempt is recorded before it runs (`invocation_started`) and when it
+ * ends (`invocation_ended`), whatever the driver. The engine decides each
  * attempt's state here, from the adapter's report and the output schema; a
  * driver's claim of success is never taken without that check.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Failure, InvocationResult, type InvocationRecord, type InvocationState } from "@pelagus/spec";
-import type { DriverReport, Engine, InvocationOutcome, InvocationRequest } from "./drivers/adapter.js";
+import { type Failure, InvocationResult, type InvocationState } from "@pelagus/spec";
+import { ingestAttempt, type Ingested } from "./content/ingest.js";
+import { digestOfJson } from "./digest.js";
+import type { DriverReport, Engine, Evidence, InvocationOutcome, InvocationRequest } from "./drivers/adapter.js";
 import { adapterFor } from "./drivers/index.js";
-import { failures } from "./failures.js";
+import { now } from "./engine.js";
+import { ENGINE_CLASSES, failures } from "./failures.js";
 import { throwIfStopping } from "./interrupt.js";
 import { type EndedAttempt, nextAttempt } from "./journal/attempts.js";
 import type { LoadedNode } from "./model.js";
@@ -23,11 +27,7 @@ interface Decision {
 export async function invoke(request: InvocationRequest, engine: Engine): Promise<InvocationOutcome> {
   throwIfStopping(engine.stop);
   const check = request.node.validator.check(request.node.inputSchema, request.input);
-  if (!check.ok) {
-    const decision = { state: "refused" as const, failure: failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`) };
-    const slot = engine.store.reserveRecord("invocation", request.path);
-    return recordAttempt(request, 1, slot, decision, { notes: [] }, undefined, new Date(), engine);
-  }
+  if (!check.ok) return refuse(request, failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`), engine);
   // The attempts so far decide whether another follows (see journal/attempts.ts), as they do for the run model.
   const history: EndedAttempt[] = [];
   for (;;) {
@@ -40,31 +40,67 @@ export async function invoke(request: InvocationRequest, engine: Engine): Promis
 }
 
 async function runAttempt(request: InvocationRequest, attempt: number, engine: Engine): Promise<InvocationOutcome> {
-  const startedAt = new Date();
-  const slot = engine.store.reserveRecord("invocation", request.path);
-  const work = engine.store.workDir(request.path, attempt);
-  writeProtocolFiles(work, request, attempt, engine.store.id);
+  const work = engine.run.workDir(request.path, attempt);
+  const started = begin(request, attempt, work, engine);
+  writeProtocolFiles(work, request, attempt, engine);
   engine.log(`run   ${request.path} (${request.node.definition.id}, attempt ${attempt})`);
-  const report = await adapterFor(request.node.definition.driver.kind).run(
-    { node: request.node, path: request.path, attempt, input: request.input, work },
-    engine,
-  );
+  if (!request.node.team) engine.running.set(started, { path: request.path, attempt });
+  const report = await adapterFor(request.node.definition.driver.kind).run({ node: request.node, path: request.path, attempt, input: request.input, work, started }, engine);
   // A report that arrives after the run was stopped is not recorded: the stop is the last word.
   throwIfStopping(engine.stop);
-  const outcome = recordAttempt(request, attempt, slot, decide(report, request.node), report.evidence, work, startedAt, engine);
+  engine.running.delete(started);
+  const ingested = ingestAttempt(work, engine.run.store);
+  const outcome = end(request, attempt, started, withIngest(decide(report, request.node), ingested, report.evidence), report.evidence, ingested, engine);
   return report.cause && outcome.state === "failed" ? { ...outcome, cause: report.cause } : outcome;
 }
 
-function writeProtocolFiles(work: string, request: InvocationRequest, attempt: number, run: string): void {
-  mkdirSync(join(work, "files"), { recursive: true });
+/** The key a service can use to recognise a repeat of the same work: same firing, path and node definition, any attempt. */
+export function idempotencyKey(firing: string | null, path: string, node: string): string {
+  return digestOfJson({ format: "pelagus-idempotency/1", firing, path, node });
+}
+
+/** Commits `invocation_started`; returns its digest, the attempt's token. */
+function begin(request: InvocationRequest, attempt: number, work: string | null, engine: Engine): string {
+  const node = engine.identity.digestOf(request.node);
+  return engine.run.append({
+    kind: "invocation_started",
+    at: now(),
+    path: request.path,
+    attempt,
+    node,
+    firing: request.firing,
+    parent: request.parent,
+    idempotency_key: idempotencyKey(request.firing, request.path, node),
+    work: work === null ? null : engine.run.relative(work),
+    input: request.input,
+  }).digest;
+}
+
+function writeProtocolFiles(work: string, request: InvocationRequest, attempt: number, engine: Engine): void {
   const wallSeconds = request.node.definition.runtime?.resources?.wall_seconds;
+  const node = engine.identity.digestOf(request.node);
   const invocation = {
     input: request.input,
-    identity: { run, path: request.path, attempt, ...(request.firing ? { firing: request.firing } : {}) },
+    identity: { run: engine.run.id, path: request.path, attempt, ...(request.firing ? { firing: request.firing } : {}) },
+    idempotency_key: idempotencyKey(request.firing, request.path, node),
     ...(wallSeconds !== undefined ? { deadline: new Date(Date.now() + wallSeconds * 1000).toISOString() } : {}),
   };
   writeFileSync(join(work, "invocation.json"), JSON.stringify(invocation, null, 2) + "\n");
   writeFileSync(join(work, "input.json"), JSON.stringify(request.input, null, 2) + "\n");
+}
+
+/** An input that does not satisfy the input schema: one started and one ended entry, and nothing runs. */
+function refuse(request: InvocationRequest, failure: Failure, engine: Engine): InvocationOutcome {
+  const started = begin(request, 1, null, engine);
+  return end(request, 1, started, { state: "refused", failure }, { notes: [] }, { files: null, logs: { stdout: null, stderr: null } }, engine);
+}
+
+/** A `files/` directory that could not be stored makes a successful attempt's output invalid; a failure keeps its own cause. */
+function withIngest(decision: Decision, ingested: Ingested, evidence: Evidence): Decision {
+  if (!ingested.problem) return decision;
+  if (decision.state === "succeeded") return { state: "failed", failure: failures.outputInvalid(ingested.problem) };
+  evidence.notes.push(`files/ was not stored: ${ingested.problem}`);
+  return decision;
 }
 
 /** The final state of one attempt, from the adapter's report and the node's output schema. */
@@ -73,8 +109,8 @@ export function decide(report: DriverReport, node: Pick<LoadedNode, "outputSchem
   const form = node.validator.check(InvocationResult, report.result);
   if (!form.ok) return { state: "failed", failure: failures.driverError(`the result does not have the result form: ${form.errors.join("; ")}${ownMessage(report.result)}`) };
   const result = report.result as InvocationResult;
-  if (result.state === "failed" && result.failure.class === "halt") {
-    return { state: "failed", failure: failures.driverError(`failure class 'halt' is reserved and not supported yet${ownMessage(result)}`) };
+  if (result.state === "failed" && Object.hasOwn(ENGINE_CLASSES, result.failure.class)) {
+    return { state: "failed", failure: failures.driverError(`failure class '${result.failure.class}' ${ENGINE_CLASSES[result.failure.class]}${ownMessage(result)}`) };
   }
   if (result.state === "failed") return { state: "failed", failure: result.failure };
   const check = node.validator.check(node.outputSchema, result.output);
@@ -88,35 +124,22 @@ function ownMessage(result: unknown): string {
   return typeof message === "string" ? `; the node's message: ${message}` : "";
 }
 
-function recordAttempt(
-  request: InvocationRequest,
-  attempt: number,
-  slot: { id: string; dir: string },
-  decision: Decision,
-  evidence: DriverReport["evidence"],
-  work: string | undefined,
-  startedAt: Date,
-  engine: Engine,
-): InvocationOutcome {
-  const { id, dir } = slot;
-  const record: InvocationRecord = {
-    kind: "invocation",
-    id,
-    run: engine.store.id,
+/** Commits `invocation_ended` and returns the outcome it records. */
+function end(request: InvocationRequest, attempt: number, started: string, decision: Decision, evidence: Evidence, ingested: Ingested, engine: Engine): InvocationOutcome {
+  const record = engine.run.append({
+    kind: "invocation_ended",
+    at: now(),
     path: request.path,
-    node: request.node.definition.id,
-    manifest: request.node.path,
     attempt,
-    ...(request.firing ? { firing: request.firing } : {}),
-    input: request.input,
-    ...decision,
+    started,
+    state: decision.state,
+    ...(decision.state === "succeeded" ? { output: decision.output } : {}),
+    ...(decision.failure ? { failure: decision.failure } : {}),
     evidence,
-    files: work ? engine.store.attachFiles(dir, join(work, "files")) : [],
-    startedAt: startedAt.toISOString(),
-    endedAt: new Date().toISOString(),
-  };
-  engine.store.writeRecord(dir, record);
+    files: ingested.files,
+    logs: ingested.logs,
+  }).digest;
   const status = decision.state === "succeeded" ? "ok   " : decision.state === "refused" ? "REF  " : "FAIL ";
-  engine.log(`${status} ${request.path} -> ${id}${decision.failure ? `: ${decision.failure.class}: ${decision.failure.message}` : ""}`);
-  return { ...decision, record: id };
+  engine.log(`${status} ${request.path}${decision.failure ? `: ${decision.failure.class}: ${decision.failure.message}` : ""}`);
+  return { ...decision, record };
 }

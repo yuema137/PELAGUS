@@ -26,10 +26,12 @@ export interface Committed {
   line: number;
 }
 
-/** Hooks around one append; the fault-injection fixture uses them to stop at a chosen point. */
+/** Hooks around one append; fault injection uses them to stop at a chosen point (see `faults.ts`). */
 export interface AppendHooks {
   /** The bytes actually written for line `seq`; returns them unchanged unless a test wants a torn or corrupt line. */
   bytes?(seq: number, line: Buffer): Buffer;
+  /** Called once line `seq` is written and synced. */
+  written?(seq: number): void;
 }
 
 export interface WriterOptions {
@@ -77,6 +79,7 @@ export class JournalWriter {
       this.failure = (err as NodeJS.ErrnoException).code ?? (err as Error).message;
       throw new JournalError(`cannot append to ${this.file}: ${this.failure}`);
     }
+    this.options.hooks?.written?.(entry.seq);
     const digest = digestOfBytes(text);
     this.seq = entry.seq;
     this.prev = digest;

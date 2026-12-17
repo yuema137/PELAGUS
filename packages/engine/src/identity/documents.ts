@@ -38,6 +38,8 @@ export interface Identity {
   definitions: Definitions;
   /** The root's structure and implementations digests: the definitions part of the identity lock. */
   root: { structure: string; implementations: string };
+  /** The definition digest of a loaded node or hyperedge of this team (a node file used by several instances is one node). */
+  digestOf(definition: LoadedNode | LoadedHyperedge): string;
 }
 
 interface NodeIdentity {
@@ -51,6 +53,7 @@ interface NodeIdentity {
 class Collector {
   readonly documents = new Map<string, unknown>();
   readonly definitions: Definitions = { nodes: {}, hyperedges: {}, teams: {}, labels: {} };
+  readonly digests = new WeakMap<LoadedNode | LoadedHyperedge, string>();
 
   put(document: unknown): string {
     const digest = digestOfJson(document);
@@ -63,7 +66,12 @@ export function identify(root: LoadedNode): Identity {
   const out = new Collector();
   const ids = describeNode(root, root.definition.id, out);
   const implementations = out.put({ format: "pelagus-implementations/1", implementations: ids.implementations });
-  return { documents: out.documents, definitions: out.definitions, root: { structure: ids.structure, implementations } };
+  const digestOf = (definition: LoadedNode | LoadedHyperedge) => {
+    const digest = out.digests.get(definition);
+    if (digest === undefined) throw new Error("a definition outside this team has no digest here");
+    return digest;
+  };
+  return { documents: out.documents, definitions: out.definitions, root: { structure: ids.structure, implementations }, digestOf };
 }
 
 function describeNode(node: LoadedNode, path: string, out: Collector): NodeIdentity {
@@ -71,6 +79,7 @@ function describeNode(node: LoadedNode, path: string, out: Collector): NodeIdent
   out.definitions.labels[path] = label;
   const ids = node.team ? describeTeam(node, node.team, path, out) : describeLeaf(node, out);
   out.definitions.nodes[path] = ids.node;
+  out.digests.set(node, ids.node);
   return ids;
 }
 
@@ -103,8 +112,10 @@ function describeTeam(node: LoadedNode, team: LoadedTeam, path: string, out: Col
   }
   const hyperedges: Record<string, string> = {};
   for (const h of team.hyperedges) {
-    hyperedges[h.definition.id] = out.put(hyperedgeDocument(h, node.path, out));
-    out.definitions.hyperedges[`${path}/${h.definition.id}`] = hyperedges[h.definition.id]!;
+    const digest = out.put(hyperedgeDocument(h, node.path, out));
+    hyperedges[h.definition.id] = digest;
+    out.definitions.hyperedges[`${path}/${h.definition.id}`] = digest;
+    out.digests.set(h, digest);
   }
   const structure = out.put({ format: "pelagus-structure/1", interface: iface, nodes: members, hyperedges, schedule: team.schedule });
   const instances = Object.fromEntries(Object.entries(members).map(([id, m]) => [id, { attempts: m.attempts }]));

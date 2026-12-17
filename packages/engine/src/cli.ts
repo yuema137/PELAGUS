@@ -34,8 +34,8 @@ async function main(argv: string[]): Promise<number> {
     const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true });
     console.log("");
     console.log(`run ${result.run.id}: ${result.run.status}`);
-    console.log(`records: ${join(result.dir, "records")}`);
-    console.log(`result: ${join(result.dir, "records", result.outcome.record, "record.json")}`);
+    console.log(`run directory: ${result.dir}`);
+    console.log(`journal: ${join(result.dir, "journal.jsonl")}`);
     if (result.run.error) console.log(`error: ${result.run.error}`);
     return result.run.status === "succeeded" ? 0 : 1;
   } catch (err) {
