@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { ConfigError } from "./errors.js";
+import { ConfigError, InputError } from "./errors.js";
 import { review } from "./review.js";
 import { runTeam } from "./run.js";
 
@@ -31,7 +31,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   try {
-    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true });
+    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true, inputFiles: process.cwd() });
     console.log("");
     console.log(`run ${result.run.id}: ${result.run.status}`);
     console.log(`run directory: ${result.dir}`);
@@ -41,6 +41,10 @@ async function main(argv: string[]): Promise<number> {
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(`configuration error: ${err.message}`);
+      return 2;
+    }
+    if (err instanceof InputError) {
+      console.error(`input error: ${err.message}`);
       return 2;
     }
     throw err;

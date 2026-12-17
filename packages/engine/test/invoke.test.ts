@@ -214,6 +214,51 @@ describe("launching a program (real processes)", () => {
   });
 });
 
+describe("what an attempt hands back is checked before it is recorded (real processes)", () => {
+  /** A node with an open output schema whose program writes `text` to output.json, byte for byte. */
+  async function writes(text: string) {
+    const dir = writeFiles({ "x.json": numbers("x"), "o.json": { type: "object" }, "body.txt": text, "n.yaml": programNode("n", "x.json", "o.json", ["python3", "-c", "import os,shutil; shutil.copy('body.txt', os.environ['PELAGUS_OUTPUT'])"]) });
+    return (await invokeAlone(loadManifestOrThrow(join(dir, "n.yaml")))).outcome;
+  }
+  const outputInvalid = (message: string) => ({ class: "output_invalid", blame: "node", retryable: true, counts_as_attempt: true, message });
+  const unknown = `sha256:${"0".repeat(64)}`;
+
+  it.each([
+    ['{"a": 9007199254740993}', "output.json: the integer at /a is 9007199254740993, which this engine cannot hold exactly; send it as a string"],
+    ['{"a": "\\ud800"}', "the output cannot be recorded: the value at /a is a string with a lone surrogate, which has no UTF-8 form"],
+    [`{"x": {"$content": "${unknown}", "media_type": "text/plain", "bytes": 3}}`, `the output has a reference that cannot be used: /x: $content ${unknown} is not content of this run`],
+    ['{"x": {"$file": "a", "name": "b"}}', "the output has a reference that cannot be used: /x: a $file request has only $file and media_type, not name"],
+  ])("refuses %s", async (text, message) => {
+    expect((await writes(text)).failure).toEqual(outputInvalid(message));
+  });
+
+  it("refuses an output over 4 MiB, pointing to $file", async () => {
+    const text = `{"a": "${"a".repeat(4 * 1024 * 1024 - 8)}"}`;
+    expect((await writes(text)).failure).toEqual(outputInvalid(`output.json is ${4 * 1024 * 1024 + 1} bytes, over the 4 MiB bound for node JSON; write large content under files/ and return it as {"$file": "<path>"}`));
+  });
+
+  it("refuses an output whose files/ holds a symbolic link, naming it", async () => {
+    const { outcome, records } = await run(`import os; os.symlink('/etc/hostname', os.path.join(os.environ['PELAGUS_FILES'], 'link')); ${writeOutput("{'y': 1}")}`);
+    expect(outcome.failure).toEqual(outputInvalid("files/link is a symbolic link; a tree holds only files and directories"));
+    expect(records[0]!.files).toBeNull();
+  });
+
+  it("keeps a node's failure that cannot be recorded as a driver error saying so", async () => {
+    const { outcome } = await run(writeResult("{'state': 'failed', 'failure': {'class': 'x', 'blame': 'node', 'retryable': False, 'counts_as_attempt': True, 'message': 'bad \\ud800'}}"));
+    expect(outcome.failure).toMatchObject({ class: "driver_error", message: "the node's failure cannot be recorded: the value at /message is a string with a lone surrogate, which has no UTF-8 form" });
+  });
+
+  it("stores the logs of a program that printed, and records none for a silent one", async () => {
+    const printed = await run(`import sys; print('to stdout'); print('to stderr', file=sys.stderr); ${writeOutput("{'y': 1}")}`);
+    expect(printed.records[0]!.logs).toEqual({
+      stdout: { $content: "sha256:b9f78090d1722c222818c0a494b07a7aa9127cc72baae7fd4800785c81340657", media_type: "text/plain", bytes: 10, name: "stdout.log" },
+      stderr: { $content: "sha256:272537450a808cf739a0a1ff9f5301ad60f1cd8544643363f0288ec56400f31d", media_type: "text/plain", bytes: 10, name: "stderr.log" },
+    });
+    expect(readFileSync(printed.store.pathOf(printed.records[0]!.logs!.stdout!.$content), "utf8")).toBe("to stdout\n");
+    expect((await run(writeOutput("{'y': 1}"))).records[0]!.logs).toEqual({ stdout: null, stderr: null });
+  });
+});
+
 describe("the engine decides the state (hand-written reports)", () => {
   const schema = { outputSchema: numbers("y"), validator: createValidator() };
   const evidence = { notes: [] };

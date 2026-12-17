@@ -6,6 +6,7 @@
  * engine's live state.
  */
 import { JOURNAL_FORMAT } from "@pelagus/spec";
+import type { ContentStore } from "./content/store.js";
 import type { Engine, InvocationRequest, InvocationOutcome } from "./drivers/adapter.js";
 import { failures } from "./failures.js";
 import { type Fault, Faults } from "./faults.js";
@@ -31,13 +32,23 @@ export interface OpenOptions {
   faults?: Fault[];
 }
 
-/** Opens a run of `node`; `invoke` runs an invocation through the engine. */
-export function openRun(node: LoadedNode, options: OpenOptions, invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>): Engine {
+/**
+ * Opens a run of `node`; `invoke` runs an invocation through the engine.
+ * `storeInput` puts content the run's input names into the store before
+ * `run_started` is committed.
+ */
+export function openRun(
+  node: LoadedNode,
+  options: OpenOptions,
+  invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>,
+  storeInput: (store: ContentStore) => void = () => {},
+): Engine {
   const identity = identify(node);
   const faults = new Faults(options.faults);
   const run = RunDirectory.create(options.runsDir, { hooks: faults });
   run.store.onStored = () => faults.at("after-object");
   for (const document of identity.documents.values()) run.store.putJson(document);
+  storeInput(run.store);
   const engine: Engine = {
     run,
     identity,

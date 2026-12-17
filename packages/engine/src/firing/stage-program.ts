@@ -3,9 +3,10 @@
  * supervised, with a wall-time limit. Any ending other than exit 0 is a stage
  * error, so a crash can never pass for an answer.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CanonicalStageProgram, ProgramRun } from "@pelagus/spec";
+import { readNodeJsonFile } from "../json.js";
 import { lastLogLine, supervise } from "../process.js";
 import { type StageContext, StageError } from "./types.js";
 
@@ -50,15 +51,12 @@ export interface StageFileForm {
 /** Reads and checks a file a stage program wrote; any problem is a StageError in one line. */
 export function readStageFile(name: string, file: string, form: StageFileForm, context: StageContext): unknown {
   const expected = `expected ${form.expected}`;
-  if (!existsSync(file)) throw new StageError(`${name} exited 0 without writing its ${form.what} to ${form.variable}; ${expected}`);
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    throw new StageError(`${name} wrote a ${form.what} that is not JSON; ${expected}`);
-  }
-  if (!context.validator.check(form.schema, value).ok) throw new StageError(`${name} wrote a malformed ${form.what} ${shortJson(value)}; ${expected}`);
-  return value;
+  const read = readNodeJsonFile(file);
+  if (!read.present) throw new StageError(`${name} exited 0 without writing its ${form.what} to ${form.variable}; ${expected}`);
+  if (!read.ok && read.cause === "syntax") throw new StageError(`${name} wrote a ${form.what} that is not JSON; ${expected}`);
+  if (!read.ok) throw new StageError(`${name} wrote a ${form.what} that cannot be used: ${read.problem}`);
+  if (!context.validator.check(form.schema, read.value).ok) throw new StageError(`${name} wrote a malformed ${form.what} ${shortJson(read.value)}; ${expected}`);
+  return read.value;
 }
 
 function shortJson(value: unknown): string {

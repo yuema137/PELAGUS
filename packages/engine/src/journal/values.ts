@@ -11,12 +11,22 @@ import { canonicalJson } from "../digest.js";
 /** Values whose canonical encoding is longer than this many bytes are stored. */
 export const INLINE_LIMIT = 1024;
 
+/** A value field in either form: `{ field: value }` or `{ field_stored: { digest, bytes } }`. */
+export type ValueField<F extends string> = Partial<Record<F, unknown> & Record<`${F}_stored`, StoredValue>>;
+
 /** `{ [field]: value }`, or `{ [field_stored]: { digest, bytes } }` after storing the value. */
-export function inlineOrStored(field: string, value: unknown, store: ContentStore): Record<string, unknown> {
+export function inlineOrStored<F extends string>(field: F, value: unknown, store: ContentStore): ValueField<F> {
   const text = Buffer.from(canonicalJson(value));
-  if (text.length <= INLINE_LIMIT) return { [field]: value };
+  // TypeScript cannot type an object built with a computed key; the two shapes are the two forms of ValueField.
+  if (text.length <= INLINE_LIMIT) return { [field]: value } as ValueField<F>;
   const stored: StoredValue = { digest: store.putBytes(text).digest, bytes: text.length };
-  return { [`${field}_stored`]: stored };
+  return { [`${field}_stored`]: stored } as ValueField<F>;
+}
+
+/** A copy of an entry part whose `value` is written by the one rule; a part without a value is returned as it is. */
+export function withValueField<P extends { value?: unknown }>(part: P, store: ContentStore): Omit<P, "value"> & ValueField<"value"> {
+  const { value, ...rest } = part;
+  return value === undefined ? rest : { ...rest, ...inlineOrStored("value", value, store) };
 }
 
 /** The value of `field` in an entry part, inline or stored; undefined when it has neither. */

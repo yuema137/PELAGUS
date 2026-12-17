@@ -9,13 +9,15 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Failure, InvocationResult, type InvocationState } from "@pelagus/spec";
 import { ingestAttempt, type Ingested } from "./content/ingest.js";
-import { digestOfJson } from "./digest.js";
+import { type Checked, contentReferences, type FoundReference, materializeInputs, resolveOutputReferences, verifyReferences } from "./content/references.js";
+import { canonicalJson, digestOfJson, EncodingError } from "./digest.js";
 import type { DriverReport, Engine, Evidence, InvocationOutcome, InvocationRequest } from "./drivers/adapter.js";
 import { adapterFor } from "./drivers/index.js";
 import { now } from "./engine.js";
 import { ENGINE_CLASSES, failures } from "./failures.js";
 import { throwIfStopping } from "./interrupt.js";
 import { type EndedAttempt, nextAttempt } from "./journal/attempts.js";
+import { inlineOrStored } from "./journal/values.js";
 import type { LoadedNode } from "./model.js";
 
 interface Decision {
@@ -27,22 +29,28 @@ interface Decision {
 export async function invoke(request: InvocationRequest, engine: Engine): Promise<InvocationOutcome> {
   throwIfStopping(engine.stop);
   const check = request.node.validator.check(request.node.inputSchema, request.input);
-  if (!check.ok) return refuse(request, failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`), engine);
+  if (!check.ok) return refuse(request, 1, failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`), engine);
+  const references = contentReferences(request.input);
+  if (!references.ok) return refuse(request, 1, failures.inputInvalid(`the input has a malformed reference: ${references.problem}`), engine);
   // The attempts so far decide whether another follows (see journal/attempts.ts), as they do for the run model.
   const history: EndedAttempt[] = [];
   for (;;) {
     throwIfStopping(engine.stop);
-    const outcome = await runAttempt(request, history.length + 1, engine);
+    const attempt = history.length + 1;
+    // Content handed in by reference is checked before every attempt: a node never receives content that changed.
+    const verified = verifyReferences(references.value, engine.run.store);
+    if (!verified.ok) return refuse(request, attempt, failures.referenceMismatch(verified.problem), engine);
+    const outcome = await runAttempt(request, attempt, references.value, engine);
     history.push(outcome);
     if (nextAttempt(history, request.attempts).done) return outcome;
     engine.log(`retry ${request.path} (${outcome.failure!.class})`);
   }
 }
 
-async function runAttempt(request: InvocationRequest, attempt: number, engine: Engine): Promise<InvocationOutcome> {
+async function runAttempt(request: InvocationRequest, attempt: number, references: FoundReference[], engine: Engine): Promise<InvocationOutcome> {
   const work = engine.run.workDir(request.path, attempt);
   const started = begin(request, attempt, work, engine);
-  writeProtocolFiles(work, request, attempt, engine);
+  writeProtocolFiles(work, request, attempt, materializeInputs(references, work, engine.run.store), engine);
   engine.log(`run   ${request.path} (${request.node.definition.id}, attempt ${attempt})`);
   if (!request.node.team) engine.running.set(started, { path: request.path, attempt });
   const report = await adapterFor(request.node.definition.driver.kind).run({ node: request.node, path: request.path, attempt, input: request.input, work, started }, engine);
@@ -50,7 +58,8 @@ async function runAttempt(request: InvocationRequest, attempt: number, engine: E
   throwIfStopping(engine.stop);
   engine.running.delete(started);
   const ingested = ingestAttempt(work, engine.run.store);
-  const outcome = end(request, attempt, started, withIngest(decide(report, request.node), ingested, report.evidence), report.evidence, ingested, engine);
+  const resolve = (output: unknown) => resolveOutputReferences(output, ingested.tree, engine.run.store);
+  const outcome = end(request, attempt, started, withIngest(decide(report, request.node, resolve), ingested, report.evidence), report.evidence, ingested, engine);
   return report.cause && outcome.state === "failed" ? { ...outcome, cause: report.cause } : outcome;
 }
 
@@ -72,15 +81,17 @@ function begin(request: InvocationRequest, attempt: number, work: string | null,
     parent: request.parent,
     idempotency_key: idempotencyKey(request.firing, request.path, node),
     work: work === null ? null : engine.run.relative(work),
-    input: request.input,
+    ...inlineOrStored("input", request.input, engine.run.store),
   }).digest;
 }
 
-function writeProtocolFiles(work: string, request: InvocationRequest, attempt: number, engine: Engine): void {
+/** `invocation.json`, and `input.json` for programs that read only the input. `inputs` maps each reference's JSON pointer to its file. */
+function writeProtocolFiles(work: string, request: InvocationRequest, attempt: number, inputs: Record<string, string>, engine: Engine): void {
   const wallSeconds = request.node.definition.runtime?.resources?.wall_seconds;
   const node = engine.identity.digestOf(request.node);
   const invocation = {
     input: request.input,
+    inputs,
     identity: { run: engine.run.id, path: request.path, attempt, ...(request.firing ? { firing: request.firing } : {}) },
     idempotency_key: idempotencyKey(request.firing, request.path, node),
     ...(wallSeconds !== undefined ? { deadline: new Date(Date.now() + wallSeconds * 1000).toISOString() } : {}),
@@ -89,10 +100,10 @@ function writeProtocolFiles(work: string, request: InvocationRequest, attempt: n
   writeFileSync(join(work, "input.json"), JSON.stringify(request.input, null, 2) + "\n");
 }
 
-/** An input that does not satisfy the input schema: one started and one ended entry, and nothing runs. */
-function refuse(request: InvocationRequest, failure: Failure, engine: Engine): InvocationOutcome {
-  const started = begin(request, 1, null, engine);
-  return end(request, 1, started, { state: "refused", failure }, { notes: [] }, { files: null, logs: { stdout: null, stderr: null } }, engine);
+/** An attempt refused before anything ran (an input the node cannot take, or content that changed): one started and one ended entry. */
+function refuse(request: InvocationRequest, attempt: number, failure: Failure, engine: Engine): InvocationOutcome {
+  const started = begin(request, attempt, null, engine);
+  return end(request, attempt, started, { state: "refused", failure }, { notes: [] }, { files: null, logs: { stdout: null, stderr: null } }, engine);
 }
 
 /** A `files/` directory that could not be stored makes a successful attempt's output invalid; a failure keeps its own cause. */
@@ -103,8 +114,19 @@ function withIngest(decision: Decision, ingested: Ingested, evidence: Evidence):
   return decision;
 }
 
-/** The final state of one attempt, from the adapter's report and the node's output schema. */
-export function decide(report: DriverReport, node: Pick<LoadedNode, "outputSchema" | "validator">): Decision {
+type ResolveReferences = (output: unknown) => Checked<unknown>;
+
+const AS_IS: ResolveReferences = (output) => ({ ok: true, value: output });
+
+/**
+ * The final state of one attempt, from the adapter's report and the node's
+ * output schema. `references` turns the output's file requests into content
+ * references and checks the references it passes on; the schema then checks
+ * the output as it will be recorded and handed on. Whatever is decided can be
+ * recorded: a value with no canonical form fails here, never later while the
+ * entry is written.
+ */
+export function decide(report: DriverReport, node: Pick<LoadedNode, "outputSchema" | "validator">, references: ResolveReferences = AS_IS): Decision {
   if (report.failure) return { state: "failed", failure: report.failure };
   const form = node.validator.check(InvocationResult, report.result);
   if (!form.ok) return { state: "failed", failure: failures.driverError(`the result does not have the result form: ${form.errors.join("; ")}${ownMessage(report.result)}`) };
@@ -112,10 +134,24 @@ export function decide(report: DriverReport, node: Pick<LoadedNode, "outputSchem
   if (result.state === "failed" && Object.hasOwn(ENGINE_CLASSES, result.failure.class)) {
     return { state: "failed", failure: failures.driverError(`failure class '${result.failure.class}' ${ENGINE_CLASSES[result.failure.class]}${ownMessage(result)}`) };
   }
-  if (result.state === "failed") return { state: "failed", failure: result.failure };
-  const check = node.validator.check(node.outputSchema, result.output);
+  if (result.state === "failed") return recordable({ state: "failed", failure: result.failure });
+  const resolved = references(result.output);
+  if (!resolved.ok) return { state: "failed", failure: failures.outputInvalid(`the output has a reference that cannot be used: ${resolved.problem}`) };
+  const check = node.validator.check(node.outputSchema, resolved.value);
   if (!check.ok) return { state: "failed", failure: failures.outputInvalid(`output does not satisfy the output schema: ${check.errors.join("; ")}`) };
-  return { state: "succeeded", output: result.output };
+  return recordable({ state: "succeeded", output: resolved.value });
+}
+
+/** A decision whose output or node-reported failure has no canonical form becomes a failure that says so. */
+function recordable(decision: Decision): Decision {
+  try {
+    canonicalJson(decision.state === "succeeded" ? decision.output : decision.failure);
+    return decision;
+  } catch (err) {
+    if (!(err instanceof EncodingError)) throw err;
+    if (decision.state === "succeeded") return { state: "failed", failure: failures.outputInvalid(`the output cannot be recorded: ${err.message}`) };
+    return { state: "failed", failure: failures.driverError(`the node's failure cannot be recorded: ${err.message}`) };
+  }
 }
 
 /** The node's own failure message, when a result that cannot be used still carries one. */
@@ -133,7 +169,7 @@ function end(request: InvocationRequest, attempt: number, started: string, decis
     attempt,
     started,
     state: decision.state,
-    ...(decision.state === "succeeded" ? { output: decision.output } : {}),
+    ...(decision.state === "succeeded" ? inlineOrStored("output", decision.output, engine.run.store) : {}),
     ...(decision.failure ? { failure: decision.failure } : {}),
     evidence,
     files: ingested.files,

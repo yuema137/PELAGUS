@@ -252,6 +252,7 @@ describe("node JSON files", () => {
     expect(readNodeJsonFile(file)).toEqual({
       present: true,
       ok: false,
+      cause: "size",
       problem: `output.json is ${MAX_NODE_JSON_BYTES + 1} bytes, over the 4 MiB bound for node JSON; write large content under files/ and return it as {"$file": "<path>"}`,
     });
     expect(readNodeJsonFile(join(tempDir(), "none.json"))).toEqual({ present: false });

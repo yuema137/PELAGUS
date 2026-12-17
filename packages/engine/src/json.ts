@@ -1,15 +1,19 @@
 /**
  * Reading JSON written by a node (its output or its result file, or a stage
- * program's file) within a size bound and without silent loss. Plain JSON.parse rounds an integer it cannot hold exactly
- * (9007199254740993 becomes 9007199254740992), so the node's answer would be
- * recorded changed. Here such an integer is reported with its place and its
- * text, and the node is told to send it as a string.
+ * program's file) within a size bound and without silent loss. Plain
+ * JSON.parse rounds an integer it cannot hold exactly (9007199254740993
+ * becomes 9007199254740992), so the node's answer would be recorded changed.
+ * Here such an integer is reported with its place and its text, and the node
+ * is told to send it as a string.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { pointer } from "./json-pointer.js";
 
-export type NodeJson = { ok: true; value: unknown } | { ok: false; problem: string };
+/** Why node JSON cannot be used: not JSON at all, a number it cannot hold exactly, or over the size bound. */
+export type NodeJsonCause = "syntax" | "exactness" | "size";
+
+export type NodeJson = { ok: true; value: unknown } | { ok: false; problem: string; cause: NodeJsonCause };
 
 /** A node JSON file: absent, or read (with a problem when it cannot be used). */
 export type NodeJsonFile = { present: false } | ({ present: true } & NodeJson);
@@ -25,6 +29,7 @@ export function readNodeJsonFile(file: string): NodeJsonFile {
     return {
       present: true,
       ok: false,
+      cause: "size",
       problem: `${basename(file)} is ${size} bytes, over the 4 MiB bound for node JSON; write large content under files/ and return it as {"$file": "<path>"}`,
     };
   }
@@ -48,12 +53,13 @@ export function parseNodeJson(text: string): NodeJson {
       return parsed;
     });
   } catch (err) {
-    return { ok: false, problem: `not JSON: ${(err as Error).message}` };
+    return { ok: false, cause: "syntax", problem: `not JSON: ${(err as Error).message}` };
   }
   const unsafe = findUnsafe(value, "");
   if (!unsafe) return { ok: true, value };
   return {
     ok: false,
+    cause: "exactness",
     problem: `the integer at ${unsafe.at || "/"} is ${unsafe.text}, which this engine cannot hold exactly; send it as a string`,
   };
 }

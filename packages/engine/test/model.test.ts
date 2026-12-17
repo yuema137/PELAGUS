@@ -1,10 +1,12 @@
+import { cpSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ContentStore } from "../src/content/store.js";
 import { nextAttempt } from "../src/journal/attempts.js";
 import { interpret } from "../src/journal/model.js";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
-import { removeTempDirs } from "./fixtures.js";
+import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
 import { ended, failure, firing, journalDir, runStarted, started } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -144,5 +146,30 @@ describe("nextAttempt", () => {
     ["[uncounted, uncounted] with attempts 1", [uncounted, uncounted], 1, { done: true }],
   ])("%s", (_name, history, attempts, expected) => {
     expect(nextAttempt(history, attempts)).toEqual(expected);
+  });
+});
+
+describe("a journal written by the first engine of this format (frozen fixture)", () => {
+  // Every later addition to the format must still read this journal, written without it.
+  it("reads clean and interprets to the example's outcome", () => {
+    const dir = tempDir("pelagus-v1-");
+    cpSync(join(import.meta.dirname, "fixtures/journal-v1"), dir, { recursive: true });
+    const { model, invocations } = readRun(dir);
+    expect([model.state, model.read.lines.length, model.read.finalLine]).toEqual(["succeeded", 15, undefined]);
+    expect(model.runStarted.lock.recorded).toMatchObject({ host: "host", manifest: "/work/examples/best-of-three/team.yaml" });
+    expect(invocations.map((i) => [i.path, i.state])).toEqual([
+      ["best-of-three", "succeeded"],
+      ["best-of-three/sim-a", "succeeded"],
+      ["best-of-three/sim-b", "failed"],
+      ["best-of-three/sim-c", "succeeded"],
+      ["best-of-three/summarize", "succeeded"],
+    ]);
+    expect(invocations[0]!.output).toEqual({
+      estimate: 4.925098,
+      uncertainty: 0.049911,
+      seed: 3,
+      resolution: 1,
+      text: "Estimated value 4.925 ± 0.050, from the run with resolution 1 (seed 3).",
+    });
   });
 });

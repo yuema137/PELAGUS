@@ -135,6 +135,7 @@ describe("node JSON", () => {
   it("refuses an integer this engine cannot hold exactly, naming its place and its text", () => {
     expect(parseNodeJson('{"a": 9007199254740993}')).toEqual({
       ok: false,
+      cause: "exactness",
       problem: "the integer at /a is 9007199254740993, which this engine cannot hold exactly; send it as a string",
     });
     expect(parseNodeJson('{"list": [0, {"n": -12345678901234567890}]}')).toMatchObject({ ok: false, problem: expect.stringContaining("/list/1/n is -12345678901234567890") });

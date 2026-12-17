@@ -10,6 +10,7 @@ import { digestOfJson } from "../digest.js";
 import type { Engine } from "../drivers/adapter.js";
 import { now } from "../engine.js";
 import { throwIfStopping } from "../interrupt.js";
+import { inlineOrStored, withValueField } from "../journal/values.js";
 import type { LoadedHyperedge } from "../model.js";
 import type { SchemaValidator } from "../validate.js";
 import { admit } from "./admit.js";
@@ -76,6 +77,7 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
   // A firing whose stage was stopped with the run is not committed; it is made again when the run continues.
   throwIfStopping(engine.stop);
   engine.faults.at("before-firing-commit");
+  const store = engine.run.store;
   engine.run.append({
     kind: "firing",
     at: now(),
@@ -84,8 +86,12 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
     path: request.path,
     hyperedge: request.hyperedgeDigest,
     parent: request.parent,
-    ...draft,
-    deliveries: conclusion.deliveries,
+    items: draft.items.map((item) => withValueField(item, store)),
+    admissions: draft.admissions,
+    ...(draft.combine ? { combine: { ...draft.combine, units: draft.combine.units.map((unit) => withValueField(unit, store)) } } : {}),
+    ...(draft.selection ? { selection: draft.selection } : {}),
+    programs: draft.programs.map(({ output, ...rest }) => ({ ...rest, ...inlineOrStored("output", output, store) })),
+    deliveries: conclusion.deliveries.map((delivery) => withValueField(delivery, store)),
     outcome: conclusion.outcome,
     ...(conclusion.reason ? { reason: conclusion.reason } : {}),
   });

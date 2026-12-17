@@ -13,13 +13,13 @@
  *
  * Any other object is an ordinary value, including JSON Schema's `$ref`.
  */
-import { mkdirSync, statSync, symlinkSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { lstatSync, mkdirSync, statSync, symlinkSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import type { ContentReference } from "@pelagus/spec";
 import { DIGEST_PATTERN } from "../digest.js";
 import { pointer } from "../json-pointer.js";
 import type { ContentStore } from "./store.js";
-import { type Tree, type TreeEntry, type TreeManifest, treeOf } from "./tree.js";
+import { listTree, type Tree, type TreeEntry, TreeError, type TreeManifest, treeOf } from "./tree.js";
 
 export const DIRECTORY_MEDIA_TYPE = "inode/directory";
 const DEFAULT_MEDIA_TYPE = "application/octet-stream";
@@ -65,6 +65,54 @@ export function resolveOutputReferences(output: unknown, files: Tree | undefined
     if (Object.hasOwn(found, "$file")) return fileReference(found, at, files, store);
     return passThrough(found as ContentReference, at, store);
   });
+}
+
+/**
+ * The `$file` requests in a run's input, as a person gives it at launch:
+ * each names a file or a directory relative to `dir` (the command line's
+ * current directory). Checked before the run is created, so a mistake
+ * creates nothing; `$content` is refused here, since the new run's store
+ * holds nothing yet.
+ */
+export function checkLaunchFiles(input: unknown, dir: string | undefined): Checked<void> {
+  const result = rewrite(input, "", (found, at) => {
+    const where = `${at || "/"}: `;
+    if (!Object.hasOwn(found, "$file")) return { ok: false, problem: `${where}a run's input cannot carry $content; give the file with {"$file": "<path>"}` };
+    if (dir === undefined) return { ok: false, problem: `${where}a $file in the input needs a directory to resolve it against` };
+    const why = launchFileProblem(resolve(dir, found.$file as string));
+    return why ? { ok: false, problem: `${where}$file '${String(found.$file)}' ${why}` } : { ok: true, value: found };
+  });
+  return result.ok ? { ok: true, value: undefined } : result;
+}
+
+/** Copies each `$file` of a checked run input into the store and puts its content reference in its place. */
+export function storeLaunchFiles(input: unknown, dir: string, store: ContentStore): unknown {
+  const result = rewrite(input, "", (found) => {
+    const path = resolve(dir, found.$file as string);
+    const name = basename(path);
+    if (statSync(path).isDirectory()) {
+      const tree = store.putTree(path, false);
+      return { ok: true, value: { $content: tree.digest, media_type: DIRECTORY_MEDIA_TYPE, bytes: tree.bytes, name } };
+    }
+    const stored = store.putCopying(path);
+    return { ok: true, value: { $content: stored.digest, media_type: (found.media_type as string | undefined) ?? mediaTypeOf(name), bytes: stored.bytes, name } };
+  });
+  if (!result.ok) throw new Error(`a checked run input could not be stored: ${result.problem}`);
+  return result.value;
+}
+
+function launchFileProblem(path: string): string | undefined {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return "does not exist";
+  if (stat.isFile()) return undefined;
+  if (!stat.isDirectory()) return stat.isSymbolicLink() ? "is a symbolic link; give the file itself" : "is not a regular file or a directory";
+  try {
+    listTree(path);
+    return undefined;
+  } catch (err) {
+    if (err instanceof TreeError) return `holds ${err.message}`;
+    throw err;
+  }
 }
 
 /** Every content reference in a value, checked for shape; `$file` is refused (an input never carries one). */
