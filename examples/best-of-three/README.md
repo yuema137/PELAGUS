@@ -48,7 +48,8 @@ PYTHONPATH="$PWD/packages/sdk-python/src" npm run pelagus -- run examples/best-o
 
 `review` checks the team without running anything. `run` prints one line per
 invocation and hand-off and ends with the run status. Everything is recorded
-under `runs/<run-id>/`:
+under `runs/<run-id>/`. The journal, `journal.jsonl`, is written as the run
+goes, one line per event; the records are a readable view of it:
 
 - `run.json`: the run's status;
 - `records/*-invocation-*/record.json`: each run of a node, with its input, its
@@ -56,8 +57,20 @@ under `runs/<run-id>/`:
   field named);
 - `records/*-firing-*/record.json`: each hand-off, with what came in, what was
   admitted, the ranking, what was chosen and what each node received;
-- `records/*/files/`: attachments, such as each simulation's `events.csv`;
-- `work/`: each program's working directory and logs.
+- `records/*/files/`: attachments, such as each simulation's `events.csv`
+  (links to the run's content store);
+- `work/`: each program's working directory.
+
+Afterwards, check the whole run without running anything again:
+
+```bash
+npm run pelagus -- verify runs/<run-id>
+```
+
+It recomputes each hand-off from what came in, checks every stored file
+against its digest, and prints "no findings". If you stop a run with Ctrl-C,
+the journal keeps everything up to that moment and `run.json` says
+`interrupted`.
 
 ## Files
 
