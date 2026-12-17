@@ -15,12 +15,12 @@ import { failures } from "../failures.js";
 import { fire, type FiringResult } from "../firing/fire.js";
 import { throwIfStopping } from "../interrupt.js";
 import { membersPath, type RunModel, type TeamAttempt } from "../journal/model.js";
-import { unfinishedMembers } from "../resume/start.js";
+import { recordedInvocation, unfinishedMembers } from "../resume/start.js";
 import { BOUNDARY, type LoadedHyperedge, type LoadedTeam } from "../model.js";
 import { schedulerFor } from "../schedule/scheduler.js";
 import { TeamStates } from "../schedule/states.js";
 import type { SchemaValidator } from "../validate.js";
-import type { Attempt, DriverAdapter, DriverReport, Engine } from "./adapter.js";
+import type { Attempt, DriverAdapter, DriverReport, Engine, PriorAttempts } from "./adapter.js";
 
 export const teamDriver: DriverAdapter = {
   kind: "team",
@@ -31,7 +31,8 @@ export const teamDriver: DriverAdapter = {
     const ids = Object.keys(team.instances);
     const states = attempt.resume ? TeamStates.fromModel(attempt.resume.team, attempt.resume.model, ids) : new TeamStates(attempt.input, attempt.started, ids);
     engine.teams.set(attempt.started, states);
-    const scope: TeamScope = { team, members: membersPath(attempt.path, attempt.attempt), parent: attempt.started, validator: attempt.node.validator, states };
+    const recorded = attempt.resume ? (path: string) => recordedInvocation(attempt.resume!.model, path) : undefined;
+    const scope: TeamScope = { team, members: membersPath(attempt.path, attempt.attempt), parent: attempt.started, validator: attempt.node.validator, states, ...(recorded ? { recorded } : {}) };
     if (attempt.resume) await finishUnfinished(scope, attempt.resume.model, attempt.resume.team, engine);
     const scheduleError = await runMembers(scope, engine);
     const evidence = { notes: scheduleError ? [scheduleError] : [] };
@@ -53,6 +54,8 @@ interface TeamScope {
   parent: string;
   validator: SchemaValidator;
   states: TeamStates;
+  /** In a continued attempt: what is recorded at a member path, so a new invocation there is numbered after attempts a resume excluded. */
+  recorded?: (path: string) => PriorAttempts;
 }
 
 /** Fires hyperedges until the scheduler is done; returns the scheduler's error, if it stopped on one. */
@@ -103,7 +106,9 @@ async function invokeHeads(scope: TeamScope, firing: FiringResult, engine: Engin
     }
     const instance = scope.team.instances[delivery.head]!;
     const path = `${scope.members}/${delivery.head}`;
-    const outcome = await engine.invoke({ node: instance.node, path, input: delivery.value, attempts: instance.attempts, firing: firing.id, parent: scope.parent });
+    const prior = scope.recorded?.(path);
+    const request = { node: instance.node, path, input: delivery.value, attempts: instance.attempts, firing: firing.id, parent: scope.parent };
+    const outcome = await engine.invoke(prior && prior.recorded > 0 ? { ...request, prior } : request);
     scope.states.invoked(delivery.head, path, outcome);
   }
 }
