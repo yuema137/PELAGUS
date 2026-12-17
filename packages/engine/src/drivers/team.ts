@@ -17,6 +17,7 @@ import type { Attempt, DriverAdapter, DriverReport, Engine } from "./adapter.js"
 
 export const teamDriver: DriverAdapter = {
   kind: "team",
+  onInterrupted: "continue",
   async run(attempt: Attempt, engine: Engine): Promise<DriverReport> {
     const team = attempt.node.team;
     if (!team) throw new Error(`team driver given a ${attempt.node.definition.driver.kind} node`);

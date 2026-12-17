@@ -4,7 +4,8 @@ import { join, relative, resolve } from "node:path";
 import { RunRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { digestOfFile } from "../src/digest.js";
+import { digestOfBytes, digestOfFile } from "../src/digest.js";
+import { RunDirectory } from "../src/run-dir.js";
 import { ConfigError, createValidator, loadManifest, runTeam } from "../src/index.js";
 import { type FiringRead, gone, pidOnceWritten, readRun, removeTempDirs, sleeperTeam, tempDir, treeFiles } from "./fixtures.js";
 
@@ -296,5 +297,27 @@ describe("failures", () => {
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as ConfigError).problems.map((p) => p.at)).toEqual(["/driver/nodes/sim-a/use"]);
     expect(readdirSync(runs)).toEqual([]);
+  });
+});
+
+describe("opening an existing run directory", () => {
+  it("continues its journal after the last line and numbers new work directories after the existing ones", async () => {
+    const { result } = await run(join(example, "team.yaml"));
+    const dir = tempDir("pelagus-reopen-");
+    cpSync(result.dir, dir, { recursive: true, verbatimSymlinks: true });
+    expect(readdirSync(join(dir, "work")).map((w) => w.slice(0, 4))).toEqual(["0001", "0002", "0003", "0004", "0005"]);
+    const opened = RunDirectory.open(dir, result.run.id, createValidator());
+    expect(relative(dir, opened.workDir("best-of-three/sim-b", 2))).toBe("work/0006-best-of-three.sim-b-2");
+    const lines = readFileSync(join(dir, "journal.jsonl"), "utf8").trim().split("\n");
+    const appended = opened.append({ kind: "run_ended", at: "2026-12-16T00:00:00.000Z", state: "succeeded" });
+    expect([appended.line, appended.entry.prev]).toEqual([16, digestOfBytes(lines[14]!)]);
+  });
+
+  it("is refused while its journal's final line is bad", async () => {
+    const { result } = await run(join(example, "team.yaml"));
+    const dir = tempDir("pelagus-reopen-");
+    cpSync(result.dir, dir, { recursive: true, verbatimSymlinks: true });
+    writeFileSync(join(dir, "journal.jsonl"), '{"at":', { flag: "a" });
+    expect(() => RunDirectory.open(dir, result.run.id, createValidator())).toThrow("journal.jsonl line 16 is cut short; it must be set aside before anything is appended");
   });
 });

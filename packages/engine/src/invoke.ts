@@ -28,15 +28,17 @@ interface Decision {
 
 export async function invoke(request: InvocationRequest, engine: Engine): Promise<InvocationOutcome> {
   throwIfStopping(engine.stop);
-  const check = request.node.validator.check(request.node.inputSchema, request.input);
-  if (!check.ok) return refuse(request, 1, failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`), engine);
-  const references = contentReferences(request.input);
-  if (!references.ok) return refuse(request, 1, failures.inputInvalid(`the input has a malformed reference: ${references.problem}`), engine);
   // The attempts so far decide whether another follows (see journal/attempts.ts), as they do for the run model.
-  const history: EndedAttempt[] = [];
+  const history: EndedAttempt[] = [...(request.prior?.history ?? [])];
+  let recorded = request.prior?.recorded ?? 0;
+  if (nextAttempt(history, request.attempts).done) throw new Error(`${request.path} is over: its recorded attempts leave none to run`);
+  const check = request.node.validator.check(request.node.inputSchema, request.input);
+  if (!check.ok) return refuse(request, recorded + 1, failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`), engine);
+  const references = contentReferences(request.input);
+  if (!references.ok) return refuse(request, recorded + 1, failures.inputInvalid(`the input has a malformed reference: ${references.problem}`), engine);
   for (;;) {
     throwIfStopping(engine.stop);
-    const attempt = history.length + 1;
+    const attempt = ++recorded;
     // Content handed in by reference is checked before every attempt: a node never receives content that changed.
     const verified = verifyReferences(references.value, engine.run.store);
     if (!verified.ok) return refuse(request, attempt, failures.referenceMismatch(verified.problem), engine);

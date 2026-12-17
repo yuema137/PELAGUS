@@ -11,7 +11,7 @@ import type { ContentStore } from "./content/store.js";
 import type { Engine, InvocationRequest, InvocationOutcome } from "./drivers/adapter.js";
 import { failures } from "./failures.js";
 import { type Fault, Faults } from "./faults.js";
-import { identify } from "./identity/documents.js";
+import { identify, type Identity } from "./identity/documents.js";
 import { computeLock } from "./identity/lock.js";
 import type { StoppableRun } from "./interrupt.js";
 import { compareProjections, projectModel, type Projection } from "./journal/differential.js";
@@ -47,10 +47,26 @@ export function openRun(
 ): Engine {
   const identity = identify(node);
   const faults = new Faults(options.faults);
-  const run = RunDirectory.create(options.runsDir, { hooks: faults });
+  const engine = createEngine(RunDirectory.create(options.runsDir, { hooks: faults }), identity, faults, options, invoke);
+  for (const document of identity.documents.values()) engine.run.store.putJson(document);
+  storeInput(engine.run.store);
+  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock: computeLock(identity, node.path), definitions: identity.definitions });
+  return engine;
+}
+
+/**
+ * The engine for a run directory this process holds: its process groups, stop
+ * state and live state, its fault points, and with `differential` the check
+ * of the journal against the live state before every append.
+ */
+export function createEngine(
+  run: RunDirectory,
+  identity: Identity,
+  faults: Faults,
+  options: Omit<OpenOptions, "runsDir" | "faults">,
+  invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>,
+): Engine {
   run.store.onStored = () => faults.at("after-object");
-  for (const document of identity.documents.values()) run.store.putJson(document);
-  storeInput(run.store);
   const engine: Engine = {
     run,
     identity,
@@ -62,7 +78,6 @@ export function openRun(
     log: options.log ?? (() => {}),
     invoke: (request) => invoke(request, engine),
   };
-  run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: run.id, lock: computeLock(identity, node.path), definitions: identity.definitions });
   if (options.differential) {
     const validator = createValidator();
     engine.checkJournal = () => checkDifferential(engine, validator);
@@ -105,7 +120,10 @@ function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFat
 /** The journal, read back and interpreted, must give the engine's live state. Not checked while the run is stopping. */
 function checkDifferential(engine: Engine, validator: SchemaValidator): void {
   if (engine.stop.reason !== undefined) return;
-  const model = interpret(readJournal(engine.run.journalFile, validator), engine.run.store, true);
+  const read = readJournal(engine.run.journalFile, validator);
+  // Before run_started there is nothing to compare.
+  if (read.lines.length === 0) return;
+  const model = interpret(read, engine.run.store, true);
   const live: Projection = {};
   for (const [token, team] of engine.teams) live[token] = team.project();
   compareProjections(projectModel(model), live);

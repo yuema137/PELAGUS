@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { InvocationRequest } from "../src/drivers/adapter.js";
 import type { LoadedNode } from "../src/model.js";
 import { openRun } from "../src/engine.js";
 import { decide, invoke } from "../src/invoke.js";
@@ -26,20 +27,39 @@ function node(code: string, runtime?: object) {
 }
 
 /** Invokes a node as the root of a run of its own; returns the outcome and the attempts read back from the journal. */
-async function invokeAlone(loaded: LoadedNode, options: { attempts?: number; input?: unknown } = {}) {
+async function invokeAlone(loaded: LoadedNode, options: { attempts?: number; input?: unknown; prior?: InvocationRequest["prior"] } = {}) {
   const engine = openRun(loaded, { runsDir: tempDir("pelagus-runs-"), differential: true }, invoke);
-  const outcome = await invoke({ node: loaded, path: "t/n", input: options.input ?? { x: 1 }, attempts: options.attempts ?? 1, firing: null, parent: null }, engine);
+  const request = { node: loaded, path: "t/n", input: options.input ?? { x: 1 }, attempts: options.attempts ?? 1, firing: null, parent: null };
+  const outcome = await invoke(options.prior ? { ...request, prior: options.prior } : request, engine);
   engine.run.release();
   const { invocations, store } = readRun(engine.run.dir);
   return { outcome, records: invocations, store, dir: engine.run.dir };
 }
 
-async function run(code: string, options: { attempts?: number; input?: unknown; runtime?: object } = {}) {
+async function run(code: string, options: { attempts?: number; input?: unknown; runtime?: object; prior?: InvocationRequest["prior"] } = {}) {
   return invokeAlone(node(code, options.runtime), options);
 }
 
 const writeOutput = (value: string) => `import json,os; open(os.environ['PELAGUS_OUTPUT'],'w').write(json.dumps(${value}))`;
 const writeResult = (value: string) => `import json,os; open(os.path.join(os.environ['PELAGUS_WORK'],'result.json'),'w').write(json.dumps(${value}))`;
+
+describe("continuing an invocation after a resume", () => {
+  const interrupted = { state: "failed" as const, failure: { class: "interrupted", blame: "infrastructure" as const, retryable: true, counts_as_attempt: false, message: "x" } };
+  const counted = { state: "failed" as const, failure: { class: "output_invalid", blame: "node" as const, retryable: true, counts_as_attempt: true, message: "x" } };
+  const counting = (counter: string) => `open('${counter}','a').write('start\\n'); ${writeOutput("{'y': 1}")}`;
+
+  it("numbers its next attempt after the recorded ones, and an interruption uses none of the budget", async () => {
+    const counter = join(tempDir("pelagus-count-"), "n");
+    const { outcome, records } = await run(counting(counter), { attempts: 1, prior: { history: [interrupted], recorded: 1 } });
+    expect([outcome.state, records.map((r) => r.attempt), readFileSync(counter, "utf8")]).toEqual(["succeeded", [2], "start\n"]);
+  });
+
+  it("runs nothing when its recorded attempts already used the budget", async () => {
+    const counter = join(tempDir("pelagus-count-"), "n");
+    await expect(run(counting(counter), { attempts: 1, prior: { history: [counted], recorded: 1 } })).rejects.toThrow("t/n is over: its recorded attempts leave none to run");
+    expect(existsSync(counter)).toBe(false);
+  });
+});
 
 describe("program driver, real subprocess", () => {
   it("succeeds with output.json and records the attachments", async () => {

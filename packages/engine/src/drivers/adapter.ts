@@ -7,6 +7,7 @@ import type { Failure, InvocationEnded, InvocationState } from "@pelagus/spec";
 import type { Faults } from "../faults.js";
 import type { Cause } from "../firing/types.js";
 import type { Identity } from "../identity/documents.js";
+import type { EndedAttempt } from "../journal/attempts.js";
 import type { StopState } from "../interrupt.js";
 import type { LiveTeam } from "../journal/differential.js";
 import type { LoadedNode } from "../model.js";
@@ -47,6 +48,13 @@ export interface InvocationRequest {
   firing: string | null;
   /** Digest of the invocation_started entry of the team attempt this belongs to; null for the root. */
   parent: string | null;
+  /**
+   * For an invocation that continues after a resume: how its counted attempts
+   * ended (they decide whether another follows, and use the budget), and how
+   * many attempts are recorded at its path (excluded ones too), so numbering
+   * continues after them.
+   */
+  prior?: { history: EndedAttempt[]; recorded: number };
 }
 
 export interface InvocationOutcome {
@@ -88,5 +96,12 @@ export interface Engine {
 
 export interface DriverAdapter {
   kind: string;
+  /**
+   * What a resume does with an attempt of this kind that its dead engine left
+   * open: close it as interrupted and start a new attempt (a program, whose
+   * process died or is stopped), or continue it in place (a team, whose
+   * finished members stand).
+   */
+  onInterrupted: "new-attempt" | "continue";
   run(attempt: Attempt, engine: Engine): Promise<DriverReport>;
 }
