@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { gone, pidOnceWritten, readRun, removeTempDirs, sleeperTeam, tempDir } from "./fixtures.js";
@@ -28,7 +28,10 @@ describe("interrupting a run (real processes)", () => {
     engine.kill(signal);
     expect(await exited).toBe(code);
     expect(await gone(node)).toBe(true);
-    const { model, invocations } = readRun(join(runs, readdirSync(runs)[0]!));
+    const dir = join(runs, readdirSync(runs)[0]!);
+    expect(JSON.parse(readFileSync(join(dir, "run.json"), "utf8"))).toMatchObject({ status: "interrupted", node: "t" });
+    expect(readdirSync(join(dir, "records"))).toEqual(["0003-firing-t.in", "0005-invocation-t.s"]);
+    const { model, invocations } = readRun(dir);
     expect(model.state).toBe("interrupted");
     expect(model.read.lines.some((l) => l.entry.kind === "run_ended")).toBe(false);
     const stopped = invocations.filter((i) => i.failure?.class === "interrupted");

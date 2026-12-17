@@ -3,15 +3,22 @@
  * Command-line entry point:
  *   pelagus run <manifest> [--input <file>] [--runs <dir>]
  *   pelagus review <manifest>
+ *   pelagus view <run directory>
  */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfigError, InputError } from "./errors.js";
+import { JournalError } from "./journal/reader.js";
 import { review } from "./review.js";
 import { runTeam } from "./run.js";
+import { buildView } from "./view/index.js";
 
-const USAGE = "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]\n       pelagus review <manifest.yaml>";
+const USAGE = [
+  "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]",
+  "       pelagus review <manifest.yaml>",
+  "       pelagus view <run directory>",
+].join("\n");
 
 async function main(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
@@ -19,23 +26,29 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: { input: { type: "string" }, runs: { type: "string", default: "runs" }, help: { type: "boolean" } },
   });
-  const [command, manifest] = positionals;
-  if (command === "review" && manifest) return review(manifest, (line) => console.log(line));
-  if (values.help || command !== "run" || !manifest) {
+  const [command, target] = positionals;
+  if (values.help) {
     console.error(USAGE);
-    return values.help ? 0 : 2;
+    return 0;
   }
-  const input = values.input ? readInput(values.input) : {};
+  if (target && command === "review") return review(target, (line) => console.log(line));
+  if (target && command === "view") return view(target);
+  if (target && command === "run") return run(target, values.input, values.runs!);
+  console.error(USAGE);
+  return 2;
+}
+
+async function run(manifest: string, inputFile: string | undefined, runsDir: string): Promise<number> {
+  const input = inputFile ? readInput(inputFile) : {};
   if (input instanceof Error) {
     console.error(`input error: ${input.message}`);
     return 2;
   }
   try {
-    const result = await runTeam(manifest, input, { runsDir: values.runs!, log: (l) => console.log(l), exitOnSignal: true, inputFiles: process.cwd() });
+    const result = await runTeam(manifest, input, { runsDir, log: (l) => console.log(l), exitOnSignal: true, inputFiles: process.cwd() });
     console.log("");
     console.log(`run ${result.run.id}: ${result.run.status}`);
-    console.log(`run directory: ${result.dir}`);
-    console.log(`journal: ${join(result.dir, "journal.jsonl")}`);
+    printView(result.dir, result.run.output);
     if (result.run.error) console.log(`error: ${result.run.error}`);
     return result.run.status === "succeeded" ? 0 : 1;
   } catch (err) {
@@ -49,6 +62,26 @@ async function main(argv: string[]): Promise<number> {
     }
     throw err;
   }
+}
+
+/** Rebuilds a run's records/ and run.json from its journal. */
+function view(runDir: string): number {
+  try {
+    const run = buildView(resolve(runDir));
+    console.log(`run ${run.id}: ${run.status}`);
+    printView(resolve(runDir), run.output);
+    for (const note of run.notes ?? []) console.log(`note: ${note}`);
+    return 0;
+  } catch (err) {
+    if (!(err instanceof JournalError)) throw err;
+    console.error(`journal error: ${err.message}`);
+    return 2;
+  }
+}
+
+function printView(runDir: string, output: string | undefined): void {
+  console.log(`records: ${join(runDir, "records")}`);
+  if (output) console.log(`result: ${join(runDir, "records", output, "record.json")}`);
 }
 
 /** The JSON in `file`, or an error that says in one line why it cannot be used. */

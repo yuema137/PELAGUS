@@ -6,9 +6,12 @@
     "id",
     "run",
     "path",
+    "firing",
+    "hyperedge",
     "definition",
     "items",
     "admissions",
+    "programs",
     "deliveries",
     "outcome",
     "startedAt",
@@ -28,7 +31,15 @@
     },
     "path": {
       "type": "string",
-      "description": "Hyperedge path, e.g. best-of-three/keep-most-precise."
+      "description": "Firing path: the team's path and the hyperedge id, e.g. best-of-three/keep-most-precise."
+    },
+    "firing": {
+      "type": "string",
+      "description": "The firing id: a digest of the run, the path, the hyperedge digest and the entries its tails came from."
+    },
+    "hyperedge": {
+      "type": "string",
+      "description": "Digest of the hyperedge definition it fired under."
     },
     "definition": {
       "type": "object",
@@ -686,7 +697,7 @@
           },
           "record": {
             "type": "string",
-            "description": "Id of the source's invocation record."
+            "description": "Id of the record its value came from: the source's invocation record, or for input the team's."
           },
           "value": {},
           "failure": {
@@ -842,6 +853,33 @@
         "minimum": 0
       },
       "description": "Indices of the chosen units."
+    },
+    "programs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stage",
+          "output"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "validator": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "item": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output": {}
+        },
+        "additionalProperties": false
+      },
+      "description": "Each validator's verdict and each stage program's output, in the order they ran."
     },
     "deliveries": {
       "type": "array",

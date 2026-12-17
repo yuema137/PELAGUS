@@ -10,7 +10,7 @@
  * `nextAttempt` says no attempt follows, so the model and the engine agree
  * on when a retried invocation is over.
  */
-import type { FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted } from "@pelagus/spec";
+import type { EarlierDefinition, FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted } from "@pelagus/spec";
 import type { ContentStore } from "../content/store.js";
 import { nextAttempt } from "./attempts.js";
 import { Citations, type CitationIndex } from "./citations.js";
@@ -68,10 +68,18 @@ export interface RunModel {
   open: AttemptLines[];
   pending: PendingDelivery[];
   citations: CitationIndex;
+  /**
+   * Entries kept under a definition that changed and that an operator
+   * accepted when resuming, by entry digest. Filled from `control` entries;
+   * no engine of this version writes one, so it is empty.
+   */
+  earlierDefinitions: Map<string, EarlierDefinition>;
   /** The entry with this digest. */
   entry(digest: string): JournalLine | undefined;
   /** A value field of an entry part, inline or stored. */
   value(holder: object, field: string): unknown;
+  /** A JSON object of the store, checked against its digest: a definition document, a tree manifest. */
+  object(digest: string): unknown;
   /** The hyperedge document a firing cites. */
   hyperedgeOf(firing: FiringEntry): unknown;
 }
@@ -112,8 +120,10 @@ export function interpret(read: JournalRead, store: ContentStore, driving: boole
     open: [...fold.attempts.values()].filter((a) => !a.ended),
     pending: [],
     citations: fold.citations,
+    earlierDefinitions: new Map(),
     entry: (digest) => fold.byDigest.get(digest),
     value: (holder, field) => valueOf(holder, field, store),
+    object: (digest) => store.readJson(digest),
     hyperedgeOf: (firing) => store.readJson(firing.hyperedge),
   };
   for (const team of fold.teams.values()) settleInstances(team, model, store);

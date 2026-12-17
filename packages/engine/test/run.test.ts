@@ -236,6 +236,7 @@ describe("stopping a run from a library caller (abort signal, real processes)", 
     expect(Date.now() - abortedAt).toBeLessThan(2000);
     expect(await gone(sleeper)).toBe(true);
     expect(runOf(runs).model.state).toBe("interrupted");
+    expect(JSON.parse(readFileSync(join(runs, readdirSync(runs)[0]!, "run.json"), "utf8")).status).toBe("interrupted");
     expect(interruptedEnds(runs).map((i) => [i.path, i.failure])).toEqual([
       [
         "t/s",

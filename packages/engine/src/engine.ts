@@ -20,6 +20,7 @@ import type { LoadedNode } from "./model.js";
 import { createProcessGroups, type GroupFate } from "./process.js";
 import { RunDirectory } from "./run-dir.js";
 import { createValidator, type SchemaValidator } from "./validate.js";
+import { buildView } from "./view/index.js";
 
 export interface OpenOptions {
   /** Directory that receives one sub-directory per run. */
@@ -91,6 +92,12 @@ function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFat
   }
   engine.running.clear();
   engine.run.release();
+  // A signal handler exits right after this, so the view is rebuilt here; a failure must not stop the exit.
+  try {
+    buildView(engine.run.dir, false);
+  } catch (err) {
+    process.stderr.write(`the view could not be built: ${(err as Error).message}; rebuild it with pelagus view ${engine.run.dir}\n`);
+  }
 }
 
 /** The journal, read back and interpreted, must give the engine's live state. Not checked while the run is stopping. */

@@ -7,12 +7,14 @@
     "run",
     "path",
     "node",
-    "manifest",
+    "definition",
     "attempt",
+    "idempotency_key",
     "input",
     "state",
     "evidence",
     "files",
+    "logs",
     "startedAt",
     "endedAt"
   ],
@@ -30,16 +32,16 @@
     },
     "path": {
       "type": "string",
-      "description": "Node instance path, e.g. best-of-three/sim-a."
+      "description": "Invocation path, e.g. best-of-three/sim-a."
     },
     "node": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
       "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
     },
-    "manifest": {
+    "definition": {
       "type": "string",
-      "description": "Absolute path of the node manifest."
+      "description": "Digest of the node definition the attempt ran under."
     },
     "attempt": {
       "type": "integer",
@@ -48,6 +50,10 @@
     "firing": {
       "type": "string",
       "description": "Id of the firing record whose delivery caused this invocation."
+    },
+    "idempotency_key": {
+      "type": "string",
+      "description": "The same for every attempt of the same work: firing, path and node definition."
     },
     "input": {},
     "state": {
@@ -158,7 +164,14 @@
       "items": {
         "type": "string"
       },
-      "description": "Attachment paths relative to the record directory."
+      "description": "Attachment paths relative to the record directory; each is a link to the stored file."
+    },
+    "logs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Log files relative to the record directory (stdout.log, stderr.log); empty logs are not kept."
     },
     "startedAt": {
       "type": "string",
