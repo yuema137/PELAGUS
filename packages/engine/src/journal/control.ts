@@ -54,6 +54,8 @@ export class ControlFold {
   readonly inForce: Definitions;
   /** Every digest ever in force at a definition path. */
   readonly everInForce = new Map<string, Set<string>>();
+  /** The journal line since which the digest in force at a definition (`<kind> <path>`) is in force: 1, or the control entry that put it there. */
+  private readonly since = new Map<string, number>();
   /** Excluded entries: the digest of the control entry that excluded each. */
   readonly excluded = new Map<string, string>();
   /** Marked entries: kept under a definition the operator accepted. */
@@ -65,6 +67,11 @@ export class ControlFold {
     const d = started.definitions;
     this.inForce = { nodes: { ...d.nodes }, hyperedges: { ...d.hyperedges }, teams: { ...d.teams }, labels: d.labels };
     for (const [, key] of DEFINITION_KINDS) for (const [path, digest] of Object.entries(d[key])) this.remember(path, digest);
+  }
+
+  /** The journal line since which the definition of `kind` at `path` has its digest in force. */
+  inForceSince(kind: DefinitionKind, path: string): number {
+    return this.since.get(`${kind} ${path}`) ?? 1;
   }
 
   /** The own definition in force now for the team at `path`. */
@@ -89,7 +96,7 @@ export class ControlFold {
     const changed = this.kinds(control.changed, line);
     this.exclude(rerun, line.digest);
     this.mark(accepted, line.digest);
-    for (const pairs of [rerun, accepted, changed]) for (const { kind, path, pair } of pairs) this.putInForce(kind, path, pair[1]);
+    for (const pairs of [rerun, accepted, changed]) for (const { kind, path, pair } of pairs) this.putInForce(kind, path, pair[1], line.line);
   }
 
   /** Each pair with the kind of definition whose digest in force is its old one. */
@@ -101,9 +108,10 @@ export class ControlFold {
     });
   }
 
-  private putInForce(kind: DefinitionKind, path: string, digest: string): void {
+  private putInForce(kind: DefinitionKind, path: string, digest: string, line: number): void {
     const key = DEFINITION_KINDS.find(([k]) => k === kind)![1];
     this.inForce[key][path] = digest;
+    this.since.set(`${kind} ${path}`, line);
     this.remember(path, digest);
   }
 

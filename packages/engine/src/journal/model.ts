@@ -18,6 +18,7 @@
 import type { EarlierDefinition, FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted, StoredValue } from "@pelagus/spec";
 import type { ContentStore } from "../content/store.js";
 import type { Definitions } from "../identity/documents.js";
+import type { DefinitionKind } from "../identity/lock.js";
 import { type EndedAttempt, nextAttempt } from "./attempts.js";
 import { Citations, type CitationIndex } from "./citations.js";
 import { ControlFold, type DefinitionUse } from "./control.js";
@@ -87,6 +88,8 @@ export interface RunModel {
   inForce: Definitions;
   /** Every digest ever in force at each definition path. */
   everInForce: Map<string, Set<string>>;
+  /** The journal line since which the digest in force at a definition is in force: 1 (run_started), or the control entry that put it there. */
+  inForceSince(kind: DefinitionKind, path: string): number;
   /** The definition each entry was produced under (attempts' starts and firings), by entry digest. */
   producedUnder: Map<string, DefinitionUse>;
   /** Entries a resume ran again: by entry digest, the digest of the control entry from which they no longer count. */
@@ -160,6 +163,7 @@ export function interpret(read: JournalRead, store: ContentStore, driving: boole
     epoch: control.epoch,
     inForce: control.inForce,
     everInForce: control.everInForce,
+    inForceSince: (kind, path) => control.inForceSince(kind, path),
     producedUnder: fold.producedUnder,
     excluded: control.excluded,
     earlierDefinitions: control.marks,

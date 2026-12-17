@@ -54,9 +54,11 @@ describe("the resume rule", () => {
     expect(decide(modelOf(j), (defs) => (defs.hyperedges[KEEP] = N1)).refusal).toBe(
       [
         "resume refused: a definition changed that finished work depends on.",
-        `  hyperedge ${KEEP} ${d.hyperedge} -> ${N1}`,
+        `  hyperedge ${KEEP}`,
+        `    in force: ${d.hyperedge} (since journal line 1)`,
+        `    now:      ${N1}`,
         "    produced under it: journal line 10",
-        "Restore the recorded definition to continue this run, resume with --rerun-changed",
+        "Restore the definition in force to continue this run, resume with --rerun-changed",
         `to run again everything that depends on it, or resume with --accept-changed ${KEEP}`,
         "to keep the finished work as it is.",
       ].join("\n"),
@@ -87,7 +89,16 @@ describe("the resume rule", () => {
     const refusal = decide(modelOf(j), (defs) => {
       for (const sim of ["sim-a", "sim-b", "sim-c"]) defs.nodes[`best-of-three/${sim}`] = N1;
     }, { acceptChanged: ["best-of-three/sim-a"] }).refusal!;
-    expect(refusal.split("\n").slice(1, 5)).toEqual([`  node best-of-three/sim-b ${d.leaf} -> ${N1}`, "    produced under it: journal line 6", `  node best-of-three/sim-c ${d.leaf} -> ${N1}`, "    produced under it: journal line 8"]);
+    expect(refusal.split("\n").slice(1, 9)).toEqual([
+      "  node best-of-three/sim-b",
+      `    in force: ${d.leaf} (since journal line 1)`,
+      `    now:      ${N1}`,
+      "    produced under it: journal line 6",
+      "  node best-of-three/sim-c",
+      `    in force: ${d.leaf} (since journal line 1)`,
+      `    now:      ${N1}`,
+      "    produced under it: journal line 8",
+    ]);
   });
 
   it("notes a named path that nothing was produced under, and refuses one that did not change, has an attempt segment or is not in the team", () => {
@@ -132,16 +143,39 @@ describe("the resume rule", () => {
     const s = j.append(started({ path: "best-of-three/sim-a", attempt: 2, node: leaf1, parent: lines[1]!, firing: id(1) })); // 14
     j.append(ended({ path: "best-of-three/sim-a", attempt: 2, started: s, output: { uncertainty: 1 } })); // 15
     const model = modelOf(j);
-    const atN2 = decide(model, (defs) => (defs.nodes["best-of-three/sim-a"] = N2)).refusal!;
-    expect(atN2.split("\n").slice(1, 3)).toEqual([`  node best-of-three/sim-a ${leaf1} -> ${N2}`, "    produced under it: journal lines 4, 14"]);
+    // Line 14 was produced under the definition in force (accepted at line 13), line 4 under the run's first one and kept.
+    expect(decide(model, (defs) => (defs.nodes["best-of-three/sim-a"] = N2)).refusal).toBe(
+      [
+        "resume refused: a definition changed that finished work depends on.",
+        "  node best-of-three/sim-a",
+        `    in force: ${leaf1} (since journal line 13)`,
+        `    now:      ${N2}`,
+        "    produced under it: journal line 14",
+        "    kept under it: journal line 4",
+        "Restore the definition in force to continue this run, resume with --rerun-changed",
+        "to run again everything that depends on it, or resume with --accept-changed best-of-three/sim-a",
+        "to keep the finished work as it is.",
+      ].join("\n"),
+    );
     expect(decide(model, (defs) => (defs.nodes["best-of-three/sim-a"] = leaf1))).toEqual(nothing);
   });
 
   it("counts work produced under the first digest after a later control put another in force", () => {
     const { j, d } = throughSummarize();
     j.append(control({ accepted: { "best-of-three/sim-c": { old: d.leaf, new: N1 } } }));
-    const refusal = decide(modelOf(j), (defs) => (defs.nodes["best-of-three/sim-c"] = N3)).refusal!;
-    expect(refusal.split("\n").slice(1, 3)).toEqual([`  node best-of-three/sim-c ${N1} -> ${N3}`, "    produced under it: journal line 8"]);
+    // Nothing was produced under N1 (in force since the control at line 13); line 8 was produced under the first digest and kept.
+    expect(decide(modelOf(j), (defs) => (defs.nodes["best-of-three/sim-c"] = N3)).refusal).toBe(
+      [
+        "resume refused: a definition changed that finished work depends on.",
+        "  node best-of-three/sim-c",
+        `    in force: ${N1} (since journal line 13)`,
+        `    now:      ${N3}`,
+        "    kept under it: journal line 8",
+        "Restore the definition in force to continue this run, resume with --rerun-changed",
+        "to run again everything that depends on it, or resume with --accept-changed best-of-three/sim-c",
+        "to keep the finished work as it is.",
+      ].join("\n"),
+    );
   });
 
   it("refuses when a hyperedge and a node instance of the same path both changed", () => {

@@ -68,12 +68,12 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
   const changes = diff.changed.filter((c) => !(c.kind === "node" && Object.hasOwn(current.definitions.teams, c.path)));
   const named = namedPathsProblem(options.acceptChanged, changes, current.definitions);
   if (named) return refuse(`resume refused: ${named}`);
-  const unresolved: { change: Change; citing: number[] }[] = [];
+  const unresolved: { change: Change; citing: Citing }[] = [];
   for (const change of changes) {
     const citing = citingLines(model, change);
     const pair: [string, string] = [change.old, change.new];
     const accept = options.acceptChanged.includes(change.path);
-    if (citing.length === 0) {
+    if (citing.produced.length + citing.kept.length === 0) {
       decision.changed[change.path] = pair;
       if (accept) decision.notes.push(`--accept-changed was not needed for ${change.path}: nothing finished was produced under its earlier definition`);
     } else if (accept) decision.accepted[change.path] = { old: change.old, new: change.new, note: ACCEPTED_NOTE };
@@ -81,7 +81,7 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
     else unresolved.push({ change, citing });
   }
   for (const label of diff.labels) decision.notes.push(`the label of ${label.path} changed (labels are in no digest): ${JSON.stringify(label.old)} -> ${JSON.stringify(label.new)}`);
-  if (unresolved.length > 0) return refuse(citedRefusal(unresolved));
+  if (unresolved.length > 0) return refuse(citedRefusal(unresolved, model));
   return decision;
 }
 
@@ -98,29 +98,51 @@ function namedPathsProblem(paths: string[], changes: Change[], current: Definiti
   return undefined;
 }
 
-/** The counted entries produced under a digest that was ever in force at the change's path. */
-function citingLines(model: RunModel, change: Change): number[] {
-  const ever = model.everInForce.get(change.path) ?? new Set();
-  const lines: number[] = [];
-  for (const [digest, use] of model.producedUnder) {
-    if (use.kind === change.kind && use.path === change.path && ever.has(use.digest) && !model.excluded.has(digest)) lines.push(model.entry(digest)!.line);
-  }
-  return lines.sort((a, b) => a - b);
+/**
+ * The counted entries that depend on a changed definition: those produced
+ * under the digest in force, and those produced under an earlier digest and
+ * kept (on the operator's word, at an earlier resume).
+ */
+interface Citing {
+  produced: number[];
+  kept: number[];
 }
 
-/** Names each changed definition, the lines produced under it, and the three ways on. */
-function citedRefusal(unresolved: { change: Change; citing: number[] }[]): string {
-  const described = unresolved.map(({ change, citing }) => {
-    const shown = citing.slice(0, NAMED_CITATIONS).join(", ");
-    const more = citing.length > NAMED_CITATIONS ? ` and ${citing.length - NAMED_CITATIONS} more` : "";
-    return `  ${change.kind} ${change.path} ${change.old} -> ${change.new}\n    produced under it: journal line${citing.length > 1 ? "s" : ""} ${shown}${more}`;
-  });
+function citingLines(model: RunModel, change: Change): Citing {
+  const ever = model.everInForce.get(change.path) ?? new Set();
+  const citing: Citing = { produced: [], kept: [] };
+  for (const [digest, use] of model.producedUnder) {
+    if (use.kind !== change.kind || use.path !== change.path || !ever.has(use.digest) || model.excluded.has(digest)) continue;
+    (use.digest === change.old ? citing.produced : citing.kept).push(model.entry(digest)!.line);
+  }
+  citing.produced.sort((a, b) => a - b);
+  citing.kept.sort((a, b) => a - b);
+  return citing;
+}
+
+/** Names each changed definition (in force since which line, and now), the lines that depend on it, and the three ways on. */
+function citedRefusal(unresolved: { change: Change; citing: Citing }[], model: RunModel): string {
+  const described = unresolved.flatMap(({ change, citing }) => [
+    `  ${change.kind} ${change.path}`,
+    `    in force: ${change.old} (since journal line ${model.inForceSince(change.kind, change.path)})`,
+    `    now:      ${change.new}`,
+    ...linesLine("produced under it", citing.produced),
+    ...linesLine("kept under it", citing.kept),
+  ]);
   const accept = unresolved.map(({ change }) => `--accept-changed ${change.path}`).join(" ");
   return [
     "resume refused: a definition changed that finished work depends on.",
     ...described,
-    "Restore the recorded definition to continue this run, resume with --rerun-changed",
+    "Restore the definition in force to continue this run, resume with --rerun-changed",
     `to run again everything that depends on it, or resume with ${accept}`,
     "to keep the finished work as it is.",
   ].join("\n");
+}
+
+/** `    <what>: journal line(s) ...`, with at most a few lines named; nothing when there are none. */
+function linesLine(what: string, lines: number[]): string[] {
+  if (lines.length === 0) return [];
+  const shown = lines.slice(0, NAMED_CITATIONS).join(", ");
+  const more = lines.length > NAMED_CITATIONS ? ` and ${lines.length - NAMED_CITATIONS} more` : "";
+  return [`    ${what}: journal line${lines.length > 1 ? "s" : ""} ${shown}${more}`];
 }

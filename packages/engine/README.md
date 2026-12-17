@@ -196,21 +196,27 @@ journal; `epoch` counts the engine processes that drove the run.
 ### After an edit
 
 If you changed the team, its nodes or their programs since the run started,
-resume compares what it would run now with what the run ran under. A change
-that nothing finished depends on is taken, and recorded. A change that
-finished work depends on refuses the resume and says what changed and which
-journal lines were produced under it:
+resume compares what it would run now with the definitions in force for the
+run: the ones it started with, as earlier resumes changed them. A change that
+nothing finished depends on is taken, and recorded. A change that finished
+work depends on refuses the resume and says what changed, since which journal
+line the definition is in force, and which journal lines depend on it:
 
 ```text
 resume refused: a definition changed that finished work depends on.
-  hyperedge best-of-three/keep-most-precise sha256:… -> sha256:…
+  hyperedge best-of-three/keep-most-precise
+    in force: sha256:80ec9150… (since journal line 1)
+    now:      sha256:e4023d66…
     produced under it: journal line 10
-Restore the recorded definition to continue this run, resume with --rerun-changed
+Restore the definition in force to continue this run, resume with --rerun-changed
 to run again everything that depends on it, or resume with --accept-changed best-of-three/keep-most-precise
 to keep the finished work as it is.
 ```
 
-There are three ways on: put the definition back; `--rerun-changed`, which
+Lines listed as `kept under it` were produced under an earlier definition and
+kept at an earlier resume.
+
+There are three ways on: put back the definition in force; `--rerun-changed`, which
 runs again what was produced under the old definition and everything that
 depends on it (the earlier records stay, marked `excluded_by`); or
 `--accept-changed <path>` for each changed path you name, which keeps the

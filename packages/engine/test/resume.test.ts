@@ -165,10 +165,15 @@ describe("resuming the example (real processes)", () => {
     const before = readFileSync(join(dir, "journal.jsonl"));
     const refused = spawnSync("node", [cli, "resume", dir], { encoding: "utf8" });
     expect(refused.status).toBe(2);
-    expect(refused.stderr.split("\n").slice(0, 3)).toEqual([
+    expect(refused.stderr.split("\n").slice(0, 8)).toEqual([
       "resume refused: a definition changed that finished work depends on.",
-      expect.stringMatching(/^ {2}hyperedge best-of-three\/keep-most-precise sha256:[0-9a-f]{64} -> sha256:[0-9a-f]{64}$/),
+      "  hyperedge best-of-three/keep-most-precise",
+      expect.stringMatching(/^ {4}in force: sha256:[0-9a-f]{64} \(since journal line 1\)$/),
+      expect.stringMatching(/^ {4}now: {6}sha256:[0-9a-f]{64}$/),
       "    produced under it: journal line 10",
+      "Restore the definition in force to continue this run, resume with --rerun-changed",
+      "to run again everything that depends on it, or resume with --accept-changed best-of-three/keep-most-precise",
+      "to keep the finished work as it is.",
     ]);
     expect(readFileSync(join(dir, "journal.jsonl")).equals(before)).toBe(true);
     expect(existsSync(join(dir, "lock"))).toBe(false);
