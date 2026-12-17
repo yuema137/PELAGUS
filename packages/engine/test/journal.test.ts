@@ -7,7 +7,7 @@ import { readJournal } from "../src/journal/reader.js";
 import { JournalWriter, setAsideFinalLine } from "../src/journal/writer.js";
 import { createValidator } from "../src/validate.js";
 import { removeTempDirs, tempDir } from "./fixtures.js";
-import { AT, ended, journalDir, runStarted, started, ZERO } from "./journal-fixtures.js";
+import { AT, control, ended, journalDir, runStarted, started, ZERO } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -152,6 +152,26 @@ describe("entries this engine reads but does not write", () => {
     append({ kind: "journal_repaired", at: AT, after_seq: 1, dropped: ZERO, dropped_bytes: 6, shape: "cut" });
     append({ kind: "control", at: AT, verb: "resume", epoch: 2, changed: { "t/a": [ZERO, ZERO] }, accepted: {}, notes: [], rerun_changed: false, assume_stopped: false });
     expect(read(file).lines.map((l) => l.entry.kind)).toEqual(["run_started", "journal_repaired", "control"]);
+  });
+});
+
+describe("a resume's control entry", () => {
+  const withRerun = (rerun: Record<string, string[]>, rerunChanged: boolean) => ({ ...control({ rerun }), rerun_changed: rerunChanged, seq: 2, prev: digestOfBytes(fourLines()[0]!) });
+
+  it("is refused when rerun_changed does not say exactly whether rerun names a definition", () => {
+    const first = fourLines()[0]!;
+    for (const bad of [withRerun({}, true), withRerun({ "t/a": [ZERO, ZERO] }, false)]) {
+      expect(() => read(journalOf(first, canonicalJson(bad), first))).toThrow("line 2 is not a valid entry: its rerun_changed must say exactly whether rerun names a definition");
+    }
+    expect(read(journalOf(first, canonicalJson(withRerun({ "t/a": [ZERO, ZERO] }, true)))).lines).toHaveLength(2);
+  });
+
+  it("is refused by the entry types of the first engine of this format, which do not know rerun", () => {
+    // The schema that engine exported, frozen: its reader refuses an unknown field as written by a newer engine.
+    const v1 = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/journal-entry-v1.schema.json"), "utf8")) as { anyOf: { properties: { kind: { const: string } } }[] };
+    const controlV1 = v1.anyOf.find((s) => s.properties.kind.const === "control")!;
+    const unknown = validator.errors(controlV1, withRerun({}, false)).filter((e) => e.keyword === "additionalProperties").map((e) => e.params);
+    expect(unknown).toEqual([{ additionalProperty: "rerun" }]);
   });
 });
 

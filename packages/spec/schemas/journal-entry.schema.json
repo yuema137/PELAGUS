@@ -1270,6 +1270,23 @@
           },
           "description": "Changed definitions the operator named to keep finished work under."
         },
+        "rerun": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "sha256: followed by 64 lowercase hex digits."
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "Old and new digest."
+            }
+          },
+          "description": "Changed definitions that finished work cites and that are run again (--rerun-changed): from this entry on, every entry produced under an earlier definition at that path, and everything that depends on it, is excluded. Written on every control entry, empty when nothing is run again, so an engine that cannot apply it refuses the journal. Absent: nothing is run again."
+        },
         "notes": {
           "type": "array",
           "items": {
@@ -1277,14 +1294,15 @@
           }
         },
         "rerun_changed": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Exactly whether rerun is not empty."
         },
         "assume_stopped": {
           "type": "boolean"
         }
       },
       "additionalProperties": false,
-      "description": "An operator request. Read by this engine; written by resume."
+      "description": "An operator request. Written by resume, one per resume; the run model applies it."
     },
     {
       "type": "object",

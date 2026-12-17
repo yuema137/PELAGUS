@@ -1,49 +1,17 @@
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { ContentStore } from "../src/content/store.js";
 import { nextAttempt } from "../src/journal/attempts.js";
 import { compareProjections, DifferentialMismatch } from "../src/journal/differential.js";
 import { interpret } from "../src/journal/model.js";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
 import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
-import { ended, failure, firing, journalDir, runStarted, started } from "./journal-fixtures.js";
+import { control, documents, ended, example, failure, firing, id, journalDir, runStarted, started, throughSummarize, ZERO } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
 
 const validator = createValidator();
-
-/** Definition documents the model reads: which nodes are teams, and each team's attempts. */
-function documents(store: ContentStore, teams: Record<string, Record<string, number>>) {
-  const team = store.putJson({ format: "pelagus-team-node/1", structure: "s", implementations: "i" }).digest;
-  const leaf = store.putJson({ format: "pelagus-node/1", interface: "i", implementation: "m" }).digest;
-  const own = Object.fromEntries(
-    Object.entries(teams).map(([path, attempts]) => [path, store.putJson({ instances: Object.fromEntries(Object.entries(attempts).map(([id, a]) => [id, { attempts: a }])) }).digest]),
-  );
-  const hyperedge = store.putJson({ format: "pelagus-hyperedge/1" }).digest;
-  return { team, leaf, own, hyperedge };
-}
-
-const id = (n: number) => `sha256:${String(n).padStart(64, "f")}`;
-
-/** The first ten lines of the example's journal, with the given ending for sim-b. */
-function example() {
-  const j = journalDir();
-  const d = documents(j.store, { "best-of-three": { "sim-a": 1, "sim-b": 1, "sim-c": 1, summarize: 1 } });
-  const files = j.store.putJson({ format: "pelagus-tree/1", entries: {} }).digest;
-  const lines: string[] = [];
-  const add = (e: Parameters<typeof j.append>[0]) => lines.push(j.append(e));
-  add(runStarted({ teams: d.own }));
-  add(started({ path: "best-of-three", node: d.team, input: { samples: 400, truth: 5 } }));
-  const team = lines[1]!;
-  add(firing({ id: id(1), path: "best-of-three/hand-out", parent: team, hyperedge: d.hyperedge, items: [{ index: 0, instance: "input", optional: false, state: "succeeded", record: team, value: {} }], heads: ["sim-a", "sim-b", "sim-c"] }));
-  const sim = (name: string) => started({ path: `best-of-three/${name}`, node: d.leaf, parent: team, firing: id(1) });
-  add(sim("sim-a"));
-  add({ ...ended({ path: "best-of-three/sim-a", started: lines[3]!, output: { uncertainty: 0.094547 } }), files: { $content: files, media_type: "inode/directory", bytes: 0, name: "files" } });
-  add(sim("sim-b"));
-  return { j, d, lines, team, files, add, sim };
-}
 
 describe("the run model", () => {
   it("of a journal cut while sim-b runs: hand-out fired, sim-a succeeded, sim-b open, sim-c pending", () => {
@@ -127,6 +95,87 @@ describe("the run model", () => {
     j.append(runStarted());
     j.append(ended({ path: "t", started: id(9) }));
     expect(() => interpret(readJournal(j.file, validator), j.store, false)).toThrow("journal.jsonl line 2 ends an attempt that never started");
+  });
+});
+
+const N1 = `sha256:${"1".repeat(64)}`;
+const N2 = `sha256:${"2".repeat(64)}`;
+
+describe("a resume's control entry in the run model", () => {
+  it("with rerun excludes the firing produced under the old hyperedge and everything that depends on it", () => {
+    const { j, lines, d } = throughSummarize();
+    const c = j.append(control({ rerun: { "best-of-three/keep-most-precise": [d.hyperedge, N1] } }));
+    const model = interpret(readJournal(j.file, validator), j.store, false);
+    expect([...model.excluded]).toEqual([lines[9], lines[10], lines[11]].map((digest) => [digest, c]));
+    const team = model.teams.get(lines[1]!)!;
+    expect([...team.firings.keys()]).toEqual(["hand-out"]);
+    expect([...team.instances.keys()].sort()).toEqual(["sim-a", "sim-b", "sim-c"]);
+    expect(model.pending).toEqual([]);
+    expect([model.epoch, model.inForce.hyperedges["best-of-three/keep-most-precise"], [...model.everInForce.get("best-of-three/keep-most-precise")!]]).toEqual([2, N1, [d.hyperedge, N1]]);
+    expect(model.earlierDefinitions.size).toBe(0);
+  });
+
+  it("with accepted marks what was produced under the old definition and excludes nothing", () => {
+    const { j, lines, d } = throughSummarize();
+    const c = j.append(control({ accepted: { "best-of-three/keep-most-precise": { old: d.hyperedge, new: N1 } } }));
+    const model = interpret(readJournal(j.file, validator), j.store, false);
+    expect(model.excluded.size).toBe(0);
+    expect([...model.earlierDefinitions]).toEqual([[lines[9], { path: "best-of-three/keep-most-precise", old: d.hyperedge, new: N1, control: c }]]);
+    expect([...model.teams.get(lines[1]!)!.firings.keys()]).toEqual(["hand-out", "keep-most-precise"]);
+  });
+
+  it("with an accepted node marks each attempt's start and end, and the mark names the digest it was produced under", () => {
+    const { j, lines, d } = throughSummarize();
+    const c1 = j.append(control({ accepted: { "best-of-three/sim-a": { old: d.leaf, new: N1 } } }));
+    const c2 = j.append(control({ epoch: 3, accepted: { "best-of-three/sim-a": { old: N1, new: N2 } } }));
+    const model = interpret(readJournal(j.file, validator), j.store, false);
+    const mark = { path: "best-of-three/sim-a", old: d.leaf, new: N2, control: c2 };
+    expect([...model.earlierDefinitions]).toEqual([[lines[3], mark], [lines[4], mark]]);
+    expect([model.epoch, model.inForce.nodes["best-of-three/sim-a"], [...model.everInForce.get("best-of-three/sim-a")!]]).toEqual([3, N2, [d.leaf, N1, N2]]);
+    expect(c1).not.toBe(c2);
+  });
+
+  it("puts each change in force in journal order, and a later rerun reaches only what was produced under an earlier digest", () => {
+    const { j, lines, d } = throughSummarize();
+    j.append(control({ changed: { "best-of-three/hand-back": [d.hyperedge, N1] } }));
+    // hand-back fires under N1 after the first resume.
+    const back = j.append(firing({ id: id(3), path: "best-of-three/hand-back", parent: lines[1]!, hyperedge: N1, heads: ["output"] }));
+    let model = interpret(readJournal(j.file, validator), j.store, false);
+    expect([model.inForce.hyperedges["best-of-three/hand-back"], model.excluded.size]).toEqual([N1, 0]);
+    const c = j.append(control({ epoch: 3, rerun: { "best-of-three/hand-back": [N1, N2] } }));
+    model = interpret(readJournal(j.file, validator), j.store, false);
+    expect([...model.excluded]).toEqual([[back, c]]);
+    expect(model.inForce.hyperedges["best-of-three/hand-back"]).toBe(N2);
+  });
+
+  it("refuses a control entry whose old digest is not the definition in force", () => {
+    const { j } = throughSummarize();
+    j.append(control({ changed: { "best-of-three/sim-a": [ZERO, N1] } }));
+    expect(() => interpret(readJournal(j.file, validator), j.store, false)).toThrow(`journal.jsonl line 13 records best-of-three/sim-a as changed from ${ZERO}, which is not the definition in force there`);
+  });
+
+  it("excludes a nested team attempt that ended whole when a member of it is run again, and what used its output", () => {
+    const j = journalDir();
+    const d = documents(j.store, { t: { sub: 1 }, "t/sub": { w: 1 } });
+    const lines: string[] = [];
+    const add = (e: Parameters<typeof j.append>[0]) => lines.push(j.append(e));
+    add(runStarted({ teams: d.own, nodes: { "t/sub/w": d.leaf }, hyperedges: { "t/in": d.hyperedge, "t/out": d.hyperedge, "t/sub/in": d.hyperedge, "t/sub/out": d.hyperedge } })); // 1
+    add(started({ path: "t", node: d.team })); // 2
+    add(firing({ id: id(3), path: "t/in", parent: lines[1]!, hyperedge: d.hyperedge, heads: ["sub"] })); // 3
+    add(started({ path: "t/sub", node: d.team, parent: lines[1]!, firing: id(3) })); // 4
+    add(firing({ id: id(5), path: "t/sub/in", parent: lines[3]!, hyperedge: d.hyperedge, heads: ["w"] })); // 5
+    add(started({ path: "t/sub/w", node: d.leaf, parent: lines[3]!, firing: id(5) })); // 6
+    add(ended({ path: "t/sub/w", started: lines[5]!, output: { x: 1 } })); // 7
+    add(firing({ id: id(8), path: "t/sub/out", parent: lines[3]!, hyperedge: d.hyperedge, heads: ["output"], value: { x: 1 } })); // 8
+    add(ended({ path: "t/sub", started: lines[3]!, output: { x: 1 } })); // 9
+    const item = { index: 0, instance: "sub", optional: false, state: "succeeded", record: lines[8]! };
+    add(firing({ id: id(10), path: "t/out", parent: lines[1]!, hyperedge: d.hyperedge, items: [item], heads: ["output"], value: { x: 1 } })); // 10
+    const c = j.append(control({ rerun: { "t/sub/w": [d.leaf, N1] } }));
+    const model = interpret(readJournal(j.file, validator), j.store, false);
+    expect([...model.excluded.keys()].map((digest) => model.entry(digest)!.line).sort((a, b) => a - b)).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    expect(new Set(model.excluded.values())).toEqual(new Set([c]));
+    expect([...model.teams.keys()]).toEqual([lines[1]]);
+    expect(model.pending.map((p) => p.path)).toEqual(["t/sub"]);
   });
 });
 

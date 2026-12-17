@@ -3,7 +3,9 @@
  * record per ended attempt, one firing record per firing, and the run
  * record. A record's number is the journal line that completed it, so
  * `0010-firing-best-of-three.keep-most-precise` is line 10. Values are shown
- * resolved, attachments and logs as links to the stored files. Nothing here
+ * resolved, attachments and logs as links to the stored files. A record a
+ * resume ran again carries `excluded_by`; one kept under a definition the
+ * operator accepted carries `produced_under_earlier_definition`. Nothing here
  * reads anything but the journal (through the model) and the store.
  */
 import type { ContentReference, FiringEntry, FiringRecord, InvocationRecord, Item, RunRecord } from "@pelagus/spec";
@@ -68,6 +70,7 @@ function invocationRecord(attempt: AttemptLines, model: RunModel, ids: RecordIds
   const logs = [ended.logs.stdout, ended.logs.stderr].filter((log): log is ContentReference => log !== null);
   const output = model.value(ended, "output");
   const mark = model.earlierDefinitions.get(attempt.ended!.digest);
+  const excludedBy = model.excluded.get(attempt.started.digest);
   const record: InvocationRecord = {
     kind: "invocation",
     id,
@@ -88,6 +91,7 @@ function invocationRecord(attempt: AttemptLines, model: RunModel, ids: RecordIds
     startedAt: started.at,
     endedAt: ended.at,
     ...(mark ? { produced_under_earlier_definition: mark } : {}),
+    ...(excludedBy ? { excluded_by: excludedBy } : {}),
   };
   return { id, record, dirs: files.dirs, links: [...files.links, ...logs.map((log) => ({ path: log.name!, object: log.$content }))] };
 }
@@ -105,6 +109,7 @@ function firingRecord(line: Line<FiringEntry>, model: RunModel, ids: RecordIds):
   const entry = line.entry;
   const id = ids.ofFiring.get(entry.id)!;
   const mark = model.earlierDefinitions.get(line.digest);
+  const excludedBy = model.excluded.get(line.digest);
   const record: FiringRecord = {
     kind: "firing",
     id,
@@ -124,6 +129,7 @@ function firingRecord(line: Line<FiringEntry>, model: RunModel, ids: RecordIds):
     startedAt: entry.started_at,
     endedAt: entry.at,
     ...(mark ? { produced_under_earlier_definition: mark } : {}),
+    ...(excludedBy ? { excluded_by: excludedBy } : {}),
   };
   return { id, record, dirs: [], links: [] };
 }

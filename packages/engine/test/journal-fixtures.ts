@@ -12,7 +12,7 @@ import { tempDir } from "./fixtures.js";
 export const ZERO = `sha256:${"0".repeat(64)}`;
 export const AT = "2026-12-16T00:00:00.000Z";
 
-export function runStarted(definitions: { teams?: Record<string, string> } = {}): Unplaced {
+export function runStarted(definitions: { teams?: Record<string, string>; nodes?: Record<string, string>; hyperedges?: Record<string, string> } = {}): Unplaced {
   return {
     kind: "run_started",
     at: AT,
@@ -23,7 +23,7 @@ export function runStarted(definitions: { teams?: Record<string, string> } = {})
       definitions: { team: ZERO, implementations: ZERO },
       recorded: { engine: "0.0.0", host: "h", manifest: "/m", node: "v24", platform: "linux-x64" },
     },
-    definitions: { nodes: {}, hyperedges: {}, teams: definitions.teams ?? {}, labels: {} },
+    definitions: { nodes: definitions.nodes ?? {}, hyperedges: definitions.hyperedges ?? {}, teams: definitions.teams ?? {}, labels: {} },
   };
 }
 
@@ -77,3 +77,58 @@ export function journalDir() {
   const writer = JournalWriter.create(file);
   return { dir, file, store, append: (entry: Unplaced) => writer.append(entry).digest };
 }
+
+/** A resume's control entry; `rerun_changed` follows `rerun`. */
+export function control(fields: { epoch?: number; changed?: Record<string, string[]>; accepted?: Record<string, { old: string; new: string }>; rerun?: Record<string, string[]> } = {}): Unplaced {
+  const accepted = Object.fromEntries(Object.entries(fields.accepted ?? {}).map(([p, a]) => [p, { ...a, note: "accepted without re-running" }]));
+  const rerun = fields.rerun ?? {};
+  return { kind: "control", at: AT, verb: "resume", epoch: fields.epoch ?? 2, changed: fields.changed ?? {}, accepted, rerun, notes: [], rerun_changed: Object.keys(rerun).length > 0, assume_stopped: false };
+}
+
+/** Definition documents the model reads: which nodes are teams, and each team's attempts. */
+export function documents(store: ContentStore, teams: Record<string, Record<string, number>>) {
+  const team = store.putJson({ format: "pelagus-team-node/1", structure: "s", implementations: "i" }).digest;
+  const leaf = store.putJson({ format: "pelagus-node/1", interface: "i", implementation: "m" }).digest;
+  const own = Object.fromEntries(
+    Object.entries(teams).map(([path, attempts]) => [path, store.putJson({ instances: Object.fromEntries(Object.entries(attempts).map(([id, a]) => [id, { attempts: a }])) }).digest]),
+  );
+  const hyperedge = store.putJson({ format: "pelagus-hyperedge/1" }).digest;
+  return { team, leaf, own, hyperedge };
+}
+
+export const id = (n: number) => `sha256:${String(n).padStart(64, "f")}`;
+
+/** The first ten lines of the example's journal, with the given ending for sim-b. */
+export function example() {
+  const j = journalDir();
+  const d = documents(j.store, { "best-of-three": { "sim-a": 1, "sim-b": 1, "sim-c": 1, summarize: 1 } });
+  const files = j.store.putJson({ format: "pelagus-tree/1", entries: {} }).digest;
+  const lines: string[] = [];
+  const add = (e: Parameters<typeof j.append>[0]) => lines.push(j.append(e));
+  const leaves = Object.fromEntries(["sim-a", "sim-b", "sim-c", "summarize"].map((n) => [`best-of-three/${n}`, d.leaf]));
+  const hyperedges = Object.fromEntries(["hand-out", "keep-most-precise", "hand-back"].map((h) => [`best-of-three/${h}`, d.hyperedge]));
+  add(runStarted({ teams: d.own, nodes: { "best-of-three": d.team, ...leaves }, hyperedges }));
+  add(started({ path: "best-of-three", node: d.team, input: { samples: 400, truth: 5 } }));
+  const team = lines[1]!;
+  add(firing({ id: id(1), path: "best-of-three/hand-out", parent: team, hyperedge: d.hyperedge, items: [{ index: 0, instance: "input", optional: false, state: "succeeded", record: team, value: {} }], heads: ["sim-a", "sim-b", "sim-c"] }));
+  const sim = (name: string) => started({ path: `best-of-three/${name}`, node: d.leaf, parent: team, firing: id(1) });
+  add(sim("sim-a"));
+  add({ ...ended({ path: "best-of-three/sim-a", started: lines[3]!, output: { uncertainty: 0.094547 } }), files: { $content: files, media_type: "inode/directory", bytes: 0, name: "files" } });
+  add(sim("sim-b"));
+  return { j, d, lines, team, files, add, sim };
+}
+
+/** The example's journal through summarize's end (line 12): keep-most-precise fired at line 10 and delivered to summarize. */
+export function throughSummarize() {
+  const e = example();
+  const { add, lines, team, sim, d } = e;
+  add(ended({ path: "best-of-three/sim-b", started: lines[5]!, failure: failure("output_invalid") })); // 7
+  add(sim("sim-c")); // 8
+  add(ended({ path: "best-of-three/sim-c", started: lines[7]!, output: { uncertainty: 0.049911 } })); // 9
+  const item = (index: number, instance: string, record: string, state: string) => ({ index, instance, optional: false, state, record });
+  add(firing({ id: id(2), path: "best-of-three/keep-most-precise", parent: team, hyperedge: d.hyperedge, items: [item(0, "sim-a", lines[4]!, "succeeded"), item(1, "sim-b", lines[6]!, "failed"), item(2, "sim-c", lines[8]!, "succeeded")], heads: ["summarize"] })); // 10
+  add(started({ path: "best-of-three/summarize", node: d.leaf, parent: team, firing: id(2) })); // 11
+  add(ended({ path: "best-of-three/summarize", started: lines[10]!, output: { text: "x" } })); // 12
+  return e;
+}
+
