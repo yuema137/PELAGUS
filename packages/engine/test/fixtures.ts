@@ -128,3 +128,14 @@ export function treeFiles(store: ContentStore, reference: { $content: string } |
   const manifest = store.readJson(reference.$content) as { entries: Record<string, { type: string }> };
   return Object.entries(manifest.entries).flatMap(([path, e]) => (e.type === "file" ? [path] : []));
 }
+
+/** A pid that no process has now. */
+export function deadPid(): number {
+  for (let pid = 4_000_000; ; pid--) {
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ESRCH") return pid;
+    }
+  }
+}

@@ -43,7 +43,7 @@ export function createProcessGroups(): ProcessGroups {
       for (const pid of live.keys()) killGroup(pid);
       const fates = new Map<string, GroupFate>();
       for (const [pid, owner] of live) {
-        const fate = waitForGroup(pid);
+        const fate = waitForGroup(pid, PROC);
         if (owner) fates.set(owner, fate);
       }
       live.clear();
@@ -123,7 +123,8 @@ function notStarted(reason: string): Supervised {
   return { code: null, signal: null, timedOut: false, startError: new Error(reason) };
 }
 
-function killGroup(pid: number | undefined): void {
+/** SIGKILL to every process of group `pid`; a group that is already empty is no error. */
+export function killGroup(pid: number | undefined): void {
   if (pid === undefined) return;
   try {
     process.kill(-pid, "SIGKILL");
@@ -138,30 +139,79 @@ function killGroup(pid: number | undefined): void {
  * wait on the event loop. Zombies do not count: a dead child stays one until
  * its parent collects it, which this engine does only after it returns.
  */
-function waitForGroup(pgid: number): GroupFate {
+export function waitForGroup(pgid: number, proc: ProcFs): GroupFate {
   const pause = new Int32Array(new SharedArrayBuffer(4));
+  const empty = () => scanProcesses(proc).every((p) => p.pgid !== pgid || p.zombie);
   for (let waited = 0; waited < STOP_WAIT_MS; waited += STOP_POLL_MS) {
-    if (liveMembers(pgid) === 0) return "gone";
+    if (empty()) return "gone";
     Atomics.wait(pause, 0, 0, STOP_POLL_MS);
   }
-  return liveMembers(pgid) === 0 ? "gone" : "may_still_run";
+  return empty() ? "gone" : "may_still_run";
 }
 
-/** Processes in the group that are not zombies, from /proc (after the command name: field 3 is the state, field 5 the group id). */
-function liveMembers(pgid: number): number {
-  let count = 0;
-  for (const name of readdirSync("/proc")) {
-    if (!/^[0-9]+$/.test(name)) continue;
-    let stat: string;
+/**
+ * What the engine reads of `/proc`, the one place it does: the processes, and
+ * for each its state, group, start time and attempt token. Tests inject their
+ * own, since a real group id cannot be made to collide.
+ */
+export interface ProcFs {
+  /** Every process id; undefined on a host without `/proc`. */
+  pids(): number[] | undefined;
+  /** The text of `/proc/<pid>/stat`; undefined once the process is gone. */
+  stat(pid: number): string | undefined;
+  /** The text of `/proc/<pid>/environ`; undefined when it cannot be read (gone, or another user's). */
+  environ(pid: number): string | undefined;
+}
+
+export const PROC: ProcFs = {
+  pids: () => {
     try {
-      stat = readFileSync(`/proc/${name}/stat`, "utf8");
+      return readdirSync("/proc").filter((n) => /^[0-9]+$/.test(n)).map(Number);
     } catch {
-      continue;
+      return undefined;
     }
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    if (Number(fields[2]) === pgid && fields[0] !== "Z") count++;
+  },
+  stat: (pid) => readOrUndefined(`/proc/${pid}/stat`),
+  environ: (pid) => readOrUndefined(`/proc/${pid}/environ`),
+};
+
+function readOrUndefined(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
   }
-  return count;
+}
+
+/** A process as `/proc` shows it. `token` is its PELAGUS_ATTEMPT, read only when asked for: undefined without one, null when its environment cannot be read. */
+export interface ProcessInfo {
+  pid: number;
+  pgid: number;
+  zombie: boolean;
+  startTime: string;
+  token: string | undefined | null;
+}
+
+const TOKEN = "PELAGUS_ATTEMPT=";
+
+/** Every process, read once, with its token when `tokens` is set; empty on a host without `/proc`. */
+export function scanProcesses(proc: ProcFs, tokens = false): ProcessInfo[] {
+  return (proc.pids() ?? []).flatMap((pid) => {
+    const info = processInfo(pid, proc, tokens);
+    return info ? [info] : [];
+  });
+}
+
+/** One process, or undefined once it is gone. Fields after the command name (which may hold spaces): 3 state, 5 group, 22 start time. */
+export function processInfo(pid: number, proc: ProcFs, tokens = false): ProcessInfo | undefined {
+  const stat = proc.stat(pid);
+  if (stat === undefined) return undefined;
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return { pid, pgid: Number(fields[2]), zombie: fields[0] === "Z", startTime: fields[19] ?? "", token: tokens ? tokenOf(proc.environ(pid)) : undefined };
+}
+
+function tokenOf(environ: string | undefined): string | undefined | null {
+  return environ === undefined ? null : environ.split("\0").find((v) => v.startsWith(TOKEN))?.slice(TOKEN.length);
 }
 
 /** The last non-empty line of a program's stderr, else its stdout, from its log files. */

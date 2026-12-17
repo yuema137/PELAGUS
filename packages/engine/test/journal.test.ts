@@ -1,12 +1,15 @@
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { canonicalJson, digestOfBytes } from "../src/digest.js";
-import { takeLock } from "../src/journal/lock.js";
+import { lockHeld, takeLock, takeOverLock } from "../src/journal/lock.js";
+import { PROC, processInfo, type ProcFs } from "../src/process.js";
 import { readJournal } from "../src/journal/reader.js";
 import { JournalWriter, setAsideFinalLine } from "../src/journal/writer.js";
 import { createValidator } from "../src/validate.js";
-import { removeTempDirs, tempDir } from "./fixtures.js";
+import { deadPid, removeTempDirs, tempDir } from "./fixtures.js";
 import { AT, control, ended, journalDir, runStarted, started, ZERO } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -191,11 +194,88 @@ describe("setting a bad final line aside", () => {
 });
 
 describe("the writer lock", () => {
-  it("is taken once; a second take names the holder", () => {
+  const host = hostname();
+  /** A run directory whose lock names `holder` (a line as the lock holds it). */
+  const lockedBy = (holder: string) => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "lock"), `${holder}\n`);
+    return dir;
+  };
+  const lockOf = (dir: string) => readFileSync(join(dir, "lock"), "utf8");
+  const startTime = (pid: number) => processInfo(pid, PROC)!.startTime;
+  const mine = () => `${process.pid} ${startTime(process.pid)} ${host}\n`;
+
+  it("is taken once, naming this process, its start time and host; a second take names the holder", () => {
     const dir = tempDir();
     const holder = takeLock(dir);
-    expect(readFileSync(join(dir, "lock"), "utf8")).toBe(`${process.pid} ${holder.startTime}\n`);
+    expect(lockOf(dir)).toBe(`${process.pid} ${holder.startTime} ${host}\n`);
     expect(holder.startTime).toMatch(/^[0-9]+$/);
-    expect(() => takeLock(dir)).toThrow(`the run ${dir} is locked by process ${process.pid} (start time ${holder.startTime}); one engine drives a run at a time`);
+    expect(() => takeLock(dir)).toThrow(`the run ${dir} is locked by process ${process.pid} (start time ${holder.startTime}) on host ${host}; one engine drives a run at a time`);
+  });
+
+  it("is taken over from a dead holder, from a pid that now has another start time, and from a lock that names no host", () => {
+    for (const holder of [`${deadPid()} 123 ${host}`, `${process.ppid} 1 ${host}`, `${deadPid()} 123`]) {
+      const dir = lockedBy(holder);
+      takeOverLock(dir, { assumeStopped: false });
+      expect(lockOf(dir)).toBe(mine());
+      expect(readdirSync(dir)).toEqual(["lock"]);
+    }
+    expect(processInfo(process.ppid, PROC)).toBeDefined();
+  });
+
+  it("is not taken over from a live holder, which is named", () => {
+    const dir = lockedBy(`${process.ppid} ${startTime(process.ppid)} ${host}`);
+    expect(() => takeOverLock(dir, { assumeStopped: true })).toThrow(`the run ${dir} is locked by process ${process.ppid} (start time ${startTime(process.ppid)}) on host ${host}: it is still running; one engine drives a run at a time`);
+    expect(lockOf(dir)).toBe(`${process.ppid} ${startTime(process.ppid)} ${host}\n`);
+  });
+
+  it("is taken over from a holder on another host only when the operator says it has stopped", () => {
+    const dir = lockedBy("4242 777 elsewhere");
+    expect(lockHeld(dir)).toBe(true);
+    expect(() => takeOverLock(dir, { assumeStopped: false })).toThrow(`the run ${dir} is locked by process 4242 (start time 777) on host elsewhere: a process on another host, which this host cannot check; if it has stopped, resume with --assume-stopped`);
+    takeOverLock(dir, { assumeStopped: true });
+    expect(lockOf(dir)).toBe(mine());
+  });
+
+  it("is taken over on a host without /proc only when the operator says the holder has stopped", () => {
+    const noProc: ProcFs = { pids: () => undefined, stat: () => undefined, environ: () => undefined };
+    const dir = lockedBy(`${deadPid()} 123 ${host}`);
+    expect(lockHeld(dir, noProc)).toBe(true);
+    expect(() => takeOverLock(dir, { assumeStopped: false, proc: noProc })).toThrow("this host has no /proc to tell whether it still runs; stop it, then resume with --assume-stopped");
+    takeOverLock(dir, { assumeStopped: true, proc: noProc });
+    expect(lockOf(dir)).toBe(`${process.pid} unknown ${host}\n`);
+  });
+
+  it("removes a takeover directory its taker left (no holder for over 30 s, or a dead holder), and refuses while one may be at work", () => {
+    const old = lockedBy(`${deadPid()} 123 ${host}`);
+    mkdirSync(join(old, "lock.takeover"));
+    const minuteAgo = new Date(Date.now() - 60_000);
+    utimesSync(join(old, "lock.takeover"), minuteAgo, minuteAgo);
+    takeOverLock(old, { assumeStopped: false });
+    expect([lockOf(old), readdirSync(old)]).toEqual([mine(), ["lock"]]);
+
+    const deadTaker = lockedBy(`${deadPid()} 123 ${host}`);
+    mkdirSync(join(deadTaker, "lock.takeover"));
+    writeFileSync(join(deadTaker, "lock.takeover", "holder"), `${deadPid()} 5 ${host}\n`);
+    takeOverLock(deadTaker, { assumeStopped: false });
+    expect(readdirSync(deadTaker)).toEqual(["lock"]);
+
+    const before = `${deadPid()} 123 ${host}`;
+    const young = lockedBy(before);
+    mkdirSync(join(young, "lock.takeover"));
+    expect(() => takeOverLock(young, { assumeStopped: false })).toThrow(`another resume is taking over the run ${young}; try again`);
+    expect(lockOf(young)).toBe(`${before}\n`);
+  });
+
+  it("is taken over by exactly one of two resumes that try at the same moment (real processes)", async () => {
+    const script = join(import.meta.dirname, "fixtures/take-over-lock.mjs");
+    for (let round = 0; round < 5; round++) {
+      const dir = lockedBy(`${deadPid()} 123 ${host}`);
+      const startAt = String(Date.now() + 400);
+      const outputs = await Promise.all([0, 1].map(() => new Promise<string>((done) => execFile("node", [script, dir, startAt], (_e, stdout) => done(stdout.trim())))));
+      expect(outputs.filter((o) => o === "won")).toHaveLength(1);
+      expect(outputs.find((o) => o !== "won")).toMatch(/^refused: (another resume is taking over the run|the lock of the run .* changed while it was being taken over|the run .* is locked by process [0-9]+ .*: it is still running)/);
+      expect(readdirSync(dir)).toEqual(["lock"]);
+    }
   });
 });

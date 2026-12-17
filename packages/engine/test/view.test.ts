@@ -8,7 +8,7 @@ import { runTeam } from "../src/run.js";
 import { createValidator } from "../src/validate.js";
 import { buildView } from "../src/view/index.js";
 import { renderView } from "../src/view/records.js";
-import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
+import { deadPid, readRun, removeTempDirs, tempDir } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -125,14 +125,3 @@ describe("rebuilding a view", () => {
     expect(new ContentStore(exampleRun).has(ended.entry.files!.$content)).toBe(true);
   });
 });
-
-/** A pid that no process has now. */
-function deadPid(): number {
-  for (let pid = 4_000_000; ; pid--) {
-    try {
-      process.kill(pid, 0);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ESRCH") return pid;
-    }
-  }
-}
