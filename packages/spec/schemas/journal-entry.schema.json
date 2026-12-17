@@ -1228,20 +1228,13 @@
           "patternProperties": {
             "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$": {
               "type": "array",
-              "additionalItems": false,
-              "items": [
-                {
-                  "type": "string",
-                  "pattern": "^sha256:[0-9a-f]{64}$",
-                  "description": "sha256: followed by 64 lowercase hex digits."
-                },
-                {
-                  "type": "string",
-                  "pattern": "^sha256:[0-9a-f]{64}$",
-                  "description": "sha256: followed by 64 lowercase hex digits."
-                }
-              ],
+              "items": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "sha256: followed by 64 lowercase hex digits."
+              },
               "minItems": 2,
+              "maxItems": 2,
               "description": "Old and new digest."
             }
           },

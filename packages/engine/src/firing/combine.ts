@@ -7,7 +7,6 @@
  */
 import { type CanonicalCombine, type CanonicalEndpoint, type CanonicalHyperedge, type Combine, CombineProgramOutput, type CombineResult, type Item, type Unit } from "@pelagus/spec";
 import { valueAt } from "../values.js";
-import { runStageProgram } from "./stage-program.js";
 import { type CanonicalContext, type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** The result, and the reason the firing is rejected when combine has nothing to build from. */
@@ -98,7 +97,7 @@ const kinds: Kinds = {
     ranks: true,
     passesItems: false,
     run: async (spec, _h, admissible, context) => {
-      const output = (await runStageProgram("combine", spec, { items: admissible }, COMBINE_OUTPUT, context)) as { units: Unit[] };
+      const output = (await context.programs.output("combine", spec, { items: admissible }, COMBINE_OUTPUT)) as { units: Unit[] };
       const all = admissible.map((i) => i.index);
       const units = output.units.map((u) => ({ sources: u.sources ?? all, value: u.value }));
       for (const unit of units) checkSources(unit.sources, all);

@@ -145,6 +145,16 @@ describe("reading a journal", () => {
   });
 });
 
+describe("entries this engine reads but does not write", () => {
+  it("are read: a repair of a bad final line, and a resume's control entry", () => {
+    const { file, append } = journalDir();
+    append(runStarted());
+    append({ kind: "journal_repaired", at: AT, after_seq: 1, dropped: ZERO, dropped_bytes: 6, shape: "cut" });
+    append({ kind: "control", at: AT, verb: "resume", epoch: 2, changed: { "t/a": [ZERO, ZERO] }, accepted: {}, notes: [], rerun_changed: false, assume_stopped: false });
+    expect(read(file).lines.map((l) => l.entry.kind)).toEqual(["run_started", "journal_repaired", "control"]);
+  });
+});
+
 describe("setting a bad final line aside", () => {
   it("stores its bytes under their digest and leaves a journal that reads clean", () => {
     const { file, store } = journalDir();

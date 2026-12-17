@@ -6,6 +6,7 @@
  * run model; read by verification and, later, by provenance queries.
  */
 import type { JournalEntry } from "@pelagus/spec";
+import { DIRECTORY_MEDIA_TYPE } from "../content/references.js";
 import { pointer } from "../json-pointer.js";
 
 export interface Citation {
@@ -15,6 +16,8 @@ export interface Citation {
   to: string;
   /** Where in the citing entry, as a JSON pointer. */
   field: string;
+  /** The cited object is a tree manifest (a directory's reference), whose files are objects too. */
+  tree?: true;
 }
 
 export interface CitationIndex {
@@ -36,8 +39,8 @@ export class Citations implements CitationIndex {
 
   /** Records what `entry` cites; `firingEntry` finds the entry of a firing by its id, `stored` reads a stored value. */
   add(entry: JournalEntry, digest: string, firingEntry: (id: string) => string | undefined, stored: (digest: string) => unknown): void {
-    for (const [field, to] of citationsOf(entry, { firingEntry, stored })) {
-      const citation = { from: digest, to, field };
+    for (const [field, to, tree] of citationsOf(entry, { firingEntry, stored })) {
+      const citation: Citation = { from: digest, to, field, ...(tree ? { tree } : {}) };
       push(this.backward, digest, citation);
       push(this.forward, to, citation);
     }
@@ -50,15 +53,15 @@ function push(map: Map<string, Citation[]>, key: string, citation: Citation): vo
   else map.set(key, [citation]);
 }
 
-type Link = [field: string, digest: string | null | undefined];
+type Link = [field: string, digest: string | null | undefined, tree?: true];
 
 interface Lookups {
   firingEntry(id: string): string | undefined;
   stored(digest: string): unknown;
 }
 
-/** [field, digest] for everything an entry names by digest, field by field. */
-function citationsOf(entry: JournalEntry, lookups: Lookups): [string, string][] {
+/** [field, digest, tree] for everything an entry names by digest, field by field. */
+function citationsOf(entry: JournalEntry, lookups: Lookups): [string, string, true?][] {
   const { firingEntry } = lookups;
   const valueLinks = (holder: object, field: string, at: string) => linksOfValue(holder, field, at, lookups.stored);
   const links: Link[] = [];
@@ -74,7 +77,7 @@ function citationsOf(entry: JournalEntry, lookups: Lookups): [string, string][] 
       links.push(...valueLinks(entry, "input", ""));
       break;
     case "invocation_ended":
-      links.push(["/started", entry.started], ["/files", entry.files?.$content], ["/logs/stdout", entry.logs.stdout?.$content], ["/logs/stderr", entry.logs.stderr?.$content]);
+      links.push(["/started", entry.started], ["/files", entry.files?.$content, true], ["/logs/stdout", entry.logs.stdout?.$content], ["/logs/stderr", entry.logs.stderr?.$content]);
       links.push(...valueLinks(entry, "output", ""));
       break;
     case "firing":
@@ -88,7 +91,7 @@ function citationsOf(entry: JournalEntry, lookups: Lookups): [string, string][] 
       links.push(["/dropped", entry.dropped]);
       break;
   }
-  return links.filter((l): l is [string, string] => typeof l[1] === "string");
+  return links.filter((l): l is [string, string, true?] => typeof l[1] === "string");
 }
 
 /** A value field's citations: the stored value when it is stored, and the content references inside the value. */
@@ -102,7 +105,11 @@ function linksOfValue(holder: object, field: string, at: string, read: (digest: 
 /** The `$content` of every content reference inside a value. */
 function referencesIn(value: unknown, at: string): Link[] {
   if (typeof value !== "object" || value === null) return [];
-  if (!Array.isArray(value) && Object.hasOwn(value, "$content")) return [[pointer(at, "$content"), (value as { $content: string }).$content]];
+  if (!Array.isArray(value) && Object.hasOwn(value, "$content")) {
+    const reference = value as { $content: string; media_type?: unknown };
+    const field = pointer(at, "$content");
+    return [reference.media_type === DIRECTORY_MEDIA_TYPE ? [field, reference.$content, true] : [field, reference.$content]];
+  }
   const entries = Array.isArray(value) ? value.map((v, i) => [String(i), v] as const) : Object.entries(value);
   return entries.flatMap(([key, child]) => referencesIn(child, pointer(at, key)));
 }

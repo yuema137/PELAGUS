@@ -124,8 +124,29 @@ function describeTeam(node: LoadedNode, team: LoadedTeam, path: string, out: Col
   return { node: out.put({ format: "pelagus-team-node/1", structure, implementations: leafImplementations }), structure, implementations };
 }
 
+/** A hyperedge's identity document: its canonical form with source digests, and the digests of the schemas its checks read. */
+export interface HyperedgeDocument {
+  format: "pelagus-hyperedge/1";
+  definition: unknown;
+  accepts: string[];
+  heads: Record<string, string>;
+}
+
+/** The canonical hyperedge a document describes, with each program's sources named by path again. */
+export function definitionOf(document: HyperedgeDocument): CanonicalHyperedge {
+  const definition = document.definition as CanonicalHyperedge;
+  const paths = <S extends object>(spec: S): S => (hasSources(spec) && !Array.isArray(spec.sources) ? { ...spec, sources: Object.keys(spec.sources) } : spec);
+  return {
+    ...definition,
+    admit: { ...definition.admit, validators: definition.admit.validators.map(paths) },
+    combine: paths(definition.combine),
+    select: paths(definition.select),
+    distribute: paths(definition.distribute),
+  };
+}
+
 /** The canonical hyperedge with each program's sources as digests, and the schemas its checks read. */
-function hyperedgeDocument(h: LoadedHyperedge, manifest: string, out: Collector): unknown {
+function hyperedgeDocument(h: LoadedHyperedge, manifest: string, out: Collector): HyperedgeDocument {
   return {
     format: "pelagus-hyperedge/1",
     definition: withSourceDigests(h.definition, h.dir, manifest),
@@ -146,7 +167,7 @@ function withSourceDigests(definition: CanonicalHyperedge, dir: string, manifest
   };
 }
 
-/** A stage written as a program has sources; a built-in stage has none. */
+/** A stage written as a program has sources (a list of paths, or in a document a map to digests); a built-in stage has none. */
 function hasSources<S extends object>(spec: S): spec is S & { sources: string[] } {
   return "sources" in spec;
 }

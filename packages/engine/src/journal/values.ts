@@ -35,3 +35,10 @@ export function valueOf(holder: object, field: string, store: ContentStore): unk
   const stored = (holder as Record<string, StoredValue | undefined>)[`${field}_stored`];
   return stored === undefined ? undefined : store.readJson(stored.digest);
 }
+
+/** The inverse of `withValueField`: an entry part with its `value` read back, whichever form it was written in. */
+export function withResolvedValue<P extends { value?: unknown; value_stored?: StoredValue }>(part: P, store: ContentStore): Omit<P, "value" | "value_stored"> & { value?: unknown } {
+  const { value: _inline, value_stored: _stored, ...rest } = part;
+  const value = valueOf(part, "value", store);
+  return value === undefined ? rest : { ...rest, value };
+}

@@ -6,8 +6,9 @@
  * resolved, attachments and logs as links to the stored files. Nothing here
  * reads anything but the journal (through the model) and the store.
  */
-import type { CanonicalHyperedge, ContentReference, FiringEntry, FiringRecord, InvocationRecord, Item, RunRecord } from "@pelagus/spec";
+import type { ContentReference, FiringEntry, FiringRecord, InvocationRecord, Item, RunRecord } from "@pelagus/spec";
 import type { TreeManifest } from "../content/tree.js";
+import { definitionOf, type HyperedgeDocument } from "../identity/documents.js";
 import { type AttemptLines, definitionPath, type Line, type RunModel } from "../journal/model.js";
 
 /** A link to a stored object, by its place in the record's directory. */
@@ -111,13 +112,13 @@ function firingRecord(line: Line<FiringEntry>, model: RunModel, ids: RecordIds):
     path: entry.path,
     firing: entry.id,
     hyperedge: entry.hyperedge,
-    definition: viewDefinition((model.hyperedgeOf(entry) as { definition: CanonicalHyperedge }).definition),
+    definition: definitionOf(model.hyperedgeOf(entry) as HyperedgeDocument),
     items: entry.items.map((item) => viewItem(item, model, ids)),
     admissions: entry.admissions,
     ...(entry.combine ? { combine: { ...entry.combine, units: entry.combine.units.map((u) => ({ sources: u.sources, value: model.value(u, "value") })) } } : {}),
     ...(entry.selection ? { selection: entry.selection } : {}),
     programs: entry.programs.map(({ output: _o, output_stored: _s, ...rest }, i) => ({ ...rest, output: model.value(entry.programs[i]!, "output") })),
-    deliveries: entry.deliveries.map(({ value: _v, value_stored: _s, ...rest }, i) => withValue(rest, model.value(entry.deliveries[i]!, "value"))),
+    deliveries: entry.deliveries.map((delivery) => model.resolved(delivery)),
     outcome: entry.outcome,
     ...(entry.reason ? { reason: entry.reason } : {}),
     startedAt: entry.started_at,
@@ -128,24 +129,8 @@ function firingRecord(line: Line<FiringEntry>, model: RunModel, ids: RecordIds):
 }
 
 function viewItem(item: FiringEntry["items"][number], model: RunModel, ids: RecordIds): Item {
-  const { value: _v, value_stored: _s, record, ...rest } = item;
-  return withValue({ ...rest, ...(record ? { record: ids.ofEntry.get(record) ?? record } : {}) }, model.value(item, "value"));
-}
-
-function withValue<T extends object>(part: T, value: unknown): T & { value?: unknown } {
-  return value === undefined ? part : { ...part, value };
-}
-
-/** The hyperedge as it was loaded: the identity document gives each program's sources with digests; the record lists their paths. */
-function viewDefinition(definition: CanonicalHyperedge): CanonicalHyperedge {
-  const paths = <S extends object>(spec: S): S => ("sources" in spec && !Array.isArray(spec.sources) ? { ...spec, sources: Object.keys(spec.sources as object) } : spec);
-  return {
-    ...definition,
-    admit: { ...definition.admit, validators: definition.admit.validators.map(paths) },
-    combine: paths(definition.combine),
-    select: paths(definition.select),
-    distribute: paths(definition.distribute),
-  };
+  const resolved = model.resolved(item);
+  return resolved.record ? { ...resolved, record: ids.ofEntry.get(resolved.record) ?? resolved.record } : resolved;
 }
 
 function runRecord(model: RunModel, ids: RecordIds, notes: string[]): RunRecord {

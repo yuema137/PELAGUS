@@ -4,7 +4,6 @@
  * descriptor; a new kind is one more entry in `kinds`.
  */
 import { type CanonicalDistribute, type Delivery, type Distribute, DistributeProgramOutput, type Unit } from "@pelagus/spec";
-import { runStageProgram } from "./stage-program.js";
 import { type CanonicalContext, type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** Per head, delivered with a value or skipped with a reason; or the reason the firing fails. */
@@ -153,7 +152,7 @@ function perItem(units: Unit[], placement: Placement, onShort: "fail" | "skip"):
 
 async function distributeProgram(spec: CanonicalForms["program"], units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
   const { heads } = placement;
-  const output = (await runStageProgram("distribute", spec, { units, heads }, { schema: DistributeProgramOutput, expected: '{"deliveries": {"<head>": value}}' }, context)) as { deliveries: Record<string, unknown> };
+  const output = (await context.programs.output("distribute", spec, { units, heads }, { schema: DistributeProgramOutput, expected: '{"deliveries": {"<head>": value}}' })) as { deliveries: Record<string, unknown> };
   const unknown = Object.keys(output.deliveries).filter((h) => !heads.includes(h));
   if (unknown.length > 0) throw new StageError(`distribute program delivered to ${unknown.join(", ")}, which are not heads`);
   return {

@@ -4,6 +4,7 @@
  *   pelagus run <manifest> [--input <file>] [--runs <dir>]
  *   pelagus review <manifest>
  *   pelagus view <run directory>
+ *   pelagus verify <run directory>
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -12,12 +13,14 @@ import { ConfigError, InputError } from "./errors.js";
 import { JournalError } from "./journal/reader.js";
 import { review } from "./review.js";
 import { runTeam } from "./run.js";
+import { verifyRun } from "./verify/index.js";
 import { buildView } from "./view/index.js";
 
 const USAGE = [
   "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]",
   "       pelagus review <manifest.yaml>",
   "       pelagus view <run directory>",
+  "       pelagus verify <run directory>",
 ].join("\n");
 
 async function main(argv: string[]): Promise<number> {
@@ -33,6 +36,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (target && command === "review") return review(target, (line) => console.log(line));
   if (target && command === "view") return view(target);
+  if (target && command === "verify") return verify(target);
   if (target && command === "run") return run(target, values.input, values.runs!);
   console.error(USAGE);
   return 2;
@@ -72,6 +76,21 @@ function view(runDir: string): number {
     printView(resolve(runDir), run.output);
     for (const note of run.notes ?? []) console.log(`note: ${note}`);
     return 0;
+  } catch (err) {
+    if (!(err instanceof JournalError)) throw err;
+    console.error(`journal error: ${err.message}`);
+    return 2;
+  }
+}
+
+/** Checks a run offline; exit 0 with no finding, 1 with findings. */
+async function verify(runDir: string): Promise<number> {
+  try {
+    const { findings, information } = await verifyRun(resolve(runDir));
+    console.log(`verify ${resolve(runDir)}: ${findings.length === 0 ? "no findings" : `${findings.length} finding(s)`}`);
+    for (const finding of findings) console.log(`finding: ${finding}`);
+    for (const line of information) console.log(`information: ${line}`);
+    return findings.length === 0 ? 0 : 1;
   } catch (err) {
     if (!(err instanceof JournalError)) throw err;
     console.error(`journal error: ${err.message}`);

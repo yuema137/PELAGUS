@@ -224,7 +224,8 @@ export const RunEnded = entry(
 );
 export type RunEnded = Static<typeof RunEnded>;
 
-const ChangedDefinition = Type.Tuple([Digest, Digest], { description: "Old and new digest." });
+// An array of exactly two rather than a tuple type: a tuple's schema form is not valid JSON Schema 2020-12.
+const ChangedDefinition = Type.Array(Digest, { minItems: 2, maxItems: 2, description: "Old and new digest." });
 
 export const Control = entry(
   "control",

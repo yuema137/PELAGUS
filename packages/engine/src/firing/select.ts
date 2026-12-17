@@ -4,7 +4,6 @@
  * units. Each kind is one descriptor; a new kind is one more entry in `kinds`.
  */
 import { type CanonicalSelect, type Select, SelectProgramOutput, type Unit } from "@pelagus/spec";
-import { runStageProgram } from "./stage-program.js";
 import { type CanonicalContext, type StageContext, StageError } from "./types.js";
 
 export interface SelectKind<S extends CanonicalSelect = CanonicalSelect, A extends Select = Select> {
@@ -57,7 +56,7 @@ export function select<K extends SelectKindName>(spec: CanonicalForms[K] & { kin
 }
 
 async function selectProgram(spec: CanonicalForms["program"], units: Unit[], context: StageContext): Promise<number[]> {
-  const { selected } = (await runStageProgram("select", spec, { units }, { schema: SelectProgramOutput, expected: '{"selected": [unit indices]}' }, context)) as { selected: number[] };
+  const { selected } = (await context.programs.output("select", spec, { units }, { schema: SelectProgramOutput, expected: '{"selected": [unit indices]}' })) as { selected: number[] };
   const wrong = selected.find((i, at) => i >= units.length || selected.indexOf(i) !== at);
   if (wrong !== undefined) throw new StageError(`select program chose unit ${wrong}, which does not exist or is chosen twice`);
   return selected;
