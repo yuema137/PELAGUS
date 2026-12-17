@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { PROC, processInfo, type ProcFs } from "../src/process.js";
 import { readJournal } from "../src/journal/reader.js";
 import { JournalWriter, setAsideFinalLine } from "../src/journal/writer.js";
 import { createValidator } from "../src/validate.js";
-import { deadPid, removeTempDirs, tempDir } from "./fixtures.js";
+import { deadPid, removeTempDirs, tempDir, waitFor } from "./fixtures.js";
 import { AT, control, ended, journalDir, runStarted, started, ZERO } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -271,10 +271,23 @@ describe("the writer lock", () => {
     const script = join(import.meta.dirname, "fixtures/take-over-lock.mjs");
     for (let round = 0; round < 5; round++) {
       const dir = lockedBy(`${deadPid()} 123 ${host}`);
+      const release = join(tempDir(), "release");
+      writeFileSync(release, "");
       const startAt = String(Date.now() + 400);
-      const outputs = await Promise.all([0, 1].map(() => new Promise<string>((done) => execFile("node", [script, dir, startAt], (_e, stdout) => done(stdout.trim())))));
-      expect(outputs.filter((o) => o === "won")).toHaveLength(1);
-      expect(outputs.find((o) => o !== "won")).toMatch(/^refused: (another resume is taking over the run|the lock of the run .* changed while it was being taken over|the run .* is locked by process [0-9]+ .*: it is still running)/);
+      const takers = [0, 1].map(() => {
+        const child = spawn("node", [script, dir, startAt, release], { stdio: ["ignore", "pipe", "inherit"] });
+        const taker = { said: "", exited: new Promise<void>((done) => child.once("exit", () => done())) };
+        child.stdout.on("data", (d) => (taker.said += d));
+        return taker;
+      });
+      // The winner holds the lock until both have said how they fared; only then is it released.
+      // Bounded by the test's own timeout, not by how fast a loaded host starts two processes.
+      await waitFor(() => takers.every((t) => t.said.endsWith("\n")), 25_000);
+      rmSync(release);
+      await Promise.all(takers.map((t) => t.exited));
+      const said = takers.map((t) => t.said.trim());
+      expect(said.filter((o) => o === "won")).toHaveLength(1);
+      expect(said.find((o) => o !== "won")).toMatch(/^refused: (another resume is taking over the run|the lock of the run .* changed while it was being taken over|the run .* is locked by process [0-9]+ .*: it is still running)/);
       expect(readdirSync(dir)).toEqual(["lock"]);
     }
   });

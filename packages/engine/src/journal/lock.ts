@@ -17,7 +17,7 @@
  * stopped (`assumeStopped`).
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { PROC, processInfo, type ProcFs } from "../process.js";
@@ -108,15 +108,27 @@ function claimTakeover(runDir: string, proc: ProcFs): boolean {
   return true;
 }
 
-/** Moves aside and removes a takeover directory whose taker died; refuses while another resume may be at work in it. */
+/**
+ * Moves aside and removes a takeover directory whose taker died; refuses while
+ * another resume may be at work in it. A directory that is gone meanwhile
+ * belonged to a takeover that finished: there is nothing to clear.
+ */
 function clearStaleTakeover(runDir: string, proc: ProcFs): void {
   const dir = takeoverDir(runDir);
-  const holderFile = join(dir, "holder");
-  const taker = existsSync(holderFile) ? parseHolder(readFileSync(holderFile, "utf8")) : undefined;
-  const stale = taker ? taker.host === hostname() && !isAlive(taker, proc) : ageMs(dir) > TAKEOVER_STALE_MS;
+  const age = statSync(dir, { throwIfNoEntry: false });
+  if (!age) return;
+  const text = readIfThere(join(dir, "holder"));
+  const taker = text === undefined ? undefined : parseHolder(text);
+  const stale = taker ? taker.host === hostname() && !isAlive(taker, proc) : Date.now() - age.mtimeMs > TAKEOVER_STALE_MS;
   if (!stale) throw new LockError(`another resume is taking over the run ${runDir}; try again`);
   const aside = `${dir}.stale-${randomBytes(4).toString("hex")}`;
-  renameSync(dir, aside);
+  try {
+    renameSync(dir, aside);
+  } catch (err) {
+    // Another resume cleared it first.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
   rmSync(aside, { recursive: true, force: true });
 }
 
@@ -144,7 +156,8 @@ function isAlive(holder: LockHolder, proc: ProcFs): boolean {
 
 function readLock(runDir: string): LockHolder | undefined {
   const file = lockFile(runDir);
-  return existsSync(file) ? parseHolder(readFileSync(file, "utf8")) : undefined;
+  const text = readIfThere(file);
+  return text === undefined ? undefined : parseHolder(text);
 }
 
 function parseHolder(text: string): LockHolder {
@@ -164,8 +177,14 @@ function describe(holder: LockHolder | undefined): string {
   return holder ? `process ${holder.pid} (start time ${holder.startTime}) on host ${holder.host}` : "an unknown process";
 }
 
-function ageMs(path: string): number {
-  return Date.now() - statSync(path).mtimeMs;
+/** A file's text, or undefined when it does not exist (now). */
+function readIfThere(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
 }
 
 function lockFile(runDir: string): string {

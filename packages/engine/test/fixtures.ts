@@ -76,9 +76,9 @@ export async function pidOnceWritten(pidFile: string): Promise<number> {
   return Number(readFileSync(pidFile, "utf8"));
 }
 
-/** Polls `check` every 50 ms for up to five seconds. */
-export async function waitFor(check: () => boolean): Promise<void> {
-  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
+/** Polls `check` every 50 ms for up to `ms` (five seconds by default). */
+export async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+  for (let i = 0; i < ms / 50 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
   if (!check()) throw new Error("timed out waiting");
 }
 
