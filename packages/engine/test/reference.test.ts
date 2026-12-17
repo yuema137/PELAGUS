@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runTeam } from "../src/run.js";
+import { verifyRun } from "../src/verify/index.js";
 import { programNode, readRun, removeTempDirs, teamNode, tempDir, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
@@ -61,6 +62,7 @@ describe("content handed on by reference (real processes)", () => {
       { class: "reference_mismatch", blame: "infrastructure", retryable: false, counts_as_attempt: false, message: `the content at /data has changed: expected ${ABC}, found ${XYZ}` },
     ]);
     expect(existsSync(counter)).toBe(false);
+    expect((await verifyRun(result.dir)).findings).toEqual([`journal.jsonl line 5 /files (a file of that tree): object ${ABC} has changed: its content now has digest ${XYZ}`]);
   });
 
   it("is given to the head as a file under inputs/ from the command line's $file", () => {
