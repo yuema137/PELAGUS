@@ -14,8 +14,8 @@ by people.
 
 > **Status:** early development. Teams of program nodes run today, joined by
 > hyperedges, checked before they start, and recorded in a journal that can be
-> checked afterwards; continuing an interrupted run, agent and human nodes,
-> human mirrors and the dashboard are not built yet.
+> checked afterwards; a run that stopped part way continues from its journal.
+> Agent and human nodes, human mirrors and the dashboard are not built yet.
 
 ![PELAGUS at a glance](docs/figures/out/fig1-overview.svg)
 
@@ -39,6 +39,10 @@ by people.
   named by its digest, so `pelagus verify` can check a finished run without
   running it again. Later, each record gets a human mirror that explains the
   same facts for people.
+- **A stopped run goes on where it stopped.** If a run is interrupted (Ctrl-C,
+  or the machine kills it), `pelagus resume` continues it from its journal
+  without running again what already finished; see
+  [continuing a stopped run](packages/engine/README.md#continuing-a-stopped-run).
 
 ## An example
 

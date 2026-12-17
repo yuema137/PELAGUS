@@ -234,11 +234,17 @@ export const Control = entry(
     epoch: Type.Integer({ minimum: 2, description: "1 is the first engine process of the run; each resume adds one." }),
     changed: Type.Record(DefinitionPath, ChangedDefinition, { description: "Definitions that changed and that no committed entry cites." }),
     accepted: Type.Record(DefinitionPath, closed({ old: Digest, new: Digest, note: Type.String() }), { description: "Changed definitions the operator named to keep finished work under." }),
+    rerun: Type.Optional(
+      Type.Record(DefinitionPath, ChangedDefinition, {
+        description:
+          "Changed definitions that finished work cites and that are run again (--rerun-changed): from this entry on, every entry produced under an earlier definition at that path, and everything that depends on it, is excluded. Written on every control entry, empty when nothing is run again, so an engine that cannot apply it refuses the journal. Absent: nothing is run again.",
+      }),
+    ),
     notes: Type.Array(Type.String()),
-    rerun_changed: Type.Boolean(),
+    rerun_changed: Type.Boolean({ description: "Exactly whether rerun is not empty." }),
     assume_stopped: Type.Boolean(),
   },
-  "An operator request. Read by this engine; written by resume.",
+  "An operator request. Written by resume, one per resume; the run model applies it.",
 );
 export type Control = Static<typeof Control>;
 

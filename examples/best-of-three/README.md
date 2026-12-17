@@ -68,9 +68,21 @@ npm run pelagus -- verify runs/<run-id>
 ```
 
 It recomputes each hand-off from what came in, checks every stored file
-against its digest, and prints "no findings". If you stop a run with Ctrl-C,
+against its digest, and prints "no findings".
+
+If a run stops part way (you press Ctrl-C, or the machine kills the engine),
 the journal keeps everything up to that moment and `run.json` says
-`interrupted`.
+`interrupted`. Continue it with
+
+```bash
+PYTHONPATH="$PWD/packages/sdk-python/src" npm run pelagus -- resume runs/<run-id>
+```
+
+The simulations that finished are not run again; the one that was running is
+run again; the summary is the same as an uninterrupted run's. If you edited
+`team.yaml` in a way that finished work depends on (say `order: min` to
+`order: max` after the choice was made), resume refuses and tells you how to
+go on.
 
 ## Files
 

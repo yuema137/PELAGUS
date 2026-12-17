@@ -7,8 +7,10 @@ import type { Failure, InvocationEnded, InvocationState } from "@pelagus/spec";
 import type { Faults } from "../faults.js";
 import type { Cause } from "../firing/types.js";
 import type { Identity } from "../identity/documents.js";
+import type { EndedAttempt } from "../journal/attempts.js";
 import type { StopState } from "../interrupt.js";
 import type { LiveTeam } from "../journal/differential.js";
+import type { AttemptLines, RunModel, TeamAttempt } from "../journal/model.js";
 import type { LoadedNode } from "../model.js";
 import type { ProcessGroups } from "../process.js";
 import type { RunDirectory } from "../run-dir.js";
@@ -24,6 +26,8 @@ export interface Attempt {
   work: string;
   /** Digest of this attempt's invocation_started entry: its token, and the parent of a team's members. */
   started: string;
+  /** For a team attempt a resume continues in place: the run model and the attempt as the journal holds it. */
+  resume?: { model: RunModel; team: TeamAttempt };
 }
 
 export type Evidence = InvocationEnded["evidence"];
@@ -47,6 +51,21 @@ export interface InvocationRequest {
   firing: string | null;
   /** Digest of the invocation_started entry of the team attempt this belongs to; null for the root. */
   parent: string | null;
+  /** For an invocation that continues after a resume: what is recorded of it. */
+  prior?: PriorAttempts;
+}
+
+/**
+ * What is recorded of an invocation a resume continues: how its counted
+ * attempts ended (they decide whether another follows, and use the budget),
+ * how many attempts are recorded at its path (excluded ones too, so numbering
+ * continues after them), and the team attempt it left open, which continues
+ * in place before any new attempt.
+ */
+export interface PriorAttempts {
+  history: EndedAttempt[];
+  recorded: number;
+  open?: { attempt: AttemptLines; team: TeamAttempt; model: RunModel };
 }
 
 export interface InvocationOutcome {
@@ -63,6 +82,8 @@ export interface InvocationOutcome {
 export interface RunningAttempt {
   path: string;
   attempt: number;
+  /** Its work directory, whose logs a stop keeps once the attempt's group is gone. */
+  work: string;
 }
 
 /** What the engine offers an adapter and the firing code: the run, its definitions, its processes and its live state. */
@@ -86,5 +107,12 @@ export interface Engine {
 
 export interface DriverAdapter {
   kind: string;
+  /**
+   * What a resume does with an attempt of this kind that its dead engine left
+   * open: close it as interrupted and start a new attempt (a program, whose
+   * process died or is stopped), or continue it in place (a team, whose
+   * finished members stand).
+   */
+  onInterrupted: "new-attempt" | "continue";
   run(attempt: Attempt, engine: Engine): Promise<DriverReport>;
 }

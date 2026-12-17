@@ -4,6 +4,8 @@
  * invocation attempt and every firing.
  */
 export { runTeam, type RunOptions, type RunResult } from "./run.js";
+export { resumeRun, ResumeRefused, type ResumeOptions } from "./resume/index.js";
+export { takeUpRun, type TakenUp, type TakeUpOptions } from "./resume/take-up.js";
 export { loadManifest, loadManifestOrThrow, formatProblem, type LoadResult, type LoosePoint, type Problem } from "./load/index.js";
 export type { LoadedNode } from "./model.js";
 export { review } from "./review.js";

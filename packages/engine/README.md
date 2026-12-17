@@ -57,6 +57,12 @@ recorded output is used instead of running it), and that each node's input
 and output match what was delivered and what its schemas allow. It exits 0
 with no finding and 1 with findings.
 
+The chain shows a line that was changed, deleted or moved, but not lines
+removed from the end: a shorter journal is still a valid one. What says a run
+is complete is its `run_ended` line. A last line that a crash cut short is
+reported as information; a complete last line that is damaged is a finding,
+unless an engine is still writing the run.
+
 ## How a program node is run
 
 The engine gives each attempt a fresh work directory and starts the node's
@@ -144,18 +150,96 @@ controller.abort(new Error("no longer needed"));   // running rejects with this 
 
 Either way the engine starts nothing more, stops the programs the run started
 (waiting up to five seconds for each to end), records each stopped attempt as
-`interrupted` in the journal, and rebuilds the view with status `interrupted`.
-It never records an end of its own for such a run: the journal says exactly
-how far it got. `pelagus run` then exits 130 (or 143). Continuing an
-interrupted run arrives with `pelagus resume` in the next version.
+`interrupted` in the journal (with its logs), and rebuilds the view with
+status `interrupted`. It never records an end of its own for such a run: the
+journal says exactly how far it got. `pelagus run` then prints how to continue
+it and exits 130 (or 143).
 
-If the engine itself is killed without warning (SIGKILL, the out-of-memory
-killer), it cannot stop anything, and a node's program may still be running.
-Its process group is recorded in its work directory; stop it with
+The engine itself can also be killed without warning (SIGKILL, the
+out-of-memory killer). Then it cannot stop anything, and a node's program may
+still be running; the journal still says how far the run got.
+
+## Continuing a stopped run
+
+Whatever stopped a run, it continues from its journal:
 
 ```bash
-kill -KILL -- -$(cat runs/<run-id>/work/<attempt directory>/pgid)
+npm run pelagus -- resume runs/<run-id>
 ```
+
+Nothing that finished runs again. A node attempt that ended stands, whatever
+its result; a hand-off that was made is not made again; a team picks up where
+it was. An attempt that was running when the engine died is closed as
+interrupted, after its process group is stopped if it is still running (the
+group recorded in its work directory, and only when a process in it carries
+the attempt's `PELAGUS_ATTEMPT`), and then runs again as a new attempt. Interruptions use none of a node's `attempts`.
+
+For the example killed while `sim-b` was running, resume prints:
+
+```text
+resume: run 2026-12-17T03-18-46-419Z-0c7d, epoch 2; no definition changed
+closed best-of-three/sim-b attempt 1: found unfinished. Its process group 1734889 had already ended.
+continue best-of-three (best-of-three, attempt 1)
+run   best-of-three/sim-b (simulate, attempt 2)
+FAIL  best-of-three/sim-b: output_invalid: output does not satisfy the output schema: /: must have required property 'uncertainty'
+run   best-of-three/sim-c (simulate, attempt 1)
+ok    best-of-three/sim-c
+delivered best-of-three/keep-most-precise
+...
+run 2026-12-17T03-18-46-419Z-0c7d: succeeded
+```
+
+`sim-a` is not run again, `hand-out` is not fired again, and the summary is
+the one an uninterrupted run gives. Each resume adds a `control` entry to the
+journal; `epoch` counts the engine processes that drove the run.
+
+### After an edit
+
+If you changed the team, its nodes or their programs since the run started,
+resume compares what it would run now with the definitions in force for the
+run: the ones it started with, as earlier resumes changed them. A change that
+nothing finished depends on is taken, and recorded. A change that finished
+work depends on refuses the resume and says what changed, since which journal
+line the definition is in force, and which journal lines depend on it:
+
+```text
+resume refused: a definition changed that finished work depends on.
+  hyperedge best-of-three/keep-most-precise
+    in force: sha256:80ec9150… (since journal line 1)
+    now:      sha256:e4023d66…
+    produced under it: journal line 10
+Restore the definition in force to continue this run, resume with --rerun-changed
+to run again everything that depends on it, or resume with --accept-changed best-of-three/keep-most-precise
+to keep the finished work as it is.
+```
+
+Lines listed as `kept under it` were produced under an earlier definition and
+kept at an earlier resume.
+
+There are three ways on: put back the definition in force; `--rerun-changed`, which
+runs again what was produced under the old definition and everything that
+depends on it (the earlier records stay, marked `excluded_by`); or
+`--accept-changed <path>` for each changed path you name, which keeps the
+finished work as it is (its records are marked
+`produced_under_earlier_definition`, and `verify` lists each acceptance). Both
+flags can be given: the named paths are kept, the others run again. Adding or
+removing an instance or a hyperedge always refuses; a changed `id` or
+`description` is only noted.
+
+### When resume refuses
+
+Resume writes nothing when it refuses, and exits 2:
+
+| Situation | What to do |
+| --- | --- |
+| The run already ended, or never started | Start a new run. |
+| Another engine is driving the run | Wait for it; it is named by process, start time and host. |
+| The lock names a process on another host, or this host has no `/proc` | Stop the run's processes yourself (`kill -KILL -- -$(cat runs/<run-id>/work/<attempt directory>/pgid)`), then resume with `--assume-stopped`. |
+| The team's manifest moved | Resume with `--manifest <path>`. |
+| A journal line other than the last is damaged | The history cannot be read; start a new run. |
+
+A damaged last line, as a crash in the middle of a write leaves, is set aside
+in the store and recorded (`journal_repaired`), and the run goes on.
 
 ## Requirements and options
 
@@ -163,7 +247,16 @@ The engine runs on Linux with `/proc` and `/bin/sh`. Library callers use
 `runTeam(manifest, input, options)` with `runsDir`, `log`, `signal`,
 `exitOnSignal` (stop on SIGINT or SIGTERM and exit the process, as the
 command line does) and `inputFiles` (the directory `$file` in the input is
-relative to). `differential` and `faults` exist for tests.
+relative to), and `resumeRun(runDir, options)` with `log`, `signal`,
+`exitOnSignal`, `manifest`, `acceptChanged`, `rerunChanged` and
+`assumeStopped`; a refusal rejects with `ResumeRefused` (or the lock's or the
+journal's error). `takeUpRun(runDir, options)` does everything a resume does
+before the run goes on (lock, checks, the `control` entry, closing what was
+left open) and returns the engine. `differential` and `faults` exist for
+tests.
+
+While an engine drives a run, `runs/<run-id>/lock` holds its process id, its
+start time and its host.
 
 The forms of manifests, journal entries and records are described in
 [`@pelagus/spec`](../spec). See [`examples/best-of-three`](../../examples/best-of-three)

@@ -50,6 +50,9 @@ export type InvocationState = Static<typeof InvocationState>;
 export const EarlierDefinition = closed({ path: Type.String(), old: Type.String(), new: Type.String(), control: Type.String() });
 export type EarlierDefinition = Static<typeof EarlierDefinition>;
 
+/** A record a resume ran again (--rerun-changed): the digest of the control entry that excluded it. It stays in the journal; the run goes on without it. */
+export const ExcludedBy = Type.String({ description: "Digest of the control entry from which this record no longer counts: it was produced under, or depends on, a definition that a resume ran again." });
+
 /** One attempt of one invocation of a node instance. NNNN in a record id is the journal line that completed the record. */
 export const InvocationRecord = closed({
   kind: Type.Literal("invocation"),
@@ -78,6 +81,7 @@ export const InvocationRecord = closed({
   startedAt: Timestamp,
   endedAt: Timestamp,
   produced_under_earlier_definition: Type.Optional(EarlierDefinition),
+  excluded_by: Type.Optional(ExcludedBy),
 });
 export type InvocationRecord = Static<typeof InvocationRecord>;
 
@@ -171,6 +175,7 @@ export const FiringRecord = closed({
   startedAt: Timestamp,
   endedAt: Timestamp,
   produced_under_earlier_definition: Type.Optional(EarlierDefinition),
+  excluded_by: Type.Optional(ExcludedBy),
 });
 export type FiringRecord = Static<typeof FiringRecord>;
 

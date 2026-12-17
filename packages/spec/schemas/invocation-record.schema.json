@@ -204,6 +204,10 @@
         }
       },
       "additionalProperties": false
+    },
+    "excluded_by": {
+      "type": "string",
+      "description": "Digest of the control entry from which this record no longer counts: it was produced under, or depends on, a definition that a resume ran again."
     }
   },
   "additionalProperties": false

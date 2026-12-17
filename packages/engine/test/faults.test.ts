@@ -1,15 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
+import { verifyRun } from "../src/verify/index.js";
 import { gone, readRun, removeTempDirs, sleeperTeam, tempDir } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
 const repo = resolve(import.meta.dirname, "../../..");
 const fixture = join(import.meta.dirname, "fixtures/engine-with-faults.mjs");
+const cli = join(repo, "packages/engine/dist/cli.js");
 const example = join(repo, "examples/best-of-three");
 const exampleInput = readFileSync(join(example, "input.json"), "utf8");
 
@@ -78,14 +80,21 @@ describe("a hard kill of the engine (fault injection, real processes)", () => {
     expect([read.lines.length, read.finalLine]).toEqual([6, { line: 7, shape: "cut", bytes: 300, why: "it has no newline" }]);
   });
 
-  it("after a damaged line 7 leaves a complete but invalid final line", () => {
-    const read = readJournal(join(killedAt([{ point: "corrupt-entry", n: 7 }]), "journal.jsonl"), createValidator());
+  it("after a damaged line 7 leaves a complete but invalid final line, which verify finds once no engine holds the run", async () => {
+    const dir = killedAt([{ point: "corrupt-entry", n: 7 }]);
+    const read = readJournal(join(dir, "journal.jsonl"), createValidator());
     expect([read.lines.length, read.finalLine?.line, read.finalLine?.shape, read.finalLine?.why]).toEqual([6, 7, "invalid", "it is not JSON"]);
+    expect((await verifyRun(dir)).findings).toEqual(["journal.jsonl line 7 is not a valid entry (it is not JSON), and no engine holds the run to be writing it"]);
   });
 
-  it("after the first object leaves that object and an empty journal", () => {
+  it("after the first object leaves that object and an empty journal: verify and view say the run never started", async () => {
     const dir = killedAt([{ point: "after-object", n: 1 }]);
     expect(readFileSync(join(dir, "journal.jsonl"), "utf8")).toBe("");
     expect(readdirSync(join(dir, "store/sha256"))).toHaveLength(1);
+    expect(await verifyRun(dir)).toEqual({ findings: [], information: ["the run never started: its journal has no entry"] });
+    const verify = spawnSync("node", [cli, "verify", dir], { encoding: "utf8" });
+    expect([verify.status, verify.stdout]).toEqual([0, `verify ${dir}: no findings\ninformation: the run never started: its journal has no entry\n`]);
+    const view = spawnSync("node", [cli, "view", dir], { encoding: "utf8" });
+    expect([view.status, view.stdout, existsSync(join(dir, "views"))]).toEqual([0, "information: the run never started: its journal has no entry; there is nothing to show\n", false]);
   });
 });

@@ -124,6 +124,7 @@ function describe(error: ErrorObject): string {
 function crossFieldProblem(entry: JournalEntry, validator: SchemaValidator): string | undefined {
   const both = bothForms(entry);
   if (both) return `it has both ${both} and ${both}_stored`;
+  if (entry.kind === "control" && entry.rerun_changed !== Object.keys(entry.rerun ?? {}).length > 0) return "its rerun_changed must say exactly whether rerun names a definition";
   if (entry.kind !== "invocation_ended") return undefined;
   const hasOutput = entry.output !== undefined || entry.output_stored !== undefined;
   if (entry.state === "succeeded" && (!hasOutput || entry.failure)) return "a succeeded attempt has an output and no failure";

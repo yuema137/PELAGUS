@@ -15,7 +15,8 @@
     "build": "tsc -b packages/spec packages/engine",
     "pelagus": "node packages/engine/dist/cli.js",
     "schemas": "npm run build && node packages/spec/dist/export-schemas.js",
-    "test": "npm run build && vitest run",
+    "typecheck-tests": "tsc -p tsconfig.test.json",
+    "test": "npm run build && npm run typecheck-tests && vitest run",
     "clean": "tsc -b --clean packages/spec packages/engine"
   },
   "devDependencies": {

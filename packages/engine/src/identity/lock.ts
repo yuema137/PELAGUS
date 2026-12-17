@@ -33,7 +33,8 @@ export interface DefinitionChanges {
   labels: { path: string; old: unknown; new: unknown }[];
 }
 
-const KINDS: [DefinitionKind, "nodes" | "hyperedges" | "teams"][] = [
+/** Each kind of definition and the map of `Definitions` that holds it. */
+export const DEFINITION_KINDS: [DefinitionKind, "nodes" | "hyperedges" | "teams"][] = [
   ["node", "nodes"],
   ["hyperedge", "hyperedges"],
   ["team", "teams"],
@@ -42,7 +43,7 @@ const KINDS: [DefinitionKind, "nodes" | "hyperedges" | "teams"][] = [
 /** What differs between the definitions a run recorded and the ones computed now. Pure. */
 export function changedDefinitions(recorded: Definitions, current: Definitions): DefinitionChanges {
   const changes: DefinitionChanges = { changed: [], topology: [], labels: [] };
-  for (const [kind, key] of KINDS) {
+  for (const [kind, key] of DEFINITION_KINDS) {
     const before = recorded[key];
     const after = current[key];
     for (const path of union(before, after)) {

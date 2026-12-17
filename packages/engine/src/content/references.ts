@@ -55,12 +55,19 @@ export interface FoundReference {
   reference: ContentReference;
 }
 
+/** The attempt's `files/` directory as stored (`tree`, absent when it was empty), or why it could not be stored (`problem`). */
+export interface StoredFiles {
+  tree?: Tree;
+  problem?: string;
+}
+
 /**
- * An output's references, after the attempt's `files/` directory was stored
- * as `files`: each `$file` becomes the content reference of that path in the
- * tree, and each `$content` must be content of this run with its true size.
+ * An output's references, after the attempt's `files/` directory was stored:
+ * each `$file` becomes the content reference of that path in the tree, and
+ * each `$content` must be content of this run with its true size. When
+ * `files/` could not be stored, no `$file` can be used, and each says why.
  */
-export function resolveOutputReferences(output: unknown, files: Tree | undefined, store: ContentStore): Checked<unknown> {
+export function resolveOutputReferences(output: unknown, files: StoredFiles, store: ContentStore): Checked<unknown> {
   return rewrite(output, "", (found, at) => {
     if (Object.hasOwn(found, "$file")) return fileReference(found, at, files, store);
     return passThrough(found as ContentReference, at, store);
@@ -212,19 +219,21 @@ function optionalText(value: unknown, key: string): string | undefined {
 }
 
 /** The content reference for a `$file` path in the stored `files/` tree. */
-function fileReference(request: Record<string, unknown>, at: string, files: Tree | undefined, store: ContentStore): Checked<unknown> {
+function fileReference(request: Record<string, unknown>, at: string, files: StoredFiles, store: ContentStore): Checked<unknown> {
   const path = request.$file as string;
   const where = `${at || "/"}: $file '${path}'`;
   if (path.startsWith("/") || path.split("/").some((part) => part === ".." || part === "." || part === "")) {
     return { ok: false, problem: `${where} must be a relative path under files/, without '..'` };
   }
-  const entry: TreeEntry | undefined = files && Object.hasOwn(files.manifest.entries, path) ? files.manifest.entries[path] : undefined;
-  if (!entry) return { ok: false, problem: `${where} names nothing the attempt wrote under files/` };
+  if (files.problem) return { ok: false, problem: `${where} cannot be used: ${files.problem}` };
+  const manifest = files.tree?.manifest;
+  const entry: TreeEntry | undefined = manifest && Object.hasOwn(manifest.entries, path) ? manifest.entries[path] : undefined;
+  if (!manifest || !entry) return { ok: false, problem: `${where} names nothing the attempt wrote under files/` };
   const name = basename(path);
   if (entry.type === "file") {
     return { ok: true, value: { $content: entry.digest, media_type: (request.media_type as string | undefined) ?? mediaTypeOf(name), bytes: entry.bytes, name } };
   }
-  const tree = subtree(files!.manifest, path);
+  const tree = subtree(manifest, path);
   store.putJson(tree.manifest);
   return { ok: true, value: { $content: tree.digest, media_type: DIRECTORY_MEDIA_TYPE, bytes: tree.bytes, name } };
 }

@@ -15,6 +15,7 @@ import type { Attempt, DriverAdapter, DriverReport, Engine, Evidence } from "./a
 
 export const programDriver: DriverAdapter = {
   kind: "program",
+  onInterrupted: "new-attempt",
   async run(attempt: Attempt, engine: Engine): Promise<DriverReport> {
     const { node, work } = attempt;
     if (node.definition.driver.kind !== "program") throw new Error(`program driver given a ${node.definition.driver.kind} node`);

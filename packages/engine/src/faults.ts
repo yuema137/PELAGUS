@@ -8,11 +8,12 @@
  * Points: `spawned` (after the n-th node program started), `before-firing-commit`
  * and `after-firing-commit` (around the n-th firing entry), `torn-entry` (line
  * n written only in part), `corrupt-entry` (line n written whole but damaged),
- * `after-object` (after the n-th object entered the store).
+ * `after-object` (after the n-th object entered the store), `before-run-ended`
+ * (the root's invocation ended, `run_ended` not yet written).
  */
 import type { AppendHooks } from "./journal/writer.js";
 
-export type FaultPoint = "spawned" | "before-firing-commit" | "after-firing-commit" | "torn-entry" | "corrupt-entry" | "after-object";
+export type FaultPoint = "spawned" | "before-firing-commit" | "after-firing-commit" | "torn-entry" | "corrupt-entry" | "after-object" | "before-run-ended";
 
 export interface Fault {
   point: FaultPoint;

@@ -16,7 +16,7 @@ import { dirname, join, relative } from "node:path";
 import type { RunRecord } from "@pelagus/spec";
 import { ContentStore } from "../content/store.js";
 import { lockHeld } from "../journal/lock.js";
-import { interpret } from "../journal/model.js";
+import { interpret, notStarted } from "../journal/model.js";
 import { type BadFinalLine, readJournal } from "../journal/reader.js";
 import { createValidator } from "../validate.js";
 import { type RenderedRecord, renderView } from "./records.js";
@@ -24,13 +24,17 @@ import { type RenderedRecord, renderView } from "./records.js";
 /** The links the view keeps at the top of a run directory. */
 const TOP_LINKS = ["records", "run.json"] as const;
 
+/** A view was built, with this run record; or the journal has no entry, there is nothing to show, and no view was written. */
+export type BuiltView = { run: RunRecord } | { notStarted: string };
+
 /**
- * Rebuilds the view of the run in `runDir` and returns its run record.
- * `driving` says whether an engine drives the run now; by default the writer
- * lock is asked.
+ * Rebuilds the view of the run in `runDir`. `driving` says whether an engine
+ * drives the run now; by default the writer lock is asked.
  */
-export function buildView(runDir: string, driving: boolean = lockHeld(runDir)): RunRecord {
+export function buildView(runDir: string, driving: boolean = lockHeld(runDir)): BuiltView {
   const read = readJournal(join(runDir, "journal.jsonl"), createValidator());
+  const never = notStarted(read, driving);
+  if (never) return { notStarted: never };
   const store = new ContentStore(runDir);
   const model = interpret(read, store, driving);
   const notes = read.finalLine ? [finalLineNote(read.finalLine)] : [];
@@ -42,7 +46,7 @@ export function buildView(runDir: string, driving: boolean = lockHeld(runDir)): 
   writeFileSync(join(dir, "run.json"), JSON.stringify(view.run, null, 2) + "\n");
   for (const link of TOP_LINKS) swapLink(runDir, link, join("views", name, link));
   removeOtherViews(runDir, name);
-  return view.run;
+  return { run: view.run };
 }
 
 function finalLineNote(bad: BadFinalLine): string {

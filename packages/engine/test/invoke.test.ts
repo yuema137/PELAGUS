@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { InvocationRequest } from "../src/drivers/adapter.js";
 import type { LoadedNode } from "../src/model.js";
 import { openRun } from "../src/engine.js";
 import { decide, invoke } from "../src/invoke.js";
@@ -26,20 +27,39 @@ function node(code: string, runtime?: object) {
 }
 
 /** Invokes a node as the root of a run of its own; returns the outcome and the attempts read back from the journal. */
-async function invokeAlone(loaded: LoadedNode, options: { attempts?: number; input?: unknown } = {}) {
+async function invokeAlone(loaded: LoadedNode, options: { attempts?: number; input?: unknown; prior?: InvocationRequest["prior"] } = {}) {
   const engine = openRun(loaded, { runsDir: tempDir("pelagus-runs-"), differential: true }, invoke);
-  const outcome = await invoke({ node: loaded, path: "t/n", input: options.input ?? { x: 1 }, attempts: options.attempts ?? 1, firing: null, parent: null }, engine);
+  const request = { node: loaded, path: "t/n", input: options.input ?? { x: 1 }, attempts: options.attempts ?? 1, firing: null, parent: null };
+  const outcome = await invoke(options.prior ? { ...request, prior: options.prior } : request, engine);
   engine.run.release();
   const { invocations, store } = readRun(engine.run.dir);
   return { outcome, records: invocations, store, dir: engine.run.dir };
 }
 
-async function run(code: string, options: { attempts?: number; input?: unknown; runtime?: object } = {}) {
+async function run(code: string, options: { attempts?: number; input?: unknown; runtime?: object; prior?: InvocationRequest["prior"] } = {}) {
   return invokeAlone(node(code, options.runtime), options);
 }
 
 const writeOutput = (value: string) => `import json,os; open(os.environ['PELAGUS_OUTPUT'],'w').write(json.dumps(${value}))`;
 const writeResult = (value: string) => `import json,os; open(os.path.join(os.environ['PELAGUS_WORK'],'result.json'),'w').write(json.dumps(${value}))`;
+
+describe("continuing an invocation after a resume", () => {
+  const interrupted = { state: "failed" as const, failure: { class: "interrupted", blame: "infrastructure" as const, retryable: true, counts_as_attempt: false, message: "x" } };
+  const counted = { state: "failed" as const, failure: { class: "output_invalid", blame: "node" as const, retryable: true, counts_as_attempt: true, message: "x" } };
+  const counting = (counter: string) => `open('${counter}','a').write('start\\n'); ${writeOutput("{'y': 1}")}`;
+
+  it("numbers its next attempt after the recorded ones, and an interruption uses none of the budget", async () => {
+    const counter = join(tempDir("pelagus-count-"), "n");
+    const { outcome, records } = await run(counting(counter), { attempts: 1, prior: { history: [interrupted], recorded: 1 } });
+    expect([outcome.state, records.map((r) => r.attempt), readFileSync(counter, "utf8")]).toEqual(["succeeded", [2], "start\n"]);
+  });
+
+  it("runs nothing when its recorded attempts already used the budget", async () => {
+    const counter = join(tempDir("pelagus-count-"), "n");
+    await expect(run(counting(counter), { attempts: 1, prior: { history: [counted], recorded: 1 } })).rejects.toThrow("t/n is over: its recorded attempts leave none to run");
+    expect(existsSync(counter)).toBe(false);
+  });
+});
 
 describe("program driver, real subprocess", () => {
   it("succeeds with output.json and records the attachments", async () => {
@@ -63,7 +83,7 @@ describe("program driver, real subprocess", () => {
   it("fails a non-zero exit with the last stderr line, and retries it within the attempts", async () => {
     const { outcome, records } = await run("import sys; sys.exit('disk on fire')", { attempts: 2 });
     expect(outcome.failure).toMatchObject({ class: "driver_error", blame: "node", retryable: true, message: "the program exited with code 1: disk on fire" });
-    expect(records.map((r) => [r.attempt, r.state, r.evidence.exit_code])).toEqual([[1, "failed", 1], [2, "failed", 1]]);
+    expect(records.map((r) => [r.attempt, r.state, r.evidence!.exit_code])).toEqual([[1, "failed", 1], [2, "failed", 1]]);
   });
 
   it("fails an output that does not satisfy the output schema, once per attempt", async () => {
@@ -135,14 +155,14 @@ describe("program driver, real subprocess", () => {
   it("uses result.json when both files are written, and says so", async () => {
     const { outcome, records } = await run(`${writeOutput("{'y': 1}")}; ${writeResult("{'state': 'succeeded', 'output': {'y': 2}}")}`);
     expect(outcome.output).toEqual({ y: 2 });
-    expect(records[0]!.evidence.notes).toEqual(["both result.json and output.json were written; result.json is used"]);
+    expect(records[0]!.evidence!.notes).toEqual(["both result.json and output.json were written; result.json is used"]);
   });
 
   it("fails an output written by a program that then exits non-zero, keeping the exit code", async () => {
     const { outcome, records } = await run(`${writeOutput("{'y': 1}")}; import sys; sys.exit(3)`);
     expect(outcome.state).toBe("failed");
-    expect(records[0]!.evidence.exit_code).toBe(3);
-    expect(records[0]!.evidence.notes).toEqual(["output.json was written but the program did not exit 0; it is not used"]);
+    expect(records[0]!.evidence!.exit_code).toBe(3);
+    expect(records[0]!.evidence!.notes).toEqual(["output.json was written but the program did not exit 0; it is not used"]);
   });
 
   it("fails an output that is not JSON, and a program that writes nothing", async () => {
@@ -241,6 +261,11 @@ describe("what an attempt hands back is checked before it is recorded (real proc
     const { outcome, records } = await run(`import os; os.symlink('/etc/hostname', os.path.join(os.environ['PELAGUS_FILES'], 'link')); ${writeOutput("{'y': 1}")}`);
     expect(outcome.failure).toEqual(outputInvalid("files/link is a symbolic link; a tree holds only files and directories"));
     expect(records[0]!.files).toBeNull();
+  });
+
+  it("refuses a $file naming a symbolic link with the reason files/ could not be stored", async () => {
+    const { outcome } = await run(`import os; os.symlink('/etc/hostname', os.path.join(os.environ['PELAGUS_FILES'], 'x')); ${writeOutput("{'y': 1, 'f': {'$file': 'x'}}")}`);
+    expect(outcome.failure).toEqual(outputInvalid("the output has a reference that cannot be used: /f: $file 'x' cannot be used: files/x is a symbolic link; a tree holds only files and directories"));
   });
 
   it("keeps a node's failure that cannot be recorded as a driver error saying so", async () => {

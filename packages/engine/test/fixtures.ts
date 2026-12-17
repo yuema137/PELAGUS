@@ -57,10 +57,10 @@ export function teamNode(id: string, input: string, output: string, nodes: Recor
   return { pelagus: "v1alpha", id, input, output, driver: { kind: "team", nodes: instances, hyperedges, ...extra } };
 }
 
-/** A one-node team whose node writes its pid to `pidFile` and sleeps, for tests that stop a run. */
+/** A one-node team whose node writes "started" to stderr, then its pid to `pidFile`, and sleeps, for tests that stop a run. */
 export function sleeperTeam(): { teamFile: string; inputFile: string; pidFile: string } {
   const pidFile = join(tempDir("pelagus-pid-"), "pid");
-  const sleeper = ["python3", "-c", `import os,time; open('${pidFile}','w').write(str(os.getpid())); time.sleep(100)`];
+  const sleeper = ["python3", "-c", `import os,sys,time; sys.stderr.write('started\\n'); sys.stderr.flush(); open('${pidFile}','w').write(str(os.getpid())); time.sleep(100)`];
   const dir = writeFiles({
     "x.json": numbers("x"),
     "input.json": { x: 1 },
@@ -76,9 +76,9 @@ export async function pidOnceWritten(pidFile: string): Promise<number> {
   return Number(readFileSync(pidFile, "utf8"));
 }
 
-/** Polls `check` every 50 ms for up to five seconds. */
-export async function waitFor(check: () => boolean): Promise<void> {
-  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
+/** Polls `check` every 50 ms for up to `ms` (five seconds by default). */
+export async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+  for (let i = 0; i < ms / 50 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
   if (!check()) throw new Error("timed out waiting");
 }
 
@@ -127,4 +127,15 @@ export function treeFiles(store: ContentStore, reference: { $content: string } |
   if (!reference) return [];
   const manifest = store.readJson(reference.$content) as { entries: Record<string, { type: string }> };
   return Object.entries(manifest.entries).flatMap(([path, e]) => (e.type === "file" ? [path] : []));
+}
+
+/** A pid that no process has now. */
+export function deadPid(): number {
+  for (let pid = 4_000_000; ; pid--) {
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ESRCH") return pid;
+    }
+  }
 }
