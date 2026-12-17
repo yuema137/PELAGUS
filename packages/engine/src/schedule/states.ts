@@ -3,11 +3,15 @@
  * hyperedges it has fired, and how states propagate: a head not delivered to
  * is skipped, a head whose hyperedge failed or did not fire is blocked, and
  * each carries the first cause so the team can name it.
+ *
+ * A team attempt a resume continues starts from the run model instead
+ * (`fromModel`): the same sources, the same fired hyperedges, the same output.
  */
-import type { Delivery, SourceState } from "@pelagus/spec";
+import type { Delivery, FiringEntry, SourceState } from "@pelagus/spec";
 import type { InvocationOutcome } from "../drivers/adapter.js";
 import type { Cause, Source } from "../firing/types.js";
 import type { TeamProjection } from "../journal/differential.js";
+import type { InstanceOutcome, RunModel, TeamAttempt } from "../journal/model.js";
 import { BOUNDARY } from "../model.js";
 
 type State = SourceState | "pending";
@@ -23,6 +27,22 @@ export class TeamStates {
   constructor(input: unknown, started: string, instances: string[]) {
     this.sources.set(BOUNDARY.input, { state: "succeeded", value: input, record: started });
     for (const id of instances) this.sources.set(id, "pending");
+  }
+
+  /**
+   * The states of a team attempt as its journal left them. A cause is rebuilt
+   * from what the journal holds: an invocation's own failure, or the firing
+   * that did not deliver; the inner first cause of a nested team's failure is
+   * not recorded, so a message after a resume names the nested team instead.
+   */
+  static fromModel(attempt: TeamAttempt, model: RunModel, instances: string[]): TeamStates {
+    const states = new TeamStates(model.value(attempt.started.entry, "input"), attempt.started.digest, instances);
+    for (const id of attempt.firings.keys()) states.fired.add(id);
+    for (const [id, outcome] of attempt.instances) states.sources.set(id, sourceFrom(id, outcome, attempt));
+    if (attempt.output) states.deliverOutput(attempt.output.value);
+    const notOut = [...attempt.firings.values()].find((f) => f.entry.deliveries.some((d) => d.head === BOUNDARY.output && d.status !== "delivered"));
+    if (notOut) states.outputCause = firingCause(notOut.entry);
+    return states;
   }
 
   state(instance: string): State {
@@ -79,4 +99,26 @@ export class TeamStates {
     }
     return { fired: [...this.fired].sort(), instances, ...(this.delivered ? { output: this.delivered } : {}) };
   }
+}
+
+/** A settled instance as a source: its last attempt's end, or the firing that did not deliver to it. */
+function sourceFrom(id: string, outcome: InstanceOutcome, attempt: TeamAttempt): Source {
+  const end = outcome.ended;
+  if (!end) {
+    const firing = [...attempt.firings.values()].find((f) => f.entry.deliveries.some((d) => d.head === id && d.status !== "delivered"));
+    return { state: outcome.state, ...(firing ? { cause: firingCause(firing.entry) } : {}) };
+  }
+  const source: Source = { state: outcome.state, record: end.digest };
+  if (outcome.output !== undefined) source.value = outcome.output;
+  const failure = end.entry.failure;
+  if (failure) {
+    source.failure = failure;
+    source.cause = { path: end.entry.path, message: `${end.entry.path} ${outcome.state}: ${failure.class}: ${failure.message}`, blame: failure.blame };
+  }
+  return source;
+}
+
+/** The cause a firing that did not deliver carries: its path, its outcome and its reason. */
+function firingCause(firing: FiringEntry): Cause {
+  return { path: firing.path, message: `${firing.path} ${firing.outcome}: ${firing.reason ?? "it did not deliver"}`, blame: "node" };
 }

@@ -115,6 +115,7 @@ function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFat
   } catch (err) {
     process.stderr.write(`the view could not be built: ${(err as Error).message}; rebuild it with pelagus view ${engine.run.dir}\n`);
   }
+  engine.log(`interrupted: ${reason}; resume with: pelagus resume ${engine.run.dir}`);
 }
 
 /** The journal, read back and interpreted, must give the engine's live state. Not checked while the run is stopping. */

@@ -110,6 +110,11 @@ export function definitionPath(path: string): string {
   return path.replace(/#[0-9]+|\[[0-9]+\]/g, "");
 }
 
+/** The root's path: the one definition path with no `/`. */
+export function rootPath(model: Pick<RunModel, "runStarted">): string {
+  return Object.keys(model.runStarted.definitions.nodes).find((path) => !path.includes("/"))!;
+}
+
 /** Where a team attempt's members and firings live. */
 export function membersPath(teamPath: string, attempt: number): string {
   return attempt >= 2 ? `${teamPath}#${attempt}` : teamPath;

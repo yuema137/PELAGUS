@@ -11,7 +11,7 @@
 import type { ContentReference, FiringEntry, FiringRecord, InvocationRecord, Item, RunRecord } from "@pelagus/spec";
 import type { TreeManifest } from "../content/tree.js";
 import { definitionOf, type HyperedgeDocument } from "../identity/documents.js";
-import { type AttemptLines, definitionPath, type Line, type RunModel } from "../journal/model.js";
+import { type AttemptLines, definitionPath, type Line, rootPath, type RunModel } from "../journal/model.js";
 
 /** A link to a stored object, by its place in the record's directory. */
 export interface RecordLink {
@@ -155,9 +155,4 @@ function runRecord(model: RunModel, ids: RecordIds, notes: string[]): RunRecord 
     ...(ended?.failure ? { error: `${ended.failure.class}: ${ended.failure.message}` } : {}),
     ...(notes.length > 0 ? { notes } : {}),
   };
-}
-
-/** The root's path: the one definition path with no `/`. */
-function rootPath(model: RunModel): string {
-  return Object.keys(model.runStarted.definitions.nodes).find((path) => !path.includes("/"))!;
 }

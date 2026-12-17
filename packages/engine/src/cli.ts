@@ -5,14 +5,17 @@
  *   pelagus review <manifest>
  *   pelagus view <run directory>
  *   pelagus verify <run directory>
+ *   pelagus resume <run directory> [--manifest <path>] [--rerun-changed] [--accept-changed <path>]... [--assume-stopped]
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ConfigError, InputError } from "./errors.js";
+import { LockError } from "./journal/lock.js";
 import { JournalError } from "./journal/reader.js";
+import { type ResumeOptions, ResumeRefused, resumeRun } from "./resume/index.js";
 import { review } from "./review.js";
-import { runTeam } from "./run.js";
+import { type RunResult, runTeam } from "./run.js";
 import { verifyRun } from "./verify/index.js";
 import { buildView } from "./view/index.js";
 
@@ -21,13 +24,22 @@ const USAGE = [
   "       pelagus review <manifest.yaml>",
   "       pelagus view <run directory>",
   "       pelagus verify <run directory>",
+  "       pelagus resume <run directory> [--manifest <manifest.yaml>] [--rerun-changed] [--accept-changed <definition path>]... [--assume-stopped]",
 ].join("\n");
 
 async function main(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { input: { type: "string" }, runs: { type: "string", default: "runs" }, help: { type: "boolean" } },
+    options: {
+      input: { type: "string" },
+      runs: { type: "string", default: "runs" },
+      manifest: { type: "string" },
+      "rerun-changed": { type: "boolean" },
+      "accept-changed": { type: "string", multiple: true },
+      "assume-stopped": { type: "boolean" },
+      help: { type: "boolean" },
+    },
   });
   const [command, target] = positionals;
   if (values.help) {
@@ -38,6 +50,10 @@ async function main(argv: string[]): Promise<number> {
   if (target && command === "view") return view(target);
   if (target && command === "verify") return verify(target);
   if (target && command === "run") return run(target, values.input, values.runs!);
+  if (target && command === "resume") {
+    const flags = { acceptChanged: values["accept-changed"] ?? [], rerunChanged: values["rerun-changed"] ?? false, assumeStopped: values["assume-stopped"] ?? false };
+    return resume(target, { ...flags, ...(values.manifest ? { manifest: values.manifest } : {}) });
+  }
   console.error(USAGE);
   return 2;
 }
@@ -49,23 +65,42 @@ async function run(manifest: string, inputFile: string | undefined, runsDir: str
     return 2;
   }
   try {
-    const result = await runTeam(manifest, input, { runsDir, log: (l) => console.log(l), exitOnSignal: true, inputFiles: process.cwd() });
-    console.log("");
-    console.log(`run ${result.run.id}: ${result.run.status}`);
-    printView(result.dir, result.run.output);
-    if (result.run.error) console.log(`error: ${result.run.error}`);
-    return result.run.status === "succeeded" ? 0 : 1;
+    return reportRun(await runTeam(manifest, input, { runsDir, log: (l) => console.log(l), exitOnSignal: true, inputFiles: process.cwd() }));
   } catch (err) {
-    if (err instanceof ConfigError) {
-      console.error(`configuration error: ${err.message}`);
-      return 2;
-    }
-    if (err instanceof InputError) {
-      console.error(`input error: ${err.message}`);
-      return 2;
-    }
-    throw err;
+    return reportError(err);
   }
+}
+
+/** Continues an interrupted run; exit 0 or 1 as for run, 2 when it is refused (nothing was written). */
+async function resume(runDir: string, flags: Omit<ResumeOptions, "log" | "exitOnSignal">): Promise<number> {
+  try {
+    return reportRun(await resumeRun(runDir, { ...flags, log: (l) => console.log(l), exitOnSignal: true }));
+  } catch (err) {
+    return reportError(err);
+  }
+}
+
+function reportRun(result: RunResult): number {
+  console.log("");
+  console.log(`run ${result.run.id}: ${result.run.status}`);
+  printView(result.dir, result.run.output);
+  if (result.run.error) console.log(`error: ${result.run.error}`);
+  return result.run.status === "succeeded" ? 0 : 1;
+}
+
+/** The errors a person can act on, in one line each with exit 2; anything else is a defect and is thrown. */
+function reportError(err: unknown): number {
+  const kinds: [new (...args: never[]) => Error, string][] = [
+    [ConfigError, "configuration error"],
+    [InputError, "input error"],
+    [JournalError, "journal error"],
+    [LockError, "lock error"],
+  ];
+  const kind = kinds.find(([type]) => err instanceof type);
+  if (err instanceof ResumeRefused) console.error(err.message);
+  else if (kind) console.error(`${kind[1]}: ${(err as Error).message}`);
+  else throw err;
+  return 2;
 }
 
 /** Rebuilds a run's records/ and run.json from its journal; a run with no entry has nothing to show. */

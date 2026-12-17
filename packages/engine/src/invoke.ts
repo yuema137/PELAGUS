@@ -11,7 +11,7 @@ import { type Failure, InvocationResult, type InvocationState } from "@pelagus/s
 import { ingestAttempt, type Ingested } from "./content/ingest.js";
 import { type Checked, contentReferences, type FoundReference, materializeInputs, resolveOutputReferences, verifyReferences } from "./content/references.js";
 import { canonicalJson, digestOfJson, EncodingError } from "./digest.js";
-import type { DriverReport, Engine, Evidence, InvocationOutcome, InvocationRequest } from "./drivers/adapter.js";
+import type { Attempt, DriverReport, Engine, Evidence, InvocationOutcome, InvocationRequest, PriorAttempts } from "./drivers/adapter.js";
 import { adapterFor } from "./drivers/index.js";
 import { now } from "./engine.js";
 import { ENGINE_CLASSES, failures } from "./failures.js";
@@ -30,7 +30,25 @@ export async function invoke(request: InvocationRequest, engine: Engine): Promis
   throwIfStopping(engine.stop);
   // The attempts so far decide whether another follows (see journal/attempts.ts), as they do for the run model.
   const history: EndedAttempt[] = [...(request.prior?.history ?? [])];
-  let recorded = request.prior?.recorded ?? 0;
+  const open = request.prior?.open;
+  if (open) {
+    const outcome = await continueOpen(request, open, engine);
+    history.push(outcome);
+    if (nextAttempt(history, request.attempts).done) return outcome;
+  }
+  return attemptsAfter(request, history, request.prior?.recorded ?? 0, engine);
+}
+
+/** A team attempt a resume found open continues in place: its finished members stand. */
+function continueOpen(request: InvocationRequest, open: NonNullable<PriorAttempts["open"]>, engine: Engine): Promise<InvocationOutcome> {
+  const started = open.attempt.started;
+  engine.log(`continue ${request.path} (${request.node.definition.id}, attempt ${started.entry.attempt})`);
+  const work = join(engine.run.dir, started.entry.work!);
+  return driveAttempt(request, { attempt: started.entry.attempt, work, started: started.digest, resume: { model: open.model, team: open.team } }, engine);
+}
+
+/** New attempts, numbered after the `recorded` ones, until `nextAttempt` says the invocation is over. */
+async function attemptsAfter(request: InvocationRequest, history: EndedAttempt[], recorded: number, engine: Engine): Promise<InvocationOutcome> {
   if (nextAttempt(history, request.attempts).done) throw new Error(`${request.path} is over: its recorded attempts leave none to run`);
   const check = request.node.validator.check(request.node.inputSchema, request.input);
   if (!check.ok) return refuse(request, recorded + 1, failures.inputInvalid(`input does not satisfy the input schema: ${check.errors.join("; ")}`), engine);
@@ -54,8 +72,14 @@ async function runAttempt(request: InvocationRequest, attempt: number, reference
   const started = begin(request, attempt, work, engine);
   writeProtocolFiles(work, request, attempt, materializeInputs(references, work, engine.run.store), engine);
   engine.log(`run   ${request.path} (${request.node.definition.id}, attempt ${attempt})`);
+  return driveAttempt(request, { attempt, work, started }, engine);
+}
+
+/** Runs a started attempt through its driver and records how it ended. */
+async function driveAttempt(request: InvocationRequest, at: Pick<Attempt, "attempt" | "work" | "started" | "resume">, engine: Engine): Promise<InvocationOutcome> {
+  const { attempt, work, started } = at;
   if (!request.node.team) engine.running.set(started, { path: request.path, attempt, work });
-  const report = await adapterFor(request.node.definition.driver.kind).run({ node: request.node, path: request.path, attempt, input: request.input, work, started }, engine);
+  const report = await adapterFor(request.node.definition.driver.kind).run({ node: request.node, path: request.path, input: request.input, ...at }, engine);
   // A report that arrives after the run was stopped is not recorded: the stop is the last word.
   throwIfStopping(engine.stop);
   engine.running.delete(started);

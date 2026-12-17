@@ -38,11 +38,21 @@ export async function runTeam(manifestPath: string, given: unknown, options: Run
   const engine = openRun(node, options, invoke, (store) => {
     if (options.inputFiles !== undefined) input = storeLaunchFiles(given, options.inputFiles, store);
   });
+  return driveToEnd(engine, options, () => invoke({ node, path: node.definition.id, input, attempts: 1, firing: null, parent: null }, engine));
+}
+
+/**
+ * Drives a run to its end: `root` invokes (or continues) the root node; its
+ * outcome is recorded with `run_ended`, and the process lets go of the run,
+ * whatever happens. A run stopped from outside records no end.
+ */
+export async function driveToEnd(engine: Engine, sources: StopSources, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
   let outcome: InvocationOutcome;
   try {
-    outcome = await withStopSources(stoppable(engine), options, async () => {
-      const outcome = await invoke({ node, path: node.definition.id, input, attempts: 1, firing: null, parent: null }, engine);
+    outcome = await withStopSources(stoppable(engine), sources, async () => {
+      const outcome = await root();
       throwIfStopping(engine.stop);
+      engine.faults.at("before-run-ended");
       engine.run.append({ kind: "run_ended", at: now(), state: outcome.state === "succeeded" ? "succeeded" : "failed" });
       engine.checkJournal?.();
       return outcome;
@@ -67,7 +77,7 @@ function checkInput(input: unknown, inputFiles: string | undefined): void {
 }
 
 /** This process lets go of the run: the lock is released and the view rebuilt from the journal. */
-function letGo(engine: Engine): RunRecord {
+export function letGo(engine: Engine): RunRecord {
   engine.run.release();
   const view = buildView(engine.run.dir, false);
   // An opened run has committed run_started, so this names a broken journal.
@@ -76,7 +86,7 @@ function letGo(engine: Engine): RunRecord {
 }
 
 /** Lets go after an error, which stays the error reported: a view that cannot be built then is only logged. */
-function letGoAfterError(engine: Engine): void {
+export function letGoAfterError(engine: Engine): void {
   try {
     letGo(engine);
   } catch (err) {

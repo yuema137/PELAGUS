@@ -4,11 +4,18 @@
  * invoked once with that delivery. The team succeeds when something was
  * delivered to its `output`; otherwise it fails with class `no_output`, naming
  * the first cause and taking its blame.
+ *
+ * A team attempt a resume continues starts from its states in the journal:
+ * it first finishes the member invocation in progress and the deliveries no
+ * invocation took yet, in the order the uninterrupted run would have, then
+ * the scheduler goes on as usual. Finished members and committed firings are
+ * not run again.
  */
 import { failures } from "../failures.js";
 import { fire, type FiringResult } from "../firing/fire.js";
 import { throwIfStopping } from "../interrupt.js";
-import { membersPath } from "../journal/model.js";
+import { membersPath, type RunModel, type TeamAttempt } from "../journal/model.js";
+import { unfinishedMembers } from "../resume/start.js";
 import { BOUNDARY, type LoadedHyperedge, type LoadedTeam } from "../model.js";
 import { schedulerFor } from "../schedule/scheduler.js";
 import { TeamStates } from "../schedule/states.js";
@@ -21,9 +28,11 @@ export const teamDriver: DriverAdapter = {
   async run(attempt: Attempt, engine: Engine): Promise<DriverReport> {
     const team = attempt.node.team;
     if (!team) throw new Error(`team driver given a ${attempt.node.definition.driver.kind} node`);
-    const states = new TeamStates(attempt.input, attempt.started, Object.keys(team.instances));
+    const ids = Object.keys(team.instances);
+    const states = attempt.resume ? TeamStates.fromModel(attempt.resume.team, attempt.resume.model, ids) : new TeamStates(attempt.input, attempt.started, ids);
     engine.teams.set(attempt.started, states);
     const scope: TeamScope = { team, members: membersPath(attempt.path, attempt.attempt), parent: attempt.started, validator: attempt.node.validator, states };
+    if (attempt.resume) await finishUnfinished(scope, attempt.resume.model, attempt.resume.team, engine);
     const scheduleError = await runMembers(scope, engine);
     const evidence = { notes: scheduleError ? [scheduleError] : [] };
     const output = states.output();
@@ -68,6 +77,16 @@ async function runMembers(scope: TeamScope, engine: Engine): Promise<string | un
     });
     states.fired.add(hyperedge.definition.id);
     await invokeHeads(scope, firing, engine);
+  }
+}
+
+/** The member invocations a continued team attempt left unfinished, each continued from what is recorded at its path. */
+async function finishUnfinished(scope: TeamScope, model: RunModel, recorded: TeamAttempt, engine: Engine): Promise<void> {
+  for (const member of unfinishedMembers(recorded, model)) {
+    throwIfStopping(engine.stop);
+    const instance = scope.team.instances[member.instance]!;
+    const request = { node: instance.node, path: member.path, input: member.input, attempts: instance.attempts, firing: member.firing, parent: scope.parent };
+    scope.states.invoked(member.instance, member.path, await engine.invoke({ ...request, prior: member.recorded }));
   }
 }
 

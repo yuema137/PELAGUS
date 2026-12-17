@@ -28,6 +28,12 @@ export const failures = {
     counts_as_attempt: false,
     details: { interruption: "stopped", group },
   }),
+  /** A resume found the attempt open after its engine died; `found` says what became of its processes. Uses no attempt. */
+  foundUnfinished: (found: string, group: InterruptionDetails["group"]): Failure => ({
+    ...failure("interrupted", "infrastructure", true, `the engine stopped while this attempt was running; it may have run to completion. ${found}`),
+    counts_as_attempt: false,
+    details: { interruption: "found_unfinished", group },
+  }),
 };
 
 /** Classes a node may not report itself, and why. */
