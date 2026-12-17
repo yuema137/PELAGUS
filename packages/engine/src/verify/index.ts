@@ -76,15 +76,16 @@ function checkObjects(model: RunModel, store: ContentStore, report: Verification
     if (problem) report.findings.push(`${place}: ${problem}`);
     return problem === undefined;
   };
-  for (const line of model.read.lines) {
-    for (const citation of model.citations.cites(line.digest)) {
-      if (model.entry(citation.to)) continue;
-      const place = `journal.jsonl line ${line.line} ${citation.field}`;
-      if (check(citation.to, place) && citation.tree) {
-        for (const entry of Object.values((store.readJson(citation.to) as TreeManifest).entries)) if (entry.type === "file") check(entry.digest, `${place} (a file of that tree)`);
-      }
-    }
+  const objects = model.read.lines.flatMap((line) => model.citations.cites(line.digest).filter((c) => !model.entry(c.to)).map((c) => ({ line, citation: c })));
+  for (const { line, citation } of objects) {
+    const place = `journal.jsonl line ${line.line} ${citation.field}`;
+    if (check(citation.to, place) && citation.tree) for (const file of treeFiles(citation.to, store)) check(file, `${place} (a file of that tree)`);
   }
+}
+
+/** The digests of the files of a stored tree. */
+function treeFiles(manifest: string, store: ContentStore): string[] {
+  return Object.values((store.readJson(manifest) as TreeManifest).entries).flatMap((e) => (e.type === "file" ? [e.digest] : []));
 }
 
 function objectProblem(digest: string, store: ContentStore): string | undefined {

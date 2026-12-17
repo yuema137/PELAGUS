@@ -18,7 +18,7 @@ export interface EndedAttempt {
 
 export type Next = { done: true } | { done: false; attempt: number };
 
-export const INTERRUPTED = "interrupted";
+const INTERRUPTED = "interrupted";
 
 export function nextAttempt(history: EndedAttempt[], attempts: number): Next {
   const last = history.at(-1);

@@ -221,16 +221,10 @@ function attemptsBudget(team: TeamAttempt, model: RunModel, store: ContentStore)
 
 /** Deliveries to member heads that no invocation_started cites yet. */
 function pendingDeliveries(model: RunModel): PendingDelivery[] {
-  const pending: PendingDelivery[] = [];
-  for (const team of model.teams.values()) {
-    for (const firing of team.firings.values()) {
-      for (const d of firing.entry.deliveries) {
-        if (d.head === OUTPUT || d.status !== "delivered") continue;
-        const path = `${team.members}/${d.head}`;
-        const started = (model.invocations.get(path) ?? []).some((a) => a.started.entry.firing === firing.entry.id);
-        if (!started) pending.push({ firing, head: d.head, path });
-      }
-    }
-  }
-  return pending;
+  const deliveries = [...model.teams.values()].flatMap((team) =>
+    [...team.firings.values()].flatMap((firing) =>
+      firing.entry.deliveries.filter((d) => d.head !== OUTPUT && d.status === "delivered").map((d) => ({ firing, head: d.head, path: `${team.members}/${d.head}` })),
+    ),
+  );
+  return deliveries.filter(({ firing, path }) => !(model.invocations.get(path) ?? []).some((a) => a.started.entry.firing === firing.entry.id));
 }

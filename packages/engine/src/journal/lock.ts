@@ -45,7 +45,7 @@ export function lockHeld(runDir: string): boolean {
   return holder !== undefined && startTimeOf(holder.pid) === holder.startTime;
 }
 
-export function readLock(runDir: string): LockHolder | undefined {
+function readLock(runDir: string): LockHolder | undefined {
   const file = lockFile(runDir);
   if (!existsSync(file)) return undefined;
   const [pid, startTime] = readFileSync(file, "utf8").trim().split(" ");
