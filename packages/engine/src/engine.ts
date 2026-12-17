@@ -1,0 +1,114 @@
+/**
+ * Opening a run: computing the identity of what will run, creating the run
+ * directory, storing every definition document, and committing `run_started`
+ * with the identity lock, before any node runs. Also how a stopped run is
+ * recorded, and the differential check that compares the journal with the
+ * engine's live state.
+ */
+import { JOURNAL_FORMAT } from "@pelagus/spec";
+import type { ContentStore } from "./content/store.js";
+import type { Engine, InvocationRequest, InvocationOutcome } from "./drivers/adapter.js";
+import { failures } from "./failures.js";
+import { type Fault, Faults } from "./faults.js";
+import { identify } from "./identity/documents.js";
+import { computeLock } from "./identity/lock.js";
+import type { StoppableRun } from "./interrupt.js";
+import { compareProjections, projectModel, type Projection } from "./journal/differential.js";
+import { interpret } from "./journal/model.js";
+import { readJournal } from "./journal/reader.js";
+import type { LoadedNode } from "./model.js";
+import { createProcessGroups, type GroupFate } from "./process.js";
+import { RunDirectory } from "./run-dir.js";
+import { createValidator, type SchemaValidator } from "./validate.js";
+import { buildView } from "./view/index.js";
+
+export interface OpenOptions {
+  /** Directory that receives one sub-directory per run. */
+  runsDir: string;
+  /** Receives one line per event; defaults to no output. */
+  log?: (line: string) => void;
+  /** After each entry, check that the state rebuilt from the journal equals the engine's (for tests). */
+  differential?: boolean;
+  /** Kill the engine's own process at chosen points (for tests of what a hard kill leaves). */
+  faults?: Fault[];
+}
+
+/**
+ * Opens a run of `node`; `invoke` runs an invocation through the engine.
+ * `storeInput` puts content the run's input names into the store before
+ * `run_started` is committed.
+ */
+export function openRun(
+  node: LoadedNode,
+  options: OpenOptions,
+  invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>,
+  storeInput: (store: ContentStore) => void = () => {},
+): Engine {
+  const identity = identify(node);
+  const faults = new Faults(options.faults);
+  const run = RunDirectory.create(options.runsDir, { hooks: faults });
+  run.store.onStored = () => faults.at("after-object");
+  for (const document of identity.documents.values()) run.store.putJson(document);
+  storeInput(run.store);
+  const engine: Engine = {
+    run,
+    identity,
+    groups: createProcessGroups(),
+    stop: { reason: undefined },
+    running: new Map(),
+    teams: new Map(),
+    faults,
+    log: options.log ?? (() => {}),
+    invoke: (request) => invoke(request, engine),
+  };
+  run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: run.id, lock: computeLock(identity, node.path), definitions: identity.definitions });
+  if (options.differential) {
+    const validator = createValidator();
+    engine.checkJournal = () => checkDifferential(engine, validator);
+    run.beforeAppend = engine.checkJournal;
+  }
+  return engine;
+}
+
+/** What `stopRun` acts on for this engine: every open leaf attempt ends as interrupted, and the run is let go. */
+export function stoppable(engine: Engine): StoppableRun {
+  return { stop: engine.stop, groups: engine.groups, record: (reason, groups) => recordStop(engine, reason, groups) };
+}
+
+function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFate>): void {
+  for (const [token, attempt] of engine.running) {
+    engine.run.append({
+      kind: "invocation_ended",
+      at: now(),
+      path: attempt.path,
+      attempt: attempt.attempt,
+      started: token,
+      state: "failed",
+      failure: failures.interrupted(reason, groups.get(token) ?? "gone"),
+      evidence: { notes: [] },
+      files: null,
+      logs: { stdout: null, stderr: null },
+    });
+  }
+  engine.running.clear();
+  engine.run.release();
+  // A signal handler exits right after this, so the view is rebuilt here; a failure must not stop the exit.
+  try {
+    buildView(engine.run.dir, false);
+  } catch (err) {
+    process.stderr.write(`the view could not be built: ${(err as Error).message}; rebuild it with pelagus view ${engine.run.dir}\n`);
+  }
+}
+
+/** The journal, read back and interpreted, must give the engine's live state. Not checked while the run is stopping. */
+function checkDifferential(engine: Engine, validator: SchemaValidator): void {
+  if (engine.stop.reason !== undefined) return;
+  const model = interpret(readJournal(engine.run.journalFile, validator), engine.run.store, true);
+  const live: Projection = {};
+  for (const [token, team] of engine.teams) live[token] = team.project();
+  compareProjections(projectModel(model), live);
+}
+
+export function now(): string {
+  return new Date().toISOString();
+}

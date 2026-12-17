@@ -297,6 +297,14 @@
                     "minItems": 1,
                     "description": "Program and arguments, run in the directory of the manifest that declares it."
                   },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
+                  },
                   "wall_seconds": {
                     "type": "number",
                     "exclusiveMinimum": 0,
@@ -437,6 +445,14 @@
               "minItems": 1,
               "description": "Program and arguments, run in the directory of the manifest that declares it."
             },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
+            },
             "wall_seconds": {
               "type": "number",
               "exclusiveMinimum": 0,
@@ -516,6 +532,14 @@
               },
               "minItems": 1,
               "description": "Program and arguments, run in the directory of the manifest that declares it."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
             },
             "wall_seconds": {
               "type": "number",
@@ -615,6 +639,14 @@
               },
               "minItems": 1,
               "description": "Program and arguments, run in the directory of the manifest that declares it."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
             },
             "wall_seconds": {
               "type": "number",

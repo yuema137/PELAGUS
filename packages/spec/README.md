@@ -1,7 +1,7 @@
 # @pelagus/spec
 
 The forms of PELAGUS: what a node, a hyperedge and a team look like, and what a
-run records. They are defined once in TypeScript with TypeBox and exported as
+run records in its journal. They are defined once in TypeScript with TypeBox and exported as
 JSON Schema in [`schemas/`](schemas), so a coding agent or a plugin in any
 language reads the same definitions. After changing a type, run
 `npm run schemas` from the repository root.
@@ -55,13 +55,33 @@ runtime: { resources: { wall_seconds: 600 } }
 | `id` | Lowercase identifier. |
 | `description` | What a consumer of this node should know. |
 | `input`, `output` | A JSON Schema: a file path relative to the manifest, an inline object, or `any`. |
-| `driver` | Who does the work: `{ kind: program, command: [...] }` or `{ kind: team, nodes, hyperedges, schedule }`. |
+| `driver` | Who does the work: `{ kind: program, command: [...], sources: [...] }` or `{ kind: team, nodes, hyperedges, schedule }`. |
 | `runtime` | `where: local` (the only value now) and `resources.wall_seconds`, a limit the engine enforces with a `timeout` failure. |
 | `extensions` | Declared capabilities. No driver honours one yet, so any extension is refused at load. |
 
 Changing the driver changes no hyperedge: other nodes see only `input` and
 `output`. Fields of later versions (`reads`, `sees`, other runtimes, the
 `agent` and `human` drivers) are refused with a "not supported yet" problem.
+
+`sources` lists the files (or directories) a command runs, relative to the
+manifest. Their content is part of the node's identity, so editing
+`simulate.py` gives the node a new digest. When `sources` is left out, every
+command argument that names a file next to the manifest is taken
+(`[python3, simulate.py]` gives `simulate.py`); `sources: []` says there are
+none. A command with no source at all (`[python3, -c, "..."]`) is a loose
+point. In a source directory, `__pycache__`, `.git`, `*.pyc`, `.DS_Store` and
+editor leftovers are left out. Validators and stage programs take `sources`
+the same way, relative to the team manifest.
+
+### Identity
+
+Every definition has a digest: a node's interface (its schemas), a program's
+implementation (command, the digest of each source, runtime, extensions), a
+team's structure (its interface, its members' structures and `attempts`, its
+hyperedges and schedule, at every level) and each hyperedge. The labels `id`
+and `description` are in no digest. A run records all of them when it starts,
+so a later reader can tell exactly what it ran under; running the same team
+under other drivers keeps its structure digest.
 
 ## Hyperedge
 
@@ -105,6 +125,7 @@ form load to the same canonical definition, and firing records carry it.
 | `distribute` | `single` for one head; `replicate` for one tail and several heads; otherwise it must be stated |
 | `per-item.on_short` | `fail` |
 | a validator's or stage program's `wall_seconds` | 60 |
+| a validator's or stage program's `sources` | the command arguments that name a file next to the team manifest |
 | `schedule` | `{ kind: graph }` |
 
 ### Present or not: `require`
@@ -121,7 +142,7 @@ turned into "nothing to do".
 | --- | --- |
 | `accepts` | `heads`, `none`, or a JSON Schema each item must satisfy. |
 | `predicates` | `{ field: <dotted.path>, op: eq \| ne \| gt \| ge \| lt \| le \| in, value }`. |
-| `validators` | Programs: `{ id, command, wall_seconds }`. |
+| `validators` | Programs: `{ id, command, sources, wall_seconds }`. |
 | `require` | See above. |
 
 `admit: open` means `accepts: none` and is listed by `pelagus review` as a
@@ -149,7 +170,7 @@ neither a crash nor a forgotten verdict reads as an answer.
 | distribute | `single`: the one unit to the one head. `replicate`: the one unit to every head, shallow-merged with that head's `with` (an added field replaces an existing one). `per-item`: after `pass`, tail i pairs with head i and a tail without an admissible item leaves a hole; otherwise the k-th unit goes to head k; `on_short: fail` or `skip` for heads without a unit. A head without a unit gets the reason at its own tail (for example `tail p2 failed: driver_error: ...`). |
 
 Ties keep declared order; completion order is never used. Any stage may be a
-program instead: `{ kind: program, command, wall_seconds }`. It reads
+program instead: `{ kind: program, command, sources, wall_seconds }`. It reads
 `PELAGUS_INPUT` and writes `PELAGUS_OUTPUT` in the form of
 `combine-program-output`, `select-program-output` or
 `distribute-program-output`; how many units it yields is checked when it runs,
@@ -222,11 +243,14 @@ blame.
 ## Results and states
 
 An invocation ends `succeeded` (with an output that satisfies the output
-schema), `failed` (with a failure) or `refused` (its input did not satisfy the
-input schema; nothing ran). A failure is
-`{ class, blame, retryable, counts_as_attempt, message }`; `blame` is `node`,
-`environment` or `infrastructure`. The engine's own classes are
-`output_invalid`, `timeout`, `driver_error`, `input_invalid` and `no_output`.
+schema), `failed` (with a failure) or `refused` (nothing ran: its input did not
+satisfy the input schema, or content it names changed). A failure is
+`{ class, blame, retryable, counts_as_attempt, message, details? }`; `blame` is
+`node`, `environment` or `infrastructure`, and `details` is an open object. The
+engine's own classes are `output_invalid`, `timeout`, `driver_error`,
+`input_invalid`, `reference_mismatch`, `interrupted` (with `details`
+`{ interruption: stopped | found_unfinished, group: gone | may_still_run }`)
+and `no_output`; `halt` and `loop_failed` are reserved for later.
 
 | Firing outcome | Meaning | Heads |
 | --- | --- | --- |
@@ -235,11 +259,50 @@ input schema; nothing ran). A failure is
 | `failed` | A stage errored, or a delivery did not fit its head. | `blocked` |
 | `not_fired` | `require` is not met. | `blocked` (or `skipped`, see above) |
 
+## Values and references
+
+What travels on a hyperedge is JSON. Files travel as references to stored
+content. Two keys are reserved in values, and an object that carries either
+must have exactly the keys listed:
+
+| Object | Meaning |
+| --- | --- |
+| `{ "$file": "<path under files/>", "media_type"?: ... }` | Written by a node in its output (or in a run's input on the command line): store this file or directory and refer to it. |
+| `{ "$content": "sha256:...", "media_type": ..., "bytes": n, "name"?: ... }` | Stored content (`media_type: inode/directory` for a directory). A node receives it as a read-only file under `inputs/`. |
+
+Any other object is an ordinary value, including JSON Schema's `$ref`.
+
 ## What a run records
+
+A run's journal, `journal.jsonl`, is the record that counts: one line per
+entry, each the canonical JSON (RFC 8785) of the entry, with `seq`, the digest
+of the line before as `prev`, and `at`. The entry kinds are in
+`journal-entry.schema.json`:
+
+| Kind | Written when |
+| --- | --- |
+| `run_started` | First: the run, the identity lock (what a resume compares, the definition digests, what is only recorded) and every definition digest and label. |
+| `invocation_started` | An attempt begins, before anything of it runs: path, attempt, node digest, the firing that caused it, its team attempt (`parent`), its idempotency key, its work directory, its input. |
+| `invocation_ended` | An attempt ends: state, output or failure, what the engine observed, `files` and `logs` as references. |
+| `firing` | A hyperedge fires, once, whatever its outcome: its id, hyperedge digest, items, admissions, combine result, selection, each validator's verdict and stage program's output, deliveries, outcome. |
+| `run_ended` | The run reached its own conclusion. A run stopped from outside never has one. |
+| `control`, `journal_repaired` | Read by this version; written when a run is resumed (next version). |
+
+A field whose value is over 1 KiB is written `<field>_stored: { digest, bytes }`
+and the value is in the store. Paths name where something happened: the root
+node's id, then each node instance id; the members of a team's second attempt
+have `#2` on that team's segment (`t/sub#2/w`).
+
+The format is `pelagus-journal/1`, and it grows only by additions: new
+optional fields and new kinds. An engine refuses a kind or a field it does not
+know, saying a newer engine wrote it, so a newer engine reads older runs and an
+older engine never misreads a newer one.
+
+The records people read are a view rebuilt from the journal:
 
 | Schema | Written |
 | --- | --- |
 | `result` | By a driver, as `result.json`: `{ state: succeeded, output }` or `{ state: failed, failure }`. |
-| `invocation-record` | One per attempt: input, state, output or failure, what the engine observed, attachments. |
-| `firing-record` | One per firing: the canonical hyperedge, items, admissions, the combine result and ranking, the selection, each delivery, the outcome. |
-| `run-record` | One per run, as `run.json`. |
+| `invocation-record` | One per ended attempt, as `records/NNNN-invocation-<path>/record.json` (NNNN is the journal line that ended it): node and definition digest, input, state, output or failure, what the engine observed, attachments and logs as links to the store. |
+| `firing-record` | One per firing, as `records/NNNN-firing-<path>/record.json`: the firing id, the canonical hyperedge, items, admissions, the combine result and ranking, the selection, program outputs, each delivery, the outcome. |
+| `run-record` | One per run, as `run.json`: status (`running`, `succeeded`, `failed` or `interrupted`), the top invocation record, notes. |

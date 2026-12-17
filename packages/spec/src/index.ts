@@ -1,11 +1,12 @@
 /**
- * PELAGUS core types: node, hyperedge, team and records.
+ * PELAGUS core types: node, hyperedge, team, journal and records.
  *
  * Each type is defined once with TypeBox. The same definitions give TypeScript
  * types for the engine, and JSON Schema (see `schemas/`) for coding agents and
  * plugins in any language.
  */
 import { CanonicalHyperedge, Hyperedge } from "./hyperedge.js";
+import { JournalEntry } from "./journal.js";
 import { NodeDefinition } from "./node.js";
 import {
   CombineProgramOutput,
@@ -20,6 +21,7 @@ import {
 
 export * from "./common.js";
 export * from "./hyperedge.js";
+export * from "./journal.js";
 export * from "./node.js";
 export * from "./records.js";
 export * from "./team.js";
@@ -37,4 +39,5 @@ export const schemas = {
   "invocation-record": InvocationRecord,
   "firing-record": FiringRecord,
   "run-record": RunRecord,
+  "journal-entry": JournalEntry,
 } as const;

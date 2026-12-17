@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { compat, propertySchema, subSchema } from "../src/load/compat.js";
 import { createValidator } from "../src/validate.js";
@@ -7,6 +8,8 @@ import { review } from "../src/review.js";
 import { numbers, programNode, removeTempDirs, teamNode, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
+
+const repo = resolve(import.meta.dirname, "../../..");
 
 /**
  * A small world: `a` maps {x} to {x, score}; `list` takes {items: [...]};
@@ -31,6 +34,8 @@ function world(team: object, extra: Record<string, unknown> = {}): string {
 function problems(team: object, extra?: Record<string, unknown>): string[] {
   return loadManifest(world(team, extra)).problems.map((p) => `${p.at}: ${p.message}`);
 }
+
+const NO_SOURCE = "no source detected: the digest covers the command but no program file (list the files it runs in sources, or write sources: [])";
 
 const chain = (hyperedges: object, nodes: Record<string, string> = { a1: "a.yaml" }) =>
   teamNode("t", "s/x.json", "s/xs.json", nodes, hyperedges);
@@ -115,13 +120,36 @@ describe("short form and canonical form", () => {
     expect(result.loose.map((l) => `${l.file.split("/").pop()} ${l.at}: ${l.what}`)).toEqual([
       "x.json /properties/x/minimun: unknown schema keyword 'minimun' (ignored by validation; a misspelling?)",
       "x.json /requird: unknown schema keyword 'requird' (ignored by validation; a misspelling?)",
+      `a.yaml /driver/command: ${NO_SOURCE}`,
     ]);
+  });
+
+  it("has wall_seconds required on canonical validators, in the exported schema", () => {
+    const schema = JSON.parse(readFileSync(join(repo, "packages/spec/schemas/canonical-hyperedge.schema.json"), "utf8"));
+    const endpoint = (instance: string) => ({ instance, optional: false });
+    const withValidator = (validator: object) => ({
+      id: "h",
+      from: [endpoint("a")],
+      to: [endpoint("b")],
+      when: { ready: "all" },
+      admit: { accepts: "none", predicates: [], validators: [validator], require: "all" },
+      combine: { kind: "pass" },
+      select: { kind: "all" },
+      distribute: { kind: "single" },
+    });
+    const validator = createValidator();
+    expect(validator.check(schema, withValidator({ id: "v", command: ["true"], sources: [], wall_seconds: 60 })).errors).toEqual([]);
+    expect(validator.check(schema, withValidator({ id: "v", command: ["true"] })).errors).toContain("/admit/validators/0: must have required property 'wall_seconds'");
   });
 
   it("lists loose points: any schemas and admit: open", () => {
     const team = { ...(chain({ in: { from: "input", to: "a1", admit: "open" }, back: { from: "a1", to: "output" } }) as object), output: "any" };
     const loose = loadManifest(world(team)).loose.map((l) => `${l.at}: ${l.what}`);
-    expect(loose).toEqual(["/output: output: any (no schema)", "/driver/hyperedges/in/admit: admit: open (no schema check before combine)"]);
+    expect(loose).toEqual([
+      "/output: output: any (no schema)",
+      `/driver/command: ${NO_SOURCE}`,
+      "/driver/hyperedges/in/admit: admit: open (no schema check before combine)",
+    ]);
   });
 });
 
@@ -308,6 +336,59 @@ describe("refusals of what this version does not support", () => {
   });
 });
 
+describe("sources", () => {
+  const team = chain({ in: { from: "input", to: "a1" }, back: { from: "a1", to: "output" } });
+  const withCommand = (command: string[], sources?: string[]) => ({ ...(programNode("a", "s/x.json", "s/xs.json", command) as { driver: object }), ...(sources ? { driver: { kind: "program", command, sources } } : {}) });
+  const loaded = (node: object, extra: Record<string, unknown> = {}) => loadManifest(world(team, { "a.yaml": node, ...extra }));
+
+  it("are the command arguments that name a file next to the manifest, when not listed", () => {
+    const result = loaded(withCommand(["python3", "run.py", "--config", "conf/a.toml", "run.py"]), { "run.py": "print(1)", "conf/a.toml": "x = 1" });
+    expect(result.problems).toEqual([]);
+    expect(result.node!.team!.instances.a1!.node.sources).toEqual(["run.py", "conf/a.toml"]);
+    expect(result.loose).toEqual([]);
+  });
+
+  it("are none for an inline program, which is a loose point", () => {
+    const result = loaded(withCommand(["python3", "-c", "print(1)"]));
+    expect(result.node!.team!.instances.a1!.node.sources).toEqual([]);
+    expect(result.loose.map((l) => `${l.file.split("/").pop()} ${l.at}: ${l.what}`)).toEqual([`a.yaml /driver/command: ${NO_SOURCE}`]);
+  });
+
+  /** The node manifest one directory down, so a path can leave its directory and stay inside the test's own. */
+  const nested = (node: object, extra: Record<string, unknown> = {}) =>
+    loadManifest(world(teamNode("t", "s/x.json", "s/xs.json", { a1: "n/a.yaml" }, { in: { from: "input", to: "a1" }, back: { from: "a1", to: "output" } }), { "n/a.yaml": node, ...extra }));
+  const nestedNode = (command: string[], sources?: string[]) => ({ ...(withCommand(command, sources) as object), input: "../s/x.json", output: "../s/xs.json" });
+
+  it("do not include a directory, or a file outside the manifest's directory, unless listed", () => {
+    const result = nested(nestedNode(["python3", "lib", "../outside.py"]), { "n/lib/m.py": "", "outside.py": "" });
+    expect(result.problems).toEqual([]);
+    expect(result.node!.team!.instances.a1!.node.sources).toEqual([]);
+  });
+
+  it("may be listed anywhere, and a listed source must exist", () => {
+    expect(nested(nestedNode(["python3", "x.py"], ["../lib/x.py"]), { "lib/x.py": "" }).problems).toEqual([]);
+    expect(loaded(withCommand(["python3", "x.py"], [])).loose).toEqual([]);
+    expect(loaded(withCommand(["python3", "x.py"], ["missing.py"])).problems.map((p) => `${p.at}: ${p.message}`)).toEqual(["/driver/sources/0: source missing.py does not exist"]);
+  });
+
+  it("of validators and stage programs are written into the canonical hyperedge", () => {
+    const edges = {
+      in: { from: "input", to: "a1" },
+      back: {
+        from: "a1",
+        to: "output",
+        admit: { validators: [{ id: "r", command: ["python3", "checks/r.py"] }] },
+        combine: { kind: "program", command: ["python3", "combine.py"] },
+      },
+    };
+    const result = loadManifest(world(chain(edges), { "checks/r.py": "", "combine.py": "", "a.yaml": withCommand(["true"], []) }));
+    expect(result.problems).toEqual([]);
+    const back = result.node!.team!.hyperedges[1]!.definition;
+    expect(back.admit.validators).toEqual([{ id: "r", command: ["python3", "checks/r.py"], sources: ["checks/r.py"], wall_seconds: 60 }]);
+    expect(back.combine).toEqual({ kind: "program", command: ["python3", "combine.py"], sources: ["combine.py"], wall_seconds: 60 });
+  });
+});
+
 describe("schemas with an $id", () => {
   const withId = { ...numbers("x"), $id: "https://example.org/x.json" };
 
@@ -334,6 +415,14 @@ describe("one $id names one schema within a load", () => {
   it("accepts two inline schemas with the same $id and the same content", () => {
     const a = programNode("a", "s/x.json", "s/x.json");
     expect(problems(team(schema(), schema()), { "s/x.json": numbers("x"), "a.yaml": a })).toEqual([]);
+  });
+
+  it("accepts two schema files with the same $id and the same content in another key order", () => {
+    const id = "https://example.org/x.json";
+    const one = `{"$id": "${id}", "type": "object", "required": ["x"], "properties": {"x": {"type": "number"}}, "additionalProperties": false}`;
+    const other = `{"additionalProperties": false, "properties": {"x": {"type": "number"}}, "required": ["x"], "type": "object", "$id": "${id}"}`;
+    const files = { "s/one.json": one, "s/other.json": other, "a.yaml": programNode("a", "s/one.json", "s/other.json") };
+    expect(problems(teamNode("t", "s/one.json", "s/other.json", { a: "a.yaml" }, { in: { from: "input", to: "a" }, back: { from: "a", to: "output" } }), files)).toEqual([]);
   });
 
   it("refuses two with the same $id and different content, naming both places", () => {
@@ -372,6 +461,11 @@ describe("static compatibility", () => {
   const closedX = numbers("x");
   it("fits when the schemas are the same", () => expect(compat(closedX, numbers("x"))).toEqual({ verdict: "fits" }));
   it("fits anything into an empty schema", () => expect(compat(closedX, {})).toEqual({ verdict: "fits" }));
+  it("fits when the schemas are equal with their keys in another order", () => {
+    const producer = { type: "object", required: ["a"], properties: { a: { type: "number" } } };
+    const consumer = { properties: { a: { type: "number" } }, required: ["a"], type: "object" };
+    expect(compat(producer, consumer)).toEqual({ verdict: "fits" });
+  });
   it("cannot when a closed producer lacks a required property", () =>
     expect(compat(closedX, numbers("y"))).toEqual({ verdict: "cannot", reason: "required property 'y' is not in the closed output schema" }));
   it("cannot when declared types share no value", () =>
@@ -447,7 +541,10 @@ describe("pelagus review", () => {
     expect(lines[0]).toMatch(/team\.yaml: no problems$/);
     expect(lines.slice(1)).toEqual([
       "loose points (accepted and recorded, listed so they are a visible choice):",
+      expect.stringMatching(/a\.yaml: \/driver\/command: no source detected/),
       expect.stringMatching(/team\.yaml: \/driver\/hyperedges\/in\/admit: admit: open/),
+      "sources (files whose content is part of a definition's digest):",
+      expect.stringMatching(/a\.yaml: \/driver: none$/),
     ]);
   });
 

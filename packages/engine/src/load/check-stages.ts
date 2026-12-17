@@ -5,11 +5,12 @@
  */
 import type { CanonicalEndpoint, CanonicalHyperedge } from "@pelagus/spec";
 import type { LoadedHyperedge } from "../model.js";
-import { combineKind } from "../firing/combine.js";
-import { distributeKind } from "../firing/distribute.js";
-import { selectKind } from "../firing/select.js";
+import { combineFieldsRead, combineKind } from "../firing/combine.js";
+import { distributeProblems } from "../firing/distribute.js";
+import { selectKind, selectMaxUnits } from "../firing/select.js";
 import { compat, subSchema } from "./compat.js";
-import { type Findings, pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
+import type { Findings } from "./problems.js";
 
 export interface StageScope {
   file: string;
@@ -53,29 +54,28 @@ function checkAdmit(h: CanonicalHyperedge, scope: StageScope, report: Report): v
 }
 
 function checkRanking(h: CanonicalHyperedge, scope: StageScope, report: Report): void {
-  const combine = combineKind(h.combine);
-  if (selectKind(h.select).needsRanking && !combine.ranks) {
+  if (selectKind(h.select.kind).needsRanking && !combineKind(h.combine.kind).ranks) {
     report(pointer(scope.at, "select"), `${h.select.kind} needs a ranking, but combine is '${h.combine.kind}'`, "rank first (rank: <field>, order: min|max), or use select: first");
   }
 }
 
 /** Whether distribute can work with what combine and select can yield, as their descriptors state it. */
 function checkCardinality(h: CanonicalHyperedge, scope: StageScope, report: Report): void {
-  const combine = combineKind(h.combine);
+  const combine = combineKind(h.combine.kind);
   const shape = {
     tails: h.from.length,
     heads: h.to.map((e) => e.instance),
-    units: selectKind(h.select).maxUnits(h.select, combine.maxUnits(h.from.length)),
+    units: selectMaxUnits(h.select, combine.maxUnits(h.from.length)),
     keepsPosition: combine.keepsPosition,
   };
-  for (const p of distributeKind(h.distribute).problems(h.distribute, shape)) report(pointer(scope.at, "distribute", ...(p.at ?? [])), p.message, p.fix);
+  for (const p of distributeProblems(h.distribute, shape)) report(pointer(scope.at, "distribute", ...(p.at ?? [])), p.message, p.fix);
 }
 
 /** Fields read by predicates and by the combine stage must exist in the tails' output, when that can be told. */
 function checkFields(h: CanonicalHyperedge, scope: StageScope, report: Report): void {
   const reads = [
     ...h.admit.predicates.map((p, i) => ({ field: p.field, tail: undefined as number | undefined, at: pointer(scope.at, "admit", "predicates", i) })),
-    ...(combineKind(h.combine).fieldsRead?.(h.combine) ?? []).map((r) => ({ field: r.field, tail: r.tail, at: pointer(scope.at, "combine", ...r.at) })),
+    ...combineFieldsRead(h.combine).map((r) => ({ field: r.field, tail: r.tail, at: pointer(scope.at, "combine", ...r.at) })),
   ];
   for (const read of reads) {
     h.from.forEach((tail, i) => {

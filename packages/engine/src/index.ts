@@ -8,4 +8,4 @@ export { loadManifest, loadManifestOrThrow, formatProblem, type LoadResult, type
 export type { LoadedNode } from "./model.js";
 export { review } from "./review.js";
 export { createValidator, type SchemaValidator, type ValidationResult } from "./validate.js";
-export { ConfigError } from "./errors.js";
+export { ConfigError, InputError } from "./errors.js";

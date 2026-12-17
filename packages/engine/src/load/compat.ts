@@ -12,7 +12,7 @@
  *      produced value has it, and the producer's schema for that property
  *      `cannot` satisfy the consumer's (applied recursively).
  * - `fits` means: every such value passes (here, only when the schemas are
- *   identical or the consumer is empty).
+ *   equal, whatever their key order, or the consumer is empty).
  * - `unknown` is everything else, including any schema that uses a keyword
  *   these rules do not follow (one that can add properties, such as
  *   patternProperties, or one that combines schemas, such as allOf).
@@ -20,6 +20,7 @@
  * The check at run time stays the authority. General schema containment is
  * not decided here on purpose.
  */
+import { isDeepStrictEqual } from "node:util";
 
 export type Compat = { verdict: "fits" } | { verdict: "unknown" } | { verdict: "cannot"; reason: string };
 
@@ -41,7 +42,7 @@ const UNKNOWN: Compat = { verdict: "unknown" };
 
 /** Can a value valid under `producer` satisfy `consumer`? */
 export function compat(producer: object, consumer: object, path = ""): Compat {
-  if (JSON.stringify(producer) === JSON.stringify(consumer) || isEmpty(consumer)) return FITS;
+  if (isDeepStrictEqual(producer, consumer) || isEmpty(consumer)) return FITS;
   const p = producer as Shape;
   const c = consumer as Shape;
   if (isComposite(p) || isComposite(c)) return UNKNOWN;

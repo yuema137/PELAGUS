@@ -3,13 +3,10 @@
  * item stays in the record with its value and reasons; it is filtered out and
  * never blocks the firing.
  */
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { type Admission, type CanonicalHyperedge, type Item, type Predicate, type Validator, Verdict } from "@pelagus/spec";
+import type { Admission, CanonicalHyperedge, CanonicalValidator, Item, Predicate } from "@pelagus/spec";
 import { valueAt } from "../values.js";
-import { combineKind } from "./combine.js";
-import { readStageFile, runToCleanExit } from "./stage-program.js";
+import { combineAdmission } from "./combine.js";
 import type { StageContext } from "./types.js";
 
 /**
@@ -43,7 +40,7 @@ function checkValue(item: Item, hyperedge: CanonicalHyperedge, accepts: object[]
     const failed = checkPredicate(item.value, predicate);
     if (failed) reasons.push(failed);
   }
-  const forCombine = combineKind(hyperedge.combine).admission?.(hyperedge.combine, item.value);
+  const forCombine = combineAdmission(hyperedge.combine, item.value);
   if (forCombine) reasons.push(forCombine);
   return reasons;
 }
@@ -62,22 +59,8 @@ export function checkPredicate(value: unknown, predicate: Predicate): string | u
   return holds ? undefined : `${label}: got ${actual}`;
 }
 
-/**
- * Runs one validator on one item. The item, as recorded, is in the file named
- * by PELAGUS_ITEM. The validator must write a verdict to PELAGUS_VERDICT and
- * exit 0: `{ accept: true }` or `{ accept: false, reasons }`. Anything else
- * (no verdict, a malformed one, another exit) throws a StageError, so a
- * validator that does nothing, or writes to the wrong place, admits nothing.
- */
-async function runValidator(validator: Validator, item: Item, context: StageContext): Promise<string[]> {
-  const name = `validator ${validator.id}`;
-  const work = await runToCleanExit(`${name} item ${item.index}`, validator.command, validator.wall_seconds!, (w) => {
-    const itemFile = join(w, "item.json");
-    writeFileSync(itemFile, JSON.stringify(item, null, 2) + "\n");
-    return { PELAGUS_ITEM: itemFile, PELAGUS_VERDICT: join(w, "verdict.json") };
-  }, context);
-  const verdict = readStageFile(name, join(work, "verdict.json"), VERDICT, context) as Verdict;
-  return verdict.accept ? [] : verdict.reasons.map((r) => `${name}: ${r}`);
+/** A validator's reasons for rejecting an item, from its verdict (see `ProgramRunner`). */
+async function runValidator(validator: CanonicalValidator, item: Item, context: StageContext): Promise<string[]> {
+  const verdict = await context.programs.verdict(validator, item);
+  return verdict.accept ? [] : verdict.reasons.map((r) => `validator ${validator.id}: ${r}`);
 }
-
-const VERDICT = { schema: Verdict, what: "verdict", variable: "PELAGUS_VERDICT", expected: '{"accept": true} or {"accept": false, "reasons": ["..."]}' };

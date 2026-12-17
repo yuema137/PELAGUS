@@ -197,7 +197,9 @@
             "type": "object",
             "required": [
               "id",
-              "command"
+              "command",
+              "sources",
+              "wall_seconds"
             ],
             "properties": {
               "id": {
@@ -212,6 +214,14 @@
                 },
                 "minItems": 1,
                 "description": "Program and arguments, run in the directory of the manifest that declares it."
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
               },
               "wall_seconds": {
                 "type": "number",
@@ -348,7 +358,9 @@
           "type": "object",
           "required": [
             "kind",
-            "command"
+            "command",
+            "sources",
+            "wall_seconds"
           ],
           "properties": {
             "kind": {
@@ -362,6 +374,14 @@
               },
               "minItems": 1,
               "description": "Program and arguments, run in the directory of the manifest that declares it."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
             },
             "wall_seconds": {
               "type": "number",
@@ -427,7 +447,9 @@
           "type": "object",
           "required": [
             "kind",
-            "command"
+            "command",
+            "sources",
+            "wall_seconds"
           ],
           "properties": {
             "kind": {
@@ -442,6 +464,14 @@
               "minItems": 1,
               "description": "Program and arguments, run in the directory of the manifest that declares it."
             },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
+            },
             "wall_seconds": {
               "type": "number",
               "exclusiveMinimum": 0,
@@ -451,8 +481,7 @@
           "additionalProperties": false,
           "description": "A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT."
         }
-      ],
-      "description": "a select kind: all, first, top-k or program"
+      ]
     },
     "distribute": {
       "anyOf": [
@@ -528,7 +557,9 @@
           "type": "object",
           "required": [
             "kind",
-            "command"
+            "command",
+            "sources",
+            "wall_seconds"
           ],
           "properties": {
             "kind": {
@@ -542,6 +573,14 @@
               },
               "minItems": 1,
               "description": "Program and arguments, run in the directory of the manifest that declares it."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Files or directories the command runs, relative to this manifest; default: command arguments that name a file here."
             },
             "wall_seconds": {
               "type": "number",

@@ -4,7 +4,7 @@
  * so a misspelling such as `requird` silently loosens a schema; `pelagus
  * review` lists each one as a loose point.
  */
-import { pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
 
 const KNOWN = new Set([
   "$schema", "$id", "$anchor", "$dynamicAnchor", "$ref", "$dynamicRef", "$defs", "$comment", "$vocabulary",

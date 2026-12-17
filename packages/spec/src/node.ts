@@ -4,13 +4,14 @@
  * is visible to other nodes.
  */
 import Type, { type Static } from "typebox";
-import { closed, Command, Identifier, SchemaRef, WallSeconds } from "./common.js";
+import { closed, Command, Identifier, SchemaRef, Sources, WallSeconds } from "./common.js";
 import { TeamDriver } from "./team.js";
 
 /** A driver that runs a command through the invocation protocol. */
 export const ProgramDriver = closed({
   kind: Type.Literal("program"),
   command: Command,
+  sources: Type.Optional(Sources),
 });
 export type ProgramDriver = Static<typeof ProgramDriver>;
 

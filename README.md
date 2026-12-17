@@ -13,8 +13,9 @@ work together. PELAGUS keeps every hand-off checkable by machines and readable
 by people.
 
 > **Status:** early development. Teams of program nodes run today, joined by
-> hyperedges and checked before they start; agent and human nodes, human
-> mirrors and the dashboard are not built yet.
+> hyperedges, checked before they start, and recorded in a journal that can be
+> checked afterwards; continuing an interrupted run, agent and human nodes,
+> human mirrors and the dashboard are not built yet.
 
 ![PELAGUS at a glance](docs/figures/out/fig1-overview.svg)
 
@@ -32,9 +33,11 @@ by people.
 - **A team is a node too.** It lists its members and the hyperedges between
   them, and a scheduler decides which hand-off happens next. Teams can contain
   teams.
-- **Everything is recorded.** Every run of a node and every hand-off writes a
-  record: what came in, what was refused and why, what was chosen, and what
-  each receiver got. Later, each record gets a human mirror that explains the
+- **Everything is recorded.** A run writes a journal as it goes: every run of
+  a node and every hand-off, with what came in, what was refused and why, what
+  was chosen, and what each receiver got. Every definition and every file is
+  named by its digest, so `pelagus verify` can check a finished run without
+  running it again. Later, each record gets a human mirror that explains the
   same facts for people.
 
 ## An example

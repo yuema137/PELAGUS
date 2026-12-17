@@ -32,7 +32,29 @@ raise pelagus_sdk.Failure("resource", "no GPU is free", blame="environment",
 ```
 
 `blame` is `"node"`, `"environment"` or `"infrastructure"`. The class `halt` is
-reserved and not supported yet.
+reserved and not supported yet, and `interrupted` belongs to the engine: a
+node that reports either gets a `driver_error`.
+
+## Handing on files
+
+A node hands on a file it wrote by returning a file request for it; the
+engine stores the file, and the next node receives a reference and reads the
+file through `input_path`:
+
+```python
+def simulate(inp):
+    path = pelagus_sdk.files_dir() / "events.csv"
+    path.write_text("...")
+    return {"events": pelagus_sdk.file_ref(path)}   # {"$file": "events.csv"}
+
+def analyse(inp):
+    text = pelagus_sdk.input_path("/events").read_text()   # the stored file, read-only
+    ...
+```
+
+`file_ref` takes a path under `files/` (absolute, or relative to it) and an
+optional media type. `input_path` takes the JSON pointer of the reference in
+the input.
 
 ## Validators
 

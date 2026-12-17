@@ -33,6 +33,11 @@ describe("pelagus on the command line", () => {
     expect(ended.stderr).toMatch(/^input error: .*bad\.json is not valid JSON: /);
   });
 
+  it("refuses to build a view where there is no journal, in one line, with exit code 2", () => {
+    const ended = pelagus("view", join(dir, "nothing-here"));
+    expect([ended.code, ended.stderr]).toEqual([2, `journal error: no journal: ${join(dir, "nothing-here", "journal.jsonl")} does not exist\n`]);
+  });
+
   it("says plainly that a manifest given on the command line does not exist", () => {
     const ended = pelagus("review", join(dir, "missing.yaml"));
     expect(ended.code).toBe(2);

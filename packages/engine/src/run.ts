@@ -1,54 +1,81 @@
-/** Running a node manifest: load and check it, invoke it once on the given input, and record the run. */
+/** Running a node manifest: load and check it, open the run, invoke the node once on the given input, and record how the run ended. */
 import type { RunRecord } from "@pelagus/spec";
+import { checkLaunchFiles, storeLaunchFiles } from "./content/references.js";
+import { canonicalJson, EncodingError } from "./digest.js";
 import type { Engine, InvocationOutcome } from "./drivers/adapter.js";
-import { exitOnInterrupt } from "./interrupt.js";
+import { now, type OpenOptions, openRun, stoppable } from "./engine.js";
+import { type StopSources, throwIfStopping, withStopSources } from "./interrupt.js";
 import { invoke } from "./invoke.js";
+import { InputError } from "./errors.js";
 import { loadManifestOrThrow } from "./load/index.js";
-import { createProcessGroups } from "./process.js";
-import { RunStore } from "./store.js";
+import { buildView } from "./view/index.js";
 
-export interface RunOptions {
-  /** Directory that receives one sub-directory per run. */
-  runsDir: string;
-  /** Receives one line per event; defaults to no output. */
-  log?: (line: string) => void;
-  /**
-   * On SIGINT or SIGTERM, stop the run's programs, record the run as failed
-   * and exit the process (130 or 143). For command-line use; off by default,
-   * because a library should not exit its caller's process.
-   */
-  exitOnSignal?: boolean;
+export interface RunOptions extends OpenOptions, StopSources {
+  /** The directory `$file` paths in the input are relative to (the command line gives its current directory); without it the input may not name files. */
+  inputFiles?: string;
 }
 
 export interface RunResult {
   run: RunRecord;
   /** Directory of this run. */
   dir: string;
-  /** How the invocation of the node ended; `outcome.record` is the id of its record. */
+  /** How the invocation of the node ended; `outcome.record` is the digest of its last `invocation_ended` entry. */
   outcome: InvocationOutcome;
 }
 
 /**
- * Runs the node in `manifestPath` (usually a team) on `input` and records
- * everything under `options.runsDir`. A manifest with load problems throws a
- * ConfigError before anything runs.
+ * Runs the node in `manifestPath` (usually a team) on the `given` input and
+ * records everything under `options.runsDir`. A manifest with load problems
+ * throws a ConfigError, and an input that cannot be used an InputError,
+ * before anything is created. A run stopped from outside never records an
+ * end of its own (see `interrupt.ts`).
  */
-export async function runTeam(manifestPath: string, input: unknown, options: RunOptions): Promise<RunResult> {
+export async function runTeam(manifestPath: string, given: unknown, options: RunOptions): Promise<RunResult> {
   const node = loadManifestOrThrow(manifestPath);
-  const store = new RunStore(options.runsDir);
-  const engine: Engine = { store, groups: createProcessGroups(), log: options.log ?? (() => {}), invoke: (request) => invoke(request, engine) };
-  const run: RunRecord = { id: store.id, node: node.definition.id, manifest: node.path, status: "running", startedAt: new Date().toISOString() };
-  store.writeRun(run);
-  const end = (fields: Partial<RunRecord>) => {
-    Object.assign(run, { endedAt: new Date().toISOString() }, fields);
-    store.writeRun(run);
-  };
-  const invokeRoot = () => invoke({ node, path: node.definition.id, input, attempts: 1 }, engine);
-  const interrupted = (signal: string) => {
-    engine.groups.killAll();
-    end({ status: "failed", error: `interrupted by ${signal}` });
-  };
-  const outcome = options.exitOnSignal ? await exitOnInterrupt(interrupted, invokeRoot) : await invokeRoot();
-  end({ status: outcome.state === "succeeded" ? "succeeded" : "failed", output: outcome.record, ...(outcome.failure ? { error: `${outcome.failure.class}: ${outcome.failure.message}` } : {}) });
-  return { run, dir: store.dir, outcome };
+  checkInput(given, options.inputFiles);
+  let input = given;
+  const engine = openRun(node, options, invoke, (store) => {
+    if (options.inputFiles !== undefined) input = storeLaunchFiles(given, options.inputFiles, store);
+  });
+  let outcome: InvocationOutcome;
+  try {
+    outcome = await withStopSources(stoppable(engine), options, async () => {
+      const outcome = await invoke({ node, path: node.definition.id, input, attempts: 1, firing: null, parent: null }, engine);
+      throwIfStopping(engine.stop);
+      engine.run.append({ kind: "run_ended", at: now(), state: outcome.state === "succeeded" ? "succeeded" : "failed" });
+      engine.checkJournal?.();
+      return outcome;
+    });
+  } catch (err) {
+    letGoAfterError(engine);
+    throw err;
+  }
+  return { run: letGo(engine), dir: engine.run.dir, outcome };
+}
+
+/** The input must have a canonical form, and every file it names must be readable; otherwise nothing is created. */
+function checkInput(input: unknown, inputFiles: string | undefined): void {
+  try {
+    canonicalJson(input);
+  } catch (err) {
+    if (err instanceof EncodingError) throw new InputError(`the input cannot be recorded: ${err.message}`);
+    throw err;
+  }
+  const files = checkLaunchFiles(input, inputFiles);
+  if (!files.ok) throw new InputError(files.problem);
+}
+
+/** This process lets go of the run: the lock is released and the view rebuilt from the journal. */
+function letGo(engine: Engine): RunRecord {
+  engine.run.release();
+  return buildView(engine.run.dir, false);
+}
+
+/** Lets go after an error, which stays the error reported: a view that cannot be built then is only logged. */
+function letGoAfterError(engine: Engine): void {
+  try {
+    letGo(engine);
+  } catch (err) {
+    engine.log(`the view could not be built: ${(err as Error).message}; rebuild it with pelagus view ${engine.run.dir}`);
+  }
 }

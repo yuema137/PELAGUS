@@ -1,9 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { FiringRecord, InvocationRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runTeam } from "../src/run.js";
-import { numbers, programNode, removeTempDirs, teamNode, tempDir, writeFiles } from "./fixtures.js";
+import { numbers, programNode, readRun, removeTempDirs, teamNode, tempDir, writeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -25,11 +23,8 @@ const members = {
 
 async function run(files: Record<string, unknown>, input: unknown = { x: 1 }) {
   const dir = writeFiles({ ...members, ...files });
-  const result = await runTeam(join(dir, "team.yaml"), input, { runsDir: tempDir("pelagus-runs-") });
-  const ids = readdirSync(join(result.dir, "records")).sort();
-  const read = (id: string) => JSON.parse(readFileSync(join(result.dir, "records", id, "record.json"), "utf8"));
-  const invocations: InvocationRecord[] = ids.filter((i) => i.includes("-invocation-")).map(read);
-  const firings: FiringRecord[] = ids.filter((i) => i.includes("-firing-")).map(read);
+  const result = await runTeam(join(dir, "team.yaml"), input, { runsDir: tempDir("pelagus-runs-"), differential: true });
+  const { invocations, firings } = readRun(result.dir);
   return { result, invocations, firings };
 }
 

@@ -3,9 +3,11 @@ import { dirname, resolve } from "node:path";
 import { keyedById, NodeDefinition, NodeInstance } from "@pelagus/spec";
 import type { LoadedNode } from "../model.js";
 import type { LoadContext, Reference } from "./context.js";
-import { type Findings, pointer } from "./problems.js";
+import { pointer } from "../json-pointer.js";
+import type { Findings } from "./problems.js";
 import { readManifest, resolveSchema } from "./read.js";
 import { reportSchemaProblems } from "./schema-problems.js";
+import { effectiveSources } from "./sources.js";
 import { loadTeam } from "./team.js";
 
 export function loadNodeFile(path: string, ctx: LoadContext, ref?: Reference): LoadedNode | undefined {
@@ -36,7 +38,9 @@ function loadUncached(file: string, ctx: LoadContext, ref?: Reference): LoadedNo
   const outputSchema = interfaceSchema(definition, "output", dir, file, ctx);
   // A schema that failed to load is replaced by the empty one, so the team is
   // still checked; the empty schema can only make the static checks unknown.
-  const node: LoadedNode = { definition, path: file, dir, inputSchema: inputSchema ?? {}, outputSchema: outputSchema ?? {}, validator: ctx.validator };
+  const driver = definition.driver;
+  const sources = driver.kind === "program" ? effectiveSources(driver.command, driver.sources, { file, at: "/driver", dir }, ctx.findings) : [];
+  const node: LoadedNode = { definition, path: file, dir, inputSchema: inputSchema ?? {}, outputSchema: outputSchema ?? {}, validator: ctx.validator, sources };
   if (definition.driver.kind === "team") {
     ctx.stack.push(file);
     const team = loadTeam(definition.driver, node, ctx);

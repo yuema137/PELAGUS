@@ -7,8 +7,7 @@
  */
 import { type CanonicalCombine, type CanonicalEndpoint, type CanonicalHyperedge, type Combine, CombineProgramOutput, type CombineResult, type Item, type Unit } from "@pelagus/spec";
 import { valueAt } from "../values.js";
-import { runStageProgram, withWallSeconds } from "./stage-program.js";
-import { type StageContext, StageError, type StageProblem } from "./types.js";
+import { type CanonicalContext, type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** The result, and the reason the firing is rejected when combine has nothing to build from. */
 export interface Combined {
@@ -18,7 +17,7 @@ export interface Combined {
 
 export interface CombineKind<S extends CanonicalCombine = CanonicalCombine, A extends Combine = Combine> {
   /** The canonical form of an authored stage of this kind, or what is wrong with it. */
-  canonical(authored: A, from: CanonicalEndpoint[]): S | StageProblem[];
+  canonical(authored: A, context: CanonicalContext): S | StageProblem[];
   /** The most units it can yield from this many tails; undefined when only the run can tell. */
   maxUnits(tails: number): number | undefined;
   /** Each unit is one item and keeps its tail's position, so `per-item` pairs tail i with head i. */
@@ -43,7 +42,11 @@ export interface FieldRead {
 
 const COMBINE_OUTPUT = { schema: CombineProgramOutput, expected: '{"units": [{"value": ..., "sources": [indices of admissible items]}]}' };
 
-type Kinds = { [K in CanonicalCombine["kind"]]: CombineKind<Extract<CanonicalCombine, { kind: K }>, Extract<Combine, { kind: K }>> };
+/** Each combine form by its kind, canonical and authored, so a kind's descriptor and its spec are typed together. */
+type CanonicalForms = { [S in CanonicalCombine as S["kind"]]: S };
+type AuthoredForms = { [S in Combine as S["kind"]]: S };
+export type CombineKindName = keyof CanonicalForms;
+type Kinds = { [K in CombineKindName]: CombineKind<CanonicalForms[K], AuthoredForms[K]> };
 
 const asIs = <T>(authored: T) => authored;
 
@@ -67,7 +70,7 @@ const kinds: Kinds = {
     }),
   },
   map: {
-    canonical: resolveMap,
+    canonical: (authored, context) => resolveMap(authored, context.from),
     maxUnits: () => 1,
     keepsPosition: false,
     ranks: false,
@@ -87,14 +90,14 @@ const kinds: Kinds = {
     run: async (spec, _h, admissible) => combineRank(admissible, spec.field, spec.order),
   },
   program: {
-    canonical: withWallSeconds,
+    canonical: (authored, context) => context.program(authored),
     maxUnits: () => undefined,
     keepsPosition: false,
     // A program may order its units, so top-k after it is allowed.
     ranks: true,
     passesItems: false,
     run: async (spec, _h, admissible, context) => {
-      const output = (await runStageProgram("combine", spec, { items: admissible }, COMBINE_OUTPUT, context)) as { units: Unit[] };
+      const output = (await context.programs.output("combine", spec, { items: admissible }, COMBINE_OUTPUT)) as { units: Unit[] };
       const all = admissible.map((i) => i.index);
       const units = output.units.map((u) => ({ sources: u.sources ?? all, value: u.value }));
       for (const unit of units) checkSources(unit.sources, all);
@@ -103,9 +106,26 @@ const kinds: Kinds = {
   },
 };
 
-/** The descriptor of a combine stage's kind. */
-export function combineKind(spec: { kind: CanonicalCombine["kind"] }): CombineKind {
-  return kinds[spec.kind] as unknown as CombineKind;
+/** The descriptor of a combine kind. The loader refuses unknown kinds, so one here is an engine defect. */
+export function combineKind<K extends CombineKindName>(kind: K): Kinds[K] {
+  const descriptor = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
+  if (!descriptor) throw new Error(`no combine kind '${kind}'`);
+  return descriptor;
+}
+
+/** The canonical form of an authored combine stage, or what is wrong with it. */
+export function canonicalCombine<K extends CombineKindName>(authored: AuthoredForms[K] & { kind: K }, context: CanonicalContext): CanonicalForms[K] | StageProblem[] {
+  return combineKind(authored.kind).canonical(authored, context);
+}
+
+/** The fields a combine stage reads in the tails' values. */
+export function combineFieldsRead<K extends CombineKindName>(spec: CanonicalForms[K] & { kind: K }): FieldRead[] {
+  return combineKind(spec.kind).fieldsRead?.(spec) ?? [];
+}
+
+/** Why a value cannot be combined by this stage, or undefined. */
+export function combineAdmission<K extends CombineKindName>(spec: CanonicalForms[K] & { kind: K }, value: unknown): string | undefined {
+  return combineKind(spec.kind).admission?.(spec, value);
 }
 
 /**
@@ -127,7 +147,11 @@ function resolveMap(authored: Extract<Combine, { kind: "map" }>, from: Canonical
 }
 
 export function combine(hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined> {
-  return combineKind(hyperedge.combine).run(hyperedge.combine, hyperedge, admissible, context);
+  return runCombine(hyperedge.combine, hyperedge, admissible, context);
+}
+
+function runCombine<K extends CombineKindName>(spec: CanonicalForms[K] & { kind: K }, hyperedge: CanonicalHyperedge, admissible: Item[], context: StageContext): Promise<Combined> {
+  return combineKind(spec.kind).run(spec, hyperedge, admissible, context);
 }
 
 /** A program's unit may cite only admissible items, each once. */

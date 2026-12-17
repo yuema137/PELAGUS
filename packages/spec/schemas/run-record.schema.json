@@ -31,8 +31,13 @@
         {
           "type": "string",
           "const": "failed"
+        },
+        {
+          "type": "string",
+          "const": "interrupted"
         }
-      ]
+      ],
+      "description": "interrupted: stopped from outside before it reached its own conclusion; it keeps complete records. (halted is reserved for a run a node halts.)"
     },
     "startedAt": {
       "type": "string",
@@ -48,6 +53,13 @@
     },
     "error": {
       "type": "string"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What a reader should know about the journal this view was built from."
     }
   },
   "additionalProperties": false

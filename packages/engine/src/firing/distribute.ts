@@ -4,8 +4,7 @@
  * descriptor; a new kind is one more entry in `kinds`.
  */
 import { type CanonicalDistribute, type Delivery, type Distribute, DistributeProgramOutput, type Unit } from "@pelagus/spec";
-import { runStageProgram, withWallSeconds } from "./stage-program.js";
-import { type StageContext, StageError, type StageProblem } from "./types.js";
+import { type CanonicalContext, type StageContext, StageError, type StageProblem } from "./types.js";
 
 /** Per head, delivered with a value or skipped with a reason; or the reason the firing fails. */
 export type Distribution = { ok: true; deliveries: Delivery[] } | { ok: false; reason: string };
@@ -30,7 +29,7 @@ export interface Placement {
 
 export interface DistributeKind<S extends CanonicalDistribute = CanonicalDistribute, A extends Distribute = Distribute> {
   /** The canonical form of an authored stage of this kind, with its defaults written out. */
-  canonical(authored: A): S;
+  canonical(authored: A, context: CanonicalContext): S;
   /** It hands the one unit to its heads unchanged, so admit may default to the heads' schemas. */
   passesUnit(spec: S): boolean;
   /** What cannot work for this shape, as { message, fix }; checked when the team loads. */
@@ -38,7 +37,11 @@ export interface DistributeKind<S extends CanonicalDistribute = CanonicalDistrib
   run(spec: S, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution>;
 }
 
-type Kinds = { [K in CanonicalDistribute["kind"]]: DistributeKind<Extract<CanonicalDistribute, { kind: K }>, Extract<Distribute, { kind: K }>> };
+/** Each distribute form by its kind, canonical and authored, so a kind's descriptor and its spec are typed together. */
+type CanonicalForms = { [S in CanonicalDistribute as S["kind"]]: S };
+type AuthoredForms = { [S in Distribute as S["kind"]]: S };
+export type DistributeKindName = keyof CanonicalForms;
+type Kinds = { [K in DistributeKindName]: DistributeKind<CanonicalForms[K], AuthoredForms[K]> };
 
 const kinds: Kinds = {
   single: {
@@ -77,15 +80,33 @@ const kinds: Kinds = {
     },
     run: async (s, units, placement) => perItem(units, placement, s.on_short),
   },
-  program: { canonical: withWallSeconds, passesUnit: () => false, problems: () => [], run: distributeProgram },
+  program: { canonical: (authored, context) => context.program(authored), passesUnit: () => false, problems: () => [], run: distributeProgram },
 };
 
-export function distributeKind(spec: { kind: CanonicalDistribute["kind"] }): DistributeKind {
-  return kinds[spec.kind] as unknown as DistributeKind;
+/** The descriptor of a distribute kind. The loader refuses unknown kinds, so one here is an engine defect. */
+export function distributeKind<K extends DistributeKindName>(kind: K): Kinds[K] {
+  const descriptor = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
+  if (!descriptor) throw new Error(`no distribute kind '${kind}'`);
+  return descriptor;
 }
 
-export function distribute(spec: CanonicalDistribute, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
-  return distributeKind(spec).run(spec, units, placement, context);
+/** The canonical form of an authored distribute stage. */
+export function canonicalDistribute<K extends DistributeKindName>(authored: AuthoredForms[K] & { kind: K }, context: CanonicalContext): CanonicalForms[K] {
+  return distributeKind(authored.kind).canonical(authored, context);
+}
+
+/** Whether a distribute stage hands its one unit to the heads unchanged. */
+export function distributePassesUnit<K extends DistributeKindName>(spec: CanonicalForms[K] & { kind: K }): boolean {
+  return distributeKind(spec.kind).passesUnit(spec);
+}
+
+/** What cannot work for this shape, checked when the team loads. */
+export function distributeProblems<K extends DistributeKindName>(spec: CanonicalForms[K] & { kind: K }, shape: Shape): StageProblem[] {
+  return distributeKind(spec.kind).problems(spec, shape);
+}
+
+export function distribute<K extends DistributeKindName>(spec: CanonicalForms[K] & { kind: K }, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
+  return distributeKind(spec.kind).run(spec, units, placement, context);
 }
 
 /** A kind that delivers one unit cannot follow stages that may yield more; unknown counts are checked at run time. */
@@ -129,9 +150,9 @@ function perItem(units: Unit[], placement: Placement, onShort: "fail" | "skip"):
   return { ok: true, deliveries };
 }
 
-async function distributeProgram(spec: Extract<CanonicalDistribute, { kind: "program" }>, units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
+async function distributeProgram(spec: CanonicalForms["program"], units: Unit[], placement: Placement, context: StageContext): Promise<Distribution> {
   const { heads } = placement;
-  const output = (await runStageProgram("distribute", spec, { units, heads }, { schema: DistributeProgramOutput, expected: '{"deliveries": {"<head>": value}}' }, context)) as { deliveries: Record<string, unknown> };
+  const output = (await context.programs.output("distribute", spec, { units, heads }, { schema: DistributeProgramOutput, expected: '{"deliveries": {"<head>": value}}' })) as { deliveries: Record<string, unknown> };
   const unknown = Object.keys(output.deliveries).filter((h) => !heads.includes(h));
   if (unknown.length > 0) throw new StageError(`distribute program delivered to ${unknown.join(", ")}, which are not heads`);
   return {

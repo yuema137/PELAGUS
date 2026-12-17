@@ -1,10 +1,12 @@
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { getEventListeners } from "node:events";
 import { join, relative, resolve } from "node:path";
-import { type FiringRecord, FiringRecord as FiringRecordSchema, type InvocationRecord, InvocationRecord as InvocationRecordSchema, RunRecord } from "@pelagus/spec";
+import { RunRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
+import { digestOfFile } from "../src/digest.js";
 import { ConfigError, createValidator, loadManifest, runTeam } from "../src/index.js";
-import { removeTempDirs, tempDir } from "./fixtures.js";
+import { type FiringRead, gone, pidOnceWritten, readRun, removeTempDirs, sleeperTeam, tempDir, treeFiles } from "./fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -29,29 +31,24 @@ function exampleCopy(edit: (team: Record<string, any>) => void = () => {}): stri
 }
 
 async function run(teamFile: string, teamInput: unknown = input) {
-  const result = await runTeam(teamFile, teamInput, { runsDir: tempDir("pelagus-runs-") });
-  const ids = readdirSync(join(result.dir, "records")).sort();
-  const read = (id: string) => JSON.parse(readFileSync(join(result.dir, "records", id, "record.json"), "utf8"));
-  const invocations: InvocationRecord[] = ids.filter((i) => i.includes("-invocation-")).map(read);
-  const firings: FiringRecord[] = ids.filter((i) => i.includes("-firing-")).map(read);
+  const result = await runTeam(teamFile, teamInput, { runsDir: tempDir("pelagus-runs-"), differential: true });
+  const { invocations, firings, store, model } = readRun(result.dir);
   const firing = (id: string) => firings.find((f) => f.path === `best-of-three/${id}`)!;
-  return { result, invocations, firings, firing };
+  return { result, invocations, firings, firing, store, model };
 }
 
-/** The instance a firing delivered to its single head came from, read through the record's own indices. */
-function chosenSource(f: FiringRecord): string {
+/** The instance a firing delivered to its single head came from, read through the entry's own indices. */
+function chosenSource(f: FiringRead): string {
   const unit = f.combine!.units[f.selection![0]!]!;
   return f.items[unit.sources[0]!]!.instance;
 }
 
 describe("best-of-three, as at 03e8a33", () => {
   it("leaves out the faulty run, keeps the most precise one, and records everything", async () => {
-    const { result, invocations, firings, firing } = await run(join(example, "team.yaml"));
+    const { result, invocations, firing, store, model } = await run(join(example, "team.yaml"));
     expect(result.run.status).toBe("succeeded");
-    const schemas = createValidator();
-    expect(schemas.check(RunRecord, result.run).errors).toEqual([]);
-    for (const r of invocations) expect(schemas.check(InvocationRecordSchema, r).errors).toEqual([]);
-    for (const f of firings) expect(schemas.check(FiringRecordSchema, f).errors).toEqual([]);
+    expect(model.state).toBe("succeeded");
+    expect(createValidator().check(RunRecord, result.run).errors).toEqual([]);
 
     const simB = invocations.find((r) => r.path === "best-of-three/sim-b")!;
     expect(simB.state).toBe("failed");
@@ -64,8 +61,10 @@ describe("best-of-three, as at 03e8a33", () => {
     expect(chosenSource(keep)).toBe("sim-c");
 
     const simC = invocations.find((r) => r.path === "best-of-three/sim-c")!;
-    expect(simC.files).toEqual(["files/events.csv"]);
-    expect(existsSync(join(result.dir, "records", simC.id, "files/events.csv"))).toBe(true);
+    expect(simC.files).toMatchObject({ media_type: "inode/directory", name: "files" });
+    expect(treeFiles(store, simC.files)).toEqual(["events.csv"]);
+    const events = (store.readJson(simC.files!.$content) as { entries: Record<string, { digest: string }> }).entries["events.csv"]!;
+    expect(digestOfFile(store.pathOf(events.digest))).toBe(events.digest);
 
     expect(result.outcome.output).toEqual({
       estimate: 4.925098,
@@ -119,6 +118,28 @@ describe("best-of-three, as at 03e8a33", () => {
       },
     ]);
     expect(loaded.node!.team!.schedule).toEqual({ kind: "graph" });
+    const sources = Object.fromEntries(Object.entries(loaded.node!.team!.instances).map(([id, i]) => [id, i.node.sources]));
+    expect(sources).toEqual({ "sim-a": ["simulate.py"], "sim-b": ["simulate.py"], "sim-c": ["simulate.py"], summarize: ["summarize.py"] });
+  });
+});
+
+describe("the example's journal", () => {
+  it("cites, for every item, the entry its value came from: an attempt's end, or the team attempt's start for input", async () => {
+    const { firings, model } = await run(join(example, "team.yaml"));
+    const team = model.invocations.get("best-of-three")![0]!.started;
+    for (const f of firings) {
+      for (const item of f.items.filter((i) => i.record)) {
+        const cited = model.entry(item.record!)!;
+        if (item.instance === "input") expect(cited.digest).toBe(team.digest);
+        else expect([cited.entry.kind, (cited.entry as { path: string }).path]).toEqual(["invocation_ended", `best-of-three/${item.instance}`]);
+      }
+    }
+    expect(firings.map((f) => [f.path, f.outcome])).toEqual([
+      ["best-of-three/hand-out", "delivered"],
+      ["best-of-three/keep-most-precise", "delivered"],
+      ["best-of-three/hand-back", "delivered"],
+    ]);
+    expect(model.read.lines.at(-1)!.entry).toMatchObject({ kind: "run_ended", state: "succeeded" });
   });
 });
 
@@ -138,6 +159,7 @@ describe("old behaviours in the new form", () => {
     expect(result.run.status).toBe("succeeded");
     const simB = invocations.filter((r) => r.path === "best-of-three/sim-b");
     expect(simB.map((r) => [r.attempt, r.state])).toEqual([[1, "failed"], [2, "failed"], [3, "failed"]]);
+    expect(new Set(simB.map((r) => r.idempotency_key)).size).toBe(1);
   });
 
   it("a validator rejects the coarsest run at admit; the record keeps its value and reason", async () => {
@@ -194,6 +216,63 @@ describe("signal handlers in library use", () => {
     expect(counts()).toEqual(before.map((n) => n + 1));
     await running;
     expect(counts()).toEqual(before);
+  });
+});
+
+describe("stopping a run from a library caller (abort signal, real processes)", () => {
+  const runOf = (runs: string) => readRun(join(runs, readdirSync(runs)[0]!));
+  const interruptedEnds = (runs: string) => runOf(runs).invocations.filter((i) => i.failure?.class === "interrupted");
+
+  it("stops the running program, records the run as interrupted and rejects with the abort reason", async () => {
+    const { teamFile, pidFile } = sleeperTeam();
+    const runs = tempDir("pelagus-runs-");
+    const controller = new AbortController();
+    const running = runTeam(teamFile, { x: 1 }, { runsDir: runs, signal: controller.signal });
+    const sleeper = await pidOnceWritten(pidFile);
+    const reason = new Error("the caller gave up");
+    const abortedAt = Date.now();
+    controller.abort(reason);
+    await expect(running).rejects.toBe(reason);
+    expect(Date.now() - abortedAt).toBeLessThan(2000);
+    expect(await gone(sleeper)).toBe(true);
+    expect(runOf(runs).model.state).toBe("interrupted");
+    expect(JSON.parse(readFileSync(join(runs, readdirSync(runs)[0]!, "run.json"), "utf8")).status).toBe("interrupted");
+    expect(interruptedEnds(runs).map((i) => [i.path, i.failure])).toEqual([
+      [
+        "t/s",
+        {
+          class: "interrupted",
+          blame: "infrastructure",
+          retryable: true,
+          counts_as_attempt: false,
+          message: "stopped by the engine: abort: the caller gave up",
+          details: { interruption: "stopped", group: "gone" },
+        },
+      ],
+    ]);
+    expect(runOf(runs).model.read.lines.some((l) => l.entry.kind === "run_ended")).toBe(false);
+    expect(getEventListeners(controller.signal, "abort")).toEqual([]);
+  });
+
+  it("starts no program when the signal is already aborted", async () => {
+    const { teamFile, pidFile } = sleeperTeam();
+    const runs = tempDir("pelagus-runs-");
+    const reason = new Error("never mind");
+    await expect(runTeam(teamFile, { x: 1 }, { runsDir: runs, signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    expect(readdirSync(join(runs, readdirSync(runs)[0]!, "work"))).toEqual([]);
+    expect(existsSync(pidFile)).toBe(false);
+    expect(runOf(runs).model.state).toBe("interrupted");
+    expect(runOf(runs).model.read.lines.map((l) => l.entry.kind)).toEqual(["run_started"]);
+  });
+
+  it("has no effect after the run ended, and leaves no listener", async () => {
+    const controller = new AbortController();
+    const runs = tempDir("pelagus-runs-");
+    const result = await runTeam(join(example, "team.yaml"), input, { runsDir: runs, signal: controller.signal });
+    expect(getEventListeners(controller.signal, "abort")).toEqual([]);
+    controller.abort();
+    expect(result.run.status).toBe("succeeded");
+    expect(runOf(runs).model.state).toBe("succeeded");
   });
 });
 

@@ -1,6 +1,7 @@
 /** Reading manifest and schema files. A failure is a problem in the list, never a crash. */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { SchemaRef } from "@pelagus/spec";
 import { parse as parseYaml } from "yaml";
 import type { LoadContext, Reference } from "./context.js";
@@ -70,8 +71,8 @@ function inlineSchema(schema: object, where: Reference, ctx: LoadContext): objec
 
 /**
  * Within one load, an `$id` names one schema. A second schema with the same
- * `$id` and the same content is that schema (it is compiled once); one with
- * different content is refused, naming both places.
+ * `$id` and the same content (key order does not matter) is that schema (it is
+ * compiled once); one with different content is refused, naming both places.
  */
 function oneSchemaPerId(schema: object, place: string, where: Reference, ctx: LoadContext): object | undefined {
   const id = (schema as { $id?: unknown }).$id;
@@ -81,7 +82,7 @@ function oneSchemaPerId(schema: object, place: string, where: Reference, ctx: Lo
     ctx.schemaIds.set(id, { schema, place });
     return schema;
   }
-  if (known.schema === schema || JSON.stringify(known.schema) === JSON.stringify(schema)) return known.schema;
+  if (isDeepStrictEqual(known.schema, schema)) return known.schema;
   ctx.findings.problem(where.file, where.at, `$id '${id}' is already used by a different schema, at ${known.place}`, "give one of the two schemas another $id, or make them the same");
   return undefined;
 }
