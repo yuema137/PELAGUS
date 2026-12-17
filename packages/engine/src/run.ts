@@ -7,6 +7,7 @@ import { now, type OpenOptions, openRun, stoppable } from "./engine.js";
 import { type StopSources, throwIfStopping, withStopSources } from "./interrupt.js";
 import { invoke } from "./invoke.js";
 import { InputError } from "./errors.js";
+import { JournalError } from "./journal/reader.js";
 import { loadManifestOrThrow } from "./load/index.js";
 import { buildView } from "./view/index.js";
 
@@ -68,7 +69,10 @@ function checkInput(input: unknown, inputFiles: string | undefined): void {
 /** This process lets go of the run: the lock is released and the view rebuilt from the journal. */
 function letGo(engine: Engine): RunRecord {
   engine.run.release();
-  return buildView(engine.run.dir, false);
+  const view = buildView(engine.run.dir, false);
+  // An opened run has committed run_started, so this names a broken journal.
+  if ("notStarted" in view) throw new JournalError(`${engine.run.journalFile}: ${view.notStarted}`);
+  return view.run;
 }
 
 /** Lets go after an error, which stays the error reported: a view that cannot be built then is only logged. */

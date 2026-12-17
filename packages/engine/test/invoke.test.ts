@@ -243,6 +243,11 @@ describe("what an attempt hands back is checked before it is recorded (real proc
     expect(records[0]!.files).toBeNull();
   });
 
+  it("refuses a $file naming a symbolic link with the reason files/ could not be stored", async () => {
+    const { outcome } = await run(`import os; os.symlink('/etc/hostname', os.path.join(os.environ['PELAGUS_FILES'], 'x')); ${writeOutput("{'y': 1, 'f': {'$file': 'x'}}")}`);
+    expect(outcome.failure).toEqual(outputInvalid("the output has a reference that cannot be used: /f: $file 'x' cannot be used: files/x is a symbolic link; a tree holds only files and directories"));
+  });
+
   it("keeps a node's failure that cannot be recorded as a driver error saying so", async () => {
     const { outcome } = await run(writeResult("{'state': 'failed', 'failure': {'class': 'x', 'blame': 'node', 'retryable': False, 'counts_as_attempt': True, 'message': 'bad \\ud800'}}"));
     expect(outcome.failure).toMatchObject({ class: "driver_error", message: "the node's failure cannot be recorded: the value at /message is a string with a lone surrogate, which has no UTF-8 form" });

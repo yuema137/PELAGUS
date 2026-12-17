@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { canonicalJson, digestOfBytes, digestOfFile } from "../src/digest.js";
+import { releaseLock, takeLock } from "../src/journal/lock.js";
 import { runTeam } from "../src/run.js";
 import { verifyRun } from "../src/verify/index.js";
 import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
@@ -126,5 +127,19 @@ describe("verifying a run offline", () => {
         `journal.jsonl line 16: the change of best-of-three/sim-a from ${old} to ${now} was accepted (accepted without re-running)`,
       ],
     });
+  });
+
+  it("finds a complete final line that is not a valid entry when no engine holds the run, and only reports it while one does", async () => {
+    const dir = copyOf(plain);
+    const last = readFileSync(join(dir, "journal.jsonl"), "utf8").trim().split("\n").at(-1)!;
+    appendFileSync(join(dir, "journal.jsonl"), `${last}\n`);
+    const what = "journal.jsonl line 16 is not a valid entry (its seq is 15, not 16)";
+    expect(await verifyRun(dir)).toEqual({ findings: [`${what}, and no engine holds the run to be writing it`], information: [] });
+    takeLock(dir);
+    try {
+      expect(await verifyRun(dir)).toEqual({ findings: [], information: [`${what}; it is not verified`] });
+    } finally {
+      releaseLock(dir);
+    }
   });
 });

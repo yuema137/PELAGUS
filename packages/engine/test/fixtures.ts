@@ -57,10 +57,10 @@ export function teamNode(id: string, input: string, output: string, nodes: Recor
   return { pelagus: "v1alpha", id, input, output, driver: { kind: "team", nodes: instances, hyperedges, ...extra } };
 }
 
-/** A one-node team whose node writes its pid to `pidFile` and sleeps, for tests that stop a run. */
+/** A one-node team whose node writes "started" to stderr, then its pid to `pidFile`, and sleeps, for tests that stop a run. */
 export function sleeperTeam(): { teamFile: string; inputFile: string; pidFile: string } {
   const pidFile = join(tempDir("pelagus-pid-"), "pid");
-  const sleeper = ["python3", "-c", `import os,time; open('${pidFile}','w').write(str(os.getpid())); time.sleep(100)`];
+  const sleeper = ["python3", "-c", `import os,sys,time; sys.stderr.write('started\\n'); sys.stderr.flush(); open('${pidFile}','w').write(str(os.getpid())); time.sleep(100)`];
   const dir = writeFiles({
     "x.json": numbers("x"),
     "input.json": { x: 1 },

@@ -15,8 +15,9 @@
  *   each output satisfies its node's output schema.
  *
  * A finding is something that does not hold. Information is worth knowing
- * and is not a finding: the run did not reach its end, a final line was cut
- * short, a definition change was accepted.
+ * and is not a finding: the run never started or did not reach its end, a
+ * final line was cut short (or is being written), a definition change was
+ * accepted.
  */
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -25,8 +26,8 @@ import { ContentStore, StoreError } from "../content/store.js";
 import type { TreeManifest } from "../content/tree.js";
 import { idempotencyKey } from "../invoke.js";
 import { lockHeld } from "../journal/lock.js";
-import { interpret, isKind, type Line, type RunModel } from "../journal/model.js";
-import { JournalError, type JournalLine, type JournalRead, readJournal } from "../journal/reader.js";
+import { interpret, isKind, type Line, notStarted, type RunModel } from "../journal/model.js";
+import { type BadFinalLine, JournalError, type JournalLine, type JournalRead, readJournal } from "../journal/reader.js";
 import { createValidator, type SchemaValidator } from "../validate.js";
 import { recomputeFiring, type Report } from "./recompute.js";
 
@@ -36,12 +37,18 @@ export type Verification = Report;
 export async function verifyRun(runDir: string): Promise<Verification> {
   const report: Verification = { findings: [], information: [] };
   const validator = createValidator();
-  const read = readOrReport(join(runDir, "journal.jsonl"), validator, report);
+  const driving = lockHeld(runDir);
+  const read = readOrReport(join(runDir, "journal.jsonl"), validator, driving, report);
   if (!read) return report;
+  const never = notStarted(read, driving);
+  if (never) {
+    report.information.push(never);
+    return report;
+  }
   const store = new ContentStore(runDir);
   let model: RunModel;
   try {
-    model = interpret(read, store, lockHeld(runDir));
+    model = interpret(read, store, driving);
   } catch (err) {
     if (!(err instanceof JournalError || err instanceof StoreError)) throw err;
     report.findings.push(err.message);
@@ -54,16 +61,27 @@ export async function verifyRun(runDir: string): Promise<Verification> {
   return report;
 }
 
-function readOrReport(file: string, validator: SchemaValidator, report: Verification): JournalRead | undefined {
+function readOrReport(file: string, validator: SchemaValidator, driving: boolean, report: Verification): JournalRead | undefined {
   try {
     const read = readJournal(file, validator);
-    if (read.finalLine) report.information.push(`journal.jsonl line ${read.finalLine.line} is ${read.finalLine.shape === "cut" ? "cut short" : "not a valid entry"} (${read.finalLine.why}); it is not verified`);
+    if (read.finalLine) reportFinalLine(read.finalLine, driving, report);
     return read;
   } catch (err) {
     if (!(err instanceof JournalError) || err.message.startsWith("no journal:")) throw err;
     report.findings.push(err.message);
     return undefined;
   }
+}
+
+/**
+ * A cut final line is what a crash during an append leaves, and a writer may
+ * be in the middle of one: information. A complete final line that is not a
+ * valid entry is damage, unless an engine holds the run and may be writing it.
+ */
+function reportFinalLine(bad: BadFinalLine, driving: boolean, report: Verification): void {
+  const what = `journal.jsonl line ${bad.line} is ${bad.shape === "cut" ? "cut short" : "not a valid entry"} (${bad.why})`;
+  if (bad.shape === "invalid" && !driving) report.findings.push(`${what}, and no engine holds the run to be writing it`);
+  else report.information.push(`${what}; it is not verified`);
 }
 
 /** Every object a journal entry cites, and every file of a cited tree, exists and rehashes; each is reported once. */

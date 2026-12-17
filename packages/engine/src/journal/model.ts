@@ -100,6 +100,16 @@ export function membersPath(teamPath: string, attempt: number): string {
 const OUTPUT = "output";
 
 /**
+ * What to say of a journal with no entry, which has nothing to interpret: an
+ * engine that holds the run is starting it, otherwise the run never started.
+ * Undefined once the journal has an entry.
+ */
+export function notStarted(read: JournalRead, driving: boolean): string | undefined {
+  if (read.lines.length > 0) return undefined;
+  return driving ? "the run has no entry yet: an engine holds it and is starting it" : "the run never started: its journal has no entry";
+}
+
+/**
  * Interprets a journal. `driving` says whether an engine drives the run now
  * (it holds the run's lock); without a `run_ended` entry the run is then
  * running, and otherwise interrupted.

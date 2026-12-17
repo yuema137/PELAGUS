@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, cpSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, symlinkSync } from "node:fs";
+import { appendFileSync, closeSync, cpSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { FiringRecord, InvocationRecord, RunRecord } from "@pelagus/spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -105,9 +105,14 @@ describe("rebuilding a view", () => {
   it("from a journal with a bad final line shows the entries before it, with a note", () => {
     const dir = copyOfExample();
     appendFileSync(join(dir, "journal.jsonl"), '{"at":');
-    const run = buildView(dir, false);
-    expect(run.notes).toEqual(["journal.jsonl line 16 is cut short (6 bytes); this view shows the entries before it"]);
-    expect(run.status).toBe("succeeded");
+    expect(buildView(dir, false)).toMatchObject({ run: { status: "succeeded", notes: ["journal.jsonl line 16 is cut short (6 bytes); this view shows the entries before it"] } });
+  });
+
+  it("of a run that never started says so and writes no view", () => {
+    const dir = tempDir("pelagus-view-");
+    writeFileSync(join(dir, "journal.jsonl"), "");
+    expect(buildView(dir, false)).toEqual({ notStarted: "the run never started: its journal has no entry" });
+    expect(readdirSync(dir)).toEqual(["journal.jsonl"]);
   });
 
   it("marks a record kept under an earlier definition", () => {

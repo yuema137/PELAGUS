@@ -149,12 +149,12 @@ describe("references in an output", () => {
     [{ $content: ABC, media_type: "text/plain", bytes: 4 }, `/x: $content ${ABC} has 3 bytes, not 4`],
   ])("refuses %j", (request, problem) => {
     const { store, tree } = storedFiles();
-    expect(resolveOutputReferences({ x: request }, tree, store)).toEqual({ ok: false, problem });
+    expect(resolveOutputReferences({ x: request }, { tree }, store)).toEqual({ ok: false, problem });
   });
 
   it("turns $file into the stored content's reference, for a file and for a directory", () => {
     const { store, tree } = storedFiles();
-    const result = resolveOutputReferences({ data: { $file: "data.txt" }, plots: [{ $file: "plots", media_type: "x/ignored-for-trees" }], schema: { $ref: "#/defs/x" } }, tree, store);
+    const result = resolveOutputReferences({ data: { $file: "data.txt" }, plots: [{ $file: "plots", media_type: "x/ignored-for-trees" }], schema: { $ref: "#/defs/x" } }, { tree }, store);
     expect(result.ok).toBe(true);
     const value = (result as { value: Record<string, any> }).value;
     expect(value.data).toEqual({ $content: ABC, media_type: "text/plain", bytes: 3, name: "data.txt" });

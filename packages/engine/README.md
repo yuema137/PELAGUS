@@ -57,6 +57,12 @@ recorded output is used instead of running it), and that each node's input
 and output match what was delivered and what its schemas allow. It exits 0
 with no finding and 1 with findings.
 
+The chain shows a line that was changed, deleted or moved, but not lines
+removed from the end: a shorter journal is still a valid one. What says a run
+is complete is its `run_ended` line. A last line that a crash cut short is
+reported as information; a complete last line that is damaged is a finding,
+unless an engine is still writing the run.
+
 ## How a program node is run
 
 The engine gives each attempt a fresh work directory and starts the node's

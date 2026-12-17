@@ -1,7 +1,9 @@
 /**
  * What an attempt leaves in its work directory enters the store once its
  * process group is gone: `files/` as one tree (moved, not copied) and each
- * non-empty log. The attempt's end entry cites them by reference.
+ * non-empty log. The attempt's end entry cites them by reference. An attempt
+ * that was interrupted keeps only its logs: its output is not used, so its
+ * `files/` stays in the work directory as evidence.
  */
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -19,8 +21,10 @@ export interface Ingested {
   problem?: string;
 }
 
+export type Logs = Ingested["logs"];
+
 export function ingestAttempt(work: string, store: ContentStore): Ingested {
-  const logs = { stdout: storeLog(work, "stdout.log", store), stderr: storeLog(work, "stderr.log", store) };
+  const logs = ingestLogs(work, store);
   const dir = join(work, "files");
   if (!existsSync(dir)) return { files: null, logs };
   try {
@@ -32,6 +36,11 @@ export function ingestAttempt(work: string, store: ContentStore): Ingested {
     if (!(err instanceof TreeError)) throw err;
     return { files: null, logs, problem: `files/${err.message}` };
   }
+}
+
+/** The attempt's non-empty logs, moved into the store. Only once its process group is gone: a live process could still write them. */
+export function ingestLogs(work: string, store: ContentStore): Logs {
+  return { stdout: storeLog(work, "stdout.log", store), stderr: storeLog(work, "stderr.log", store) };
 }
 
 function storeLog(work: string, name: string, store: ContentStore): ContentReference | null {

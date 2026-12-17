@@ -6,6 +6,7 @@
  * engine's live state.
  */
 import { JOURNAL_FORMAT } from "@pelagus/spec";
+import { ingestLogs } from "./content/ingest.js";
 import type { ContentStore } from "./content/store.js";
 import type { Engine, InvocationRequest, InvocationOutcome } from "./drivers/adapter.js";
 import { failures } from "./failures.js";
@@ -77,6 +78,7 @@ export function stoppable(engine: Engine): StoppableRun {
 
 function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFate>): void {
   for (const [token, attempt] of engine.running) {
+    const group = groups.get(token) ?? "gone";
     engine.run.append({
       kind: "invocation_ended",
       at: now(),
@@ -84,10 +86,10 @@ function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFat
       attempt: attempt.attempt,
       started: token,
       state: "failed",
-      failure: failures.interrupted(reason, groups.get(token) ?? "gone"),
+      failure: failures.interrupted(reason, group),
       evidence: { notes: [] },
       files: null,
-      logs: { stdout: null, stderr: null },
+      logs: group === "gone" ? ingestLogs(attempt.work, engine.run.store) : { stdout: null, stderr: null },
     });
   }
   engine.running.clear();

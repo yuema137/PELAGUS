@@ -68,10 +68,15 @@ async function run(manifest: string, inputFile: string | undefined, runsDir: str
   }
 }
 
-/** Rebuilds a run's records/ and run.json from its journal. */
+/** Rebuilds a run's records/ and run.json from its journal; a run with no entry has nothing to show. */
 function view(runDir: string): number {
   try {
-    const run = buildView(resolve(runDir));
+    const built = buildView(resolve(runDir));
+    if ("notStarted" in built) {
+      console.log(`information: ${built.notStarted}; there is nothing to show`);
+      return 0;
+    }
+    const run = built.run;
     console.log(`run ${run.id}: ${run.status}`);
     printView(resolve(runDir), run.output);
     for (const note of run.notes ?? []) console.log(`note: ${note}`);

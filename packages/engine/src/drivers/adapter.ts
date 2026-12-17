@@ -63,6 +63,8 @@ export interface InvocationOutcome {
 export interface RunningAttempt {
   path: string;
   attempt: number;
+  /** Its work directory, whose logs a stop keeps once the attempt's group is gone. */
+  work: string;
 }
 
 /** What the engine offers an adapter and the firing code: the run, its definitions, its processes and its live state. */

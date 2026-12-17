@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ContentStore } from "../src/content/store.js";
 import { nextAttempt } from "../src/journal/attempts.js";
+import { compareProjections, DifferentialMismatch } from "../src/journal/differential.js";
 import { interpret } from "../src/journal/model.js";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
@@ -146,6 +147,15 @@ describe("nextAttempt", () => {
     ["[uncounted, uncounted] with attempts 1", [uncounted, uncounted], 1, { done: true }],
   ])("%s", (_name, history, attempts, expected) => {
     expect(nextAttempt(history, attempts)).toEqual(expected);
+  });
+});
+
+describe("the differential comparison", () => {
+  it("passes equal projections and fails a mismatch, naming both", () => {
+    expect(() => compareProjections({ t: { fired: ["a"], instances: {} } }, { t: { fired: ["a"], instances: {} } })).not.toThrow();
+    const mismatch = () => compareProjections({ t: { fired: ["a"], instances: {} } }, { t: { fired: [], instances: {} } });
+    expect(mismatch).toThrow(DifferentialMismatch);
+    expect(mismatch).toThrow('the state rebuilt from the journal differs from the engine\'s: journal {"t":{"fired":["a"],"instances":{}}}, engine {"t":{"fired":[],"instances":{}}}');
   });
 });
 

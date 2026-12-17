@@ -52,13 +52,13 @@ async function runAttempt(request: InvocationRequest, attempt: number, reference
   const started = begin(request, attempt, work, engine);
   writeProtocolFiles(work, request, attempt, materializeInputs(references, work, engine.run.store), engine);
   engine.log(`run   ${request.path} (${request.node.definition.id}, attempt ${attempt})`);
-  if (!request.node.team) engine.running.set(started, { path: request.path, attempt });
+  if (!request.node.team) engine.running.set(started, { path: request.path, attempt, work });
   const report = await adapterFor(request.node.definition.driver.kind).run({ node: request.node, path: request.path, attempt, input: request.input, work, started }, engine);
   // A report that arrives after the run was stopped is not recorded: the stop is the last word.
   throwIfStopping(engine.stop);
   engine.running.delete(started);
   const ingested = ingestAttempt(work, engine.run.store);
-  const resolve = (output: unknown) => resolveOutputReferences(output, ingested.tree, engine.run.store);
+  const resolve = (output: unknown) => resolveOutputReferences(output, ingested, engine.run.store);
   const outcome = end(request, attempt, started, withIngest(decide(report, request.node, resolve), ingested, report.evidence), report.evidence, ingested, engine);
   return report.cause && outcome.state === "failed" ? { ...outcome, cause: report.cause } : outcome;
 }
