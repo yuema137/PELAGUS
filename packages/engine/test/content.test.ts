@@ -183,7 +183,8 @@ describe("references in an input", () => {
     const input = { data: { $content: ABC, media_type: "text/plain", bytes: 3, name: "data.txt" }, all: { $content: tree.digest, media_type: "inode/directory", bytes: 6 } };
     const found = contentReferences(input);
     expect(found.ok && found.value.map((f) => f.at)).toEqual(["/data", "/all"]);
-    const refs = (found as { value: never[] }).value;
+    if (!found.ok) throw new Error(found.problem);
+    const refs = found.value;
     expect(verifyReferences(refs, store)).toEqual({ ok: true, value: undefined });
     chmodSync(store.pathOf(ABC), 0o644);
     writeFileSync(store.pathOf(ABC), "xyz");

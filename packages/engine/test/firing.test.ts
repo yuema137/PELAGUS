@@ -277,7 +277,7 @@ describe("distribute", () => {
 });
 
 describe("stage programs and validators (real subprocess)", () => {
-  const validator = (code: string, wall = 30) => ({ id: "check", command: ["python3", "-c", code], wall_seconds: wall });
+  const validator = (code: string, wall = 30) => ({ id: "check", command: ["python3", "-c", code], sources: [], wall_seconds: wall });
   const withValidator = (code: string, wall?: number) =>
     edge(["a", "b"], ["d"], { admit: { accepts: "none", predicates: [], validators: [validator(code, wall)], require: "all" }, combine: { kind: "collect" } });
   const sources = { a: ok({ r: 2 }), b: ok({ r: 1 }) };
@@ -324,12 +324,12 @@ describe("stage programs and validators (real subprocess)", () => {
   });
 
   it("fails the firing when a stage program times out", async () => {
-    const def = edge(["a", "b"], ["d"], { combine: { kind: "program", command: ["python3", "-c", "import time; time.sleep(30)"], wall_seconds: 1 } });
+    const def = edge(["a", "b"], ["d"], { combine: { kind: "program", command: ["python3", "-c", "import time; time.sleep(30)"], sources: [], wall_seconds: 1 } });
     const { result } = await run(def, sources);
     expect(result).toMatchObject({ outcome: "failed", reason: "combine program exceeded its wall-time limit of 1 s" });
   });
 
-  const program = (code: string) => ({ kind: "program" as const, command: ["python3", "-c", `import json,os; i=json.load(open(os.environ['PELAGUS_INPUT'])); json.dump(${code}, open(os.environ['PELAGUS_OUTPUT'],'w'))`], wall_seconds: 30 });
+  const program = (code: string) => ({ kind: "program" as const, command: ["python3", "-c", `import json,os; i=json.load(open(os.environ['PELAGUS_INPUT'])); json.dump(${code}, open(os.environ['PELAGUS_OUTPUT'],'w'))`], sources: [], wall_seconds: 30 });
   const three = { a: ok({ n: 1 }), b: ok({ n: 2 }), c: ok({ n: 3 }) };
 
   it("uses a select program's choice, in its order", async () => {
@@ -363,7 +363,7 @@ describe("stage programs and validators (real subprocess)", () => {
 
   it("uses a combine program's units", async () => {
     const code = "import json,os; i=json.load(open(os.environ['PELAGUS_INPUT'])); json.dump({'units': [{'value': {'sum': sum(x['value']['r'] for x in i['items'])}}]}, open(os.environ['PELAGUS_OUTPUT'],'w'))";
-    const def = edge(["a", "b"], ["d"], { combine: { kind: "program", command: ["python3", "-c", code], wall_seconds: 30 } });
+    const def = edge(["a", "b"], ["d"], { combine: { kind: "program", command: ["python3", "-c", code], sources: [], wall_seconds: 30 } });
     expect(delivered(await run(def, sources))).toEqual({ d: { sum: 3 } });
   });
 });

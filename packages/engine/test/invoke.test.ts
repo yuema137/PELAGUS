@@ -83,7 +83,7 @@ describe("program driver, real subprocess", () => {
   it("fails a non-zero exit with the last stderr line, and retries it within the attempts", async () => {
     const { outcome, records } = await run("import sys; sys.exit('disk on fire')", { attempts: 2 });
     expect(outcome.failure).toMatchObject({ class: "driver_error", blame: "node", retryable: true, message: "the program exited with code 1: disk on fire" });
-    expect(records.map((r) => [r.attempt, r.state, r.evidence.exit_code])).toEqual([[1, "failed", 1], [2, "failed", 1]]);
+    expect(records.map((r) => [r.attempt, r.state, r.evidence!.exit_code])).toEqual([[1, "failed", 1], [2, "failed", 1]]);
   });
 
   it("fails an output that does not satisfy the output schema, once per attempt", async () => {
@@ -155,14 +155,14 @@ describe("program driver, real subprocess", () => {
   it("uses result.json when both files are written, and says so", async () => {
     const { outcome, records } = await run(`${writeOutput("{'y': 1}")}; ${writeResult("{'state': 'succeeded', 'output': {'y': 2}}")}`);
     expect(outcome.output).toEqual({ y: 2 });
-    expect(records[0]!.evidence.notes).toEqual(["both result.json and output.json were written; result.json is used"]);
+    expect(records[0]!.evidence!.notes).toEqual(["both result.json and output.json were written; result.json is used"]);
   });
 
   it("fails an output written by a program that then exits non-zero, keeping the exit code", async () => {
     const { outcome, records } = await run(`${writeOutput("{'y': 1}")}; import sys; sys.exit(3)`);
     expect(outcome.state).toBe("failed");
-    expect(records[0]!.evidence.exit_code).toBe(3);
-    expect(records[0]!.evidence.notes).toEqual(["output.json was written but the program did not exit 0; it is not used"]);
+    expect(records[0]!.evidence!.exit_code).toBe(3);
+    expect(records[0]!.evidence!.notes).toEqual(["output.json was written but the program did not exit 0; it is not used"]);
   });
 
   it("fails an output that is not JSON, and a program that writes nothing", async () => {

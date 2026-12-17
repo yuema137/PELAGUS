@@ -4,7 +4,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Failure } from "@pelagus/spec";
+import type { Failure, InvocationEnded, InvocationStarted } from "@pelagus/spec";
 import { ContentStore } from "../src/content/store.js";
 import { JournalWriter, type Unplaced } from "../src/journal/writer.js";
 import { tempDir } from "./fixtures.js";
@@ -27,7 +27,7 @@ export function runStarted(definitions: { teams?: Record<string, string>; nodes?
   };
 }
 
-export function started(fields: { path: string; attempt?: number; node: string; parent?: string | null; firing?: string | null; input?: unknown }): Unplaced {
+export function started(fields: { path: string; attempt?: number; node: string; parent?: string | null; firing?: string | null; input?: unknown }): Unplaced<InvocationStarted> {
   return {
     kind: "invocation_started",
     at: AT,
@@ -42,7 +42,7 @@ export function started(fields: { path: string; attempt?: number; node: string; 
   };
 }
 
-export function ended(fields: { path: string; attempt?: number; started: string; output?: unknown; failure?: Failure }): Unplaced {
+export function ended(fields: { path: string; attempt?: number; started: string; output?: unknown; failure?: Failure }): Unplaced<InvocationEnded> {
   const outcome = fields.failure ? { state: "failed" as const, failure: fields.failure } : { state: "succeeded" as const, output: fields.output ?? {} };
   return { kind: "invocation_ended", at: AT, path: fields.path, attempt: fields.attempt ?? 1, started: fields.started, ...outcome, evidence: { notes: [] }, files: null, logs: { stdout: null, stderr: null } };
 }
