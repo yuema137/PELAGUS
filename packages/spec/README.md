@@ -286,7 +286,8 @@ of the line before as `prev`, and `at`. The entry kinds are in
 | `invocation_ended` | An attempt ends: state, output or failure, what the engine observed, `files` and `logs` as references. |
 | `firing` | A hyperedge fires, once, whatever its outcome: its id, hyperedge digest, items, admissions, combine result, selection, each validator's verdict and stage program's output, deliveries, outcome. |
 | `run_ended` | The run reached its own conclusion. A run stopped from outside never has one. |
-| `control`, `journal_repaired` | Read by this version; written when a run is resumed (next version). |
+| `control` | A run is resumed (`verb: resume`, one per resume): `epoch` (2 for the first resume), `changed` (changed definitions nothing finished was produced under), `accepted` (changed definitions kept on the operator's word, each with `old`, `new` and a note), `rerun` (changed definitions run again; always written, empty when nothing is), `notes`, `rerun_changed` (exactly whether `rerun` is not empty), `assume_stopped`. From this entry on, the definitions it names are in force at their paths. |
+| `journal_repaired` | A resume set a damaged last line aside: `after_seq`, the `dropped` bytes' digest (they are in the store), `dropped_bytes`, `shape` (`cut` or `invalid`). |
 
 A field whose value is over 1 KiB is written `<field>_stored: { digest, bytes }`
 and the value is in the store. Paths name where something happened: the root
@@ -306,3 +307,11 @@ The records people read are a view rebuilt from the journal:
 | `invocation-record` | One per ended attempt, as `records/NNNN-invocation-<path>/record.json` (NNNN is the journal line that ended it): node and definition digest, input, state, output or failure, what the engine observed, attachments and logs as links to the store. |
 | `firing-record` | One per firing, as `records/NNNN-firing-<path>/record.json`: the firing id, the canonical hyperedge, items, admissions, the combine result and ranking, the selection, program outputs, each delivery, the outcome. |
 | `run-record` | One per run, as `run.json`: status (`running`, `succeeded`, `failed` or `interrupted`), the top invocation record, notes. |
+
+An invocation or firing record that a resume ran again (`--rerun-changed`)
+carries `excluded_by`, the digest of that resume's `control` entry: it was
+produced under an earlier definition, or depends on something that was, and
+no longer counts. One kept on the operator's word (`--accept-changed`)
+carries `produced_under_earlier_definition`: the definition path, the digest
+it was produced under (`old`), the digest accepted in its place (`new`) and
+the `control` entry.
