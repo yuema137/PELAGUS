@@ -94,7 +94,7 @@ function wentOnWithout(model: RunModel, ended: string, name: string): string | u
   const require = definition.admit.require;
   if (require === "all") return `${name} is an optional source of ${hyperedge}, which went ahead without it.`;
   const step = selects(definition) ? "The selection step" : "The hand-off";
-  return `${step}, ${hyperedge}, is set to continue when ${enoughSources(require, sources, "now")}, so it ${selects(definition) ? "chose among" : "went ahead with"} the other ${others}.`;
+  return `${step}, ${hyperedge}, is set to continue when ${enoughSources(require, sources, "now")}, so it ${selects(definition) ? "chose among" : "went ahead with"} ${others === 1 ? "the other one" : `the other ${others}`}.`;
 }
 
 /** Whether a hand-off chooses among its items (it ranks, or selects fewer than all). */

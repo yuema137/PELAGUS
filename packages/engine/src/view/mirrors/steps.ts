@@ -107,10 +107,10 @@ export function stepOrder(ctx: PageContext, team: TeamAttempt): { kind: "instanc
   return rows;
 }
 
-/** The attempts of one member of a team attempt, and whether a delivery to it waits. */
-export function memberOf(ctx: PageContext, team: TeamAttempt, id: string): { attempts: AttemptLines[]; waiting: boolean } {
+/** The attempts of one member of a team attempt, and how many deliveries to it wait. */
+export function memberOf(ctx: PageContext, team: TeamAttempt, id: string): { attempts: AttemptLines[]; waiting: number } {
   const attempts = [...ctx.model.attempts.values()].filter((a) => a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === id);
-  const waiting = ctx.model.pending.some((p) => p.firing.entry.parent === team.started.digest && p.head === id);
+  const waiting = ctx.model.pending.filter((p) => p.firing.entry.parent === team.started.digest && p.head === id).length;
   return { attempts, waiting };
 }
 
@@ -123,9 +123,10 @@ export function stepState(ctx: PageContext, team: TeamAttempt, step: { kind: "in
   }
   const { attempts, waiting } = memberOf(ctx, team, step.id);
   const last = attempts.at(-1);
-  if (!last) return waiting ? "not started (its input was handed to it)" : "not started";
-  // From outside, an instance may be used again: a delivery waiting for it is said after how its last use stands.
-  return waiting ? `${lastUseState(ctx, last)}; another delivery waits for it` : lastUseState(ctx, last);
+  if (!last) return waiting === 0 ? "not started" : waiting === 1 ? "not started (its input was handed to it)" : `not started; ${waiting} deliveries wait for it`;
+  // From outside, an instance may be used again: deliveries waiting for it are said after how its last use stands.
+  if (waiting === 0) return lastUseState(ctx, last);
+  return `${lastUseState(ctx, last)}; ${waiting === 1 ? "another delivery waits" : `${waiting} more deliveries wait`} for it`;
 }
 
 /** How an instance's last attempt stands. */

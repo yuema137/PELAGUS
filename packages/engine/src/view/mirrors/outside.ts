@@ -40,13 +40,15 @@ export function askedFor(model: RunModel, entry: { by?: string; stated_reason?: 
 
 /** The "Driven from outside" section: who acted, how often, and one row per step asked for, in journal order. */
 export function whoActed(ctx: PageContext): string {
-  const rows = askedSteps(ctx);
-  const opener = actorWords(actorOf(ctx.model, ctx.model.runStarted.by));
-  const acts = new Map<string, number>([[opener, 1]]);
+  const opener = actorOf(ctx.model, ctx.model.runStarted.by);
+  const rows = [{ line: 1, step: "opened the run", by: actorWords(opener), stated: opener?.kind !== "unknown", reason: "", outcome: "opened" }, ...askedSteps(ctx)];
+  const acts = new Map<string, number>();
   for (const row of rows) acts.set(row.by, (acts.get(row.by) ?? 0) + 1);
   const who = [...acts].map(([by, n]) => `${by}, ${n} step${n === 1 ? "" : "s"}`).join("; ");
+  const stated = rows.filter((r) => r.stated).length;
+  const said = stated === rows.length ? ", who said who it was" : stated === 0 ? ", none of whom said who it was" : "; not every caller said who it was";
   const head = paragraph(
-    `**Driven from outside.** No scheduler of PELAGUS chose these steps; each was asked for by a caller, who said who it was. Who acted (as each stated it): ${who}. Reasons are the caller's own words; nothing checks them.`,
+    `**Driven from outside.** No scheduler of PELAGUS chose these steps; each was asked for by a caller${said}. Who acted (as each stated it): ${who}. Reasons are the caller's own words; nothing checks them.`,
   );
   return `${head}\n\n${table(["Line", "Step", "Asked for by", "Stated reason", "Outcome"], rows.map((r) => [String(r.line), r.step, r.by, r.reason, r.outcome].map(cell)))}`;
 }
@@ -55,20 +57,23 @@ interface AskedStep {
   line: number;
   step: string;
   by: string;
+  /** Whether the caller said who it was (its actor is not `unknown`). */
+  stated: boolean;
   reason: string;
   outcome: string;
 }
 
-/** Every step a caller asked for after the opening: each firing, each attempt it started, and the end. */
+/** Every step a caller asked for after the opening (which has its own row): each firing, each attempt it started, and the end. */
 function askedSteps(ctx: PageContext): AskedStep[] {
   const model = ctx.model;
   return model.read.lines.flatMap((line): AskedStep[] => {
     const entry = line.entry as { by?: string; stated_reason?: string };
     if (line.line <= 2 || entry.by === undefined || line.entry.kind === "control") return [];
-    const by = actorWords(actorOf(model, entry.by));
+    const actor = actorOf(model, entry.by);
+    const by = actorWords(actor);
     const reason = entry.stated_reason === undefined ? "" : entry.stated_reason.length > REASON_CELL ? `${entry.stated_reason.slice(0, REASON_CELL - 1)}…` : entry.stated_reason;
     const what = stepOf(model, line);
-    return what ? [{ by, reason, ...what, line: what.line ?? line.line }] : [];
+    return what ? [{ by, stated: actor?.kind !== "unknown", reason, ...what, line: what.line ?? line.line }] : [];
   });
 }
 
@@ -127,9 +132,15 @@ export function notAskedYet(team: TeamAttempt, model: RunModel, id: string): str
 
 /** What an open run offers next: the deliveries waiting, the hand-offs ready, its status, and how to end it. */
 export function openNext(ctx: PageContext, root: TeamAttempt): string[] {
-  const waiting = [...new Set(ctx.model.pending.filter((p) => p.firing.entry.parent === root.started.digest).map((p) => p.head))];
+  const pending = ctx.model.pending.filter((p) => p.firing.entry.parent === root.started.digest);
+  const heads = [...new Set(pending.map((p) => p.head))];
+  // One delivery waiting: invoke takes it. Several: invoke refuses without --delivery, so each is offered by its line.
+  const invoke = heads.flatMap((head) => {
+    const lines = pending.filter((p) => p.head === head).map((p) => p.firing.line);
+    return lines.length === 1 ? [command(ctx, "invoke", head)] : lines.map((line) => command(ctx, "invoke", head, "--delivery", String(line)));
+  });
   const ready = teamHyperedges(ctx.model, root).filter((h) => readiness(root, h.id, [...new Set(h.definition.from.map((t) => t.instance))]).ready).map((h) => h.id);
-  return [...waiting.map((head) => command(ctx, "invoke", head)), ...ready.map((id) => command(ctx, "fire", id)), command(ctx, "status"), `${command(ctx, "end", '--failed "<why>"')}`];
+  return [...invoke, ...ready.map((id) => command(ctx, "fire", id)), command(ctx, "status"), `${command(ctx, "end", '--failed "<why>"')}`];
 }
 
 /** The instance an attempt's start is a use of, in the team attempt it belongs to (its own segment without `@n`). */

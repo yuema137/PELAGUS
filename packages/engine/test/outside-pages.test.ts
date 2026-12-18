@@ -16,7 +16,7 @@ import { resolveTarget, TargetError } from "../src/provenance/targets.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { attemptPage, firingPage, pageContext, renderPages, runPage } from "../src/view/mirrors/index.js";
 import { ContentStore } from "../src/content/store.js";
-import { invokeIn, openOutside } from "../src/index.js";
+import { fireIn, invokeIn, openOutside } from "../src/index.js";
 import { removeTempDirs, tempDir } from "./fixtures.js";
 import { rechain } from "./journal-fixtures.js";
 import { study } from "./outside-fixtures.js";
@@ -80,6 +80,7 @@ describe("the run page of a run driven from outside", () => {
         "",
         "| Line | Step | Asked for by | Stated reason | Outcome |",
         "| --- | --- | --- | --- | --- |",
+        "| 1 | opened the run | person Ada | | opened |",
         "| 3 | hand-out, with the team's input supplied | person Ada | one study at three resolutions | handed on to sim-a, sim-b, sim-c |",
         "| 4 | sim-a | person Ada | | finished |",
         "| 6 | sim-b | person Ada | | failed: its output did not match its schema |",
@@ -122,6 +123,7 @@ describe("the run page of a run driven from outside", () => {
         "",
         "| Line | Step | Asked for by | Stated reason | Outcome |",
         "| --- | --- | --- | --- | --- |",
+        "| 1 | opened the run | person Ada | | opened |",
         "| 3 | hand-out, with the team's input supplied | person Ada | one study at three resolutions | handed on to sim-a, sim-b, sim-c |",
         "| 4 | sim-a | person Ada | | finished |",
         "| 6 | sim-b | person Ada | | failed: its output did not match its schema |",
@@ -333,5 +335,61 @@ describe("the commands a page of a run driven from outside prints", () => {
         expect([command, ran.status, ran.stderr]).toEqual([command, 0, ""]);
       }
     }
+  });
+});
+
+describe("a run page with several deliveries waiting for one node, and a caller that stated nothing (real programs)", () => {
+  it("offers one invoke per waiting delivery, counts them in the state table, and says not every caller said who it was", async () => {
+    counting();
+    const ada = { actor: { kind: "person", name: "Ada" } };
+    const run = (await openOutside(join(import.meta.dirname, "../../../examples/best-of-three/team.yaml"), { runsDir: tempDir("pelagus-runs-"), ...ada })).run;
+    await fireIn(run, "hand-out", { ...ada, input: { samples: 400, truth: 5 } });
+    await fireIn(run, "hand-out", { input: { samples: 800, truth: 5 } });
+    await invokeIn(run, "sim-a", { ...ada, delivery: "3" });
+    await invokeIn(run, "sim-b", { ...ada, delivery: "3" });
+    await fireIn(run, "keep-most-precise", { ...ada, without: ["sim-c"] });
+    const page = runPage(pageContext(read(run), R));
+    expect(page).toContain(
+      lines(
+        "**Leading limit.** sim-b failed: its output did not match its schema. The selection step,",
+        "keep-most-precise, is set to continue when at least one of its 3 sources succeeds, so it chose",
+        "among the other one.",
+        "",
+        "**Driven from outside.** No scheduler of PELAGUS chose these steps; each was asked for by a caller;",
+        "not every caller said who it was. Who acted (as each stated it): person Ada, 5 steps; not stated, 1",
+        "step. Reasons are the caller's own words; nothing checks them.",
+        "",
+        "| Line | Step | Asked for by | Stated reason | Outcome |",
+        "| --- | --- | --- | --- | --- |",
+        "| 1 | opened the run | person Ada | | opened |",
+        "| 3 | hand-out, with the team's input supplied | person Ada | | handed on to sim-a, sim-b, sim-c |",
+        "| 4 | hand-out@2, with the team's input supplied | not stated | | handed on to sim-a, sim-b, sim-c |",
+        "| 5 | sim-a | person Ada | | finished |",
+        "| 7 | sim-b | person Ada | | failed: its output did not match its schema |",
+        "| 9 | keep-most-precise | person Ada | | handed on to summarize |",
+      ),
+    );
+    expect(page).toContain(
+      lines(
+        "| Step | State |",
+        "| --- | --- |",
+        "| sim-a | finished; its output matched its schema; another delivery waits for it |",
+        "| sim-b | failed: its output did not match its schema; another delivery waits for it |",
+        "| sim-c | not started; 2 deliveries wait for it |",
+        "| keep-most-precise | handed on |",
+        "| summarize | not started (its input was handed to it) |",
+      ),
+    );
+    expect(page).toContain(
+      lines(
+        `**Next.** \`pelagus invoke ${R} sim-c --delivery 3\` ·`,
+        `\`pelagus invoke ${R} sim-c --delivery 4\` ·`,
+        `\`pelagus invoke ${R} sim-a\` ·`,
+        `\`pelagus invoke ${R} sim-b\` ·`,
+      ),
+    );
+    // The command the page offers works when pasted (with the run's own directory).
+    const offered = await invokeIn(run, "sim-c", { ...ada, delivery: "4" });
+    expect([offered.invocation?.state, offered.invocation?.input_from]).toEqual(["succeeded", { firing: "best-of-three/hand-out@2", line: 4, set: {} }]);
   });
 });

@@ -183,7 +183,7 @@ function frontier(ctx: PageContext, team: TeamAttempt): string {
     if (step.kind !== "instance") return [];
     const { attempts, waiting } = memberOf(ctx, team, step.id);
     const last = attempts.at(-1);
-    if (!last) return waiting ? [`${step.id} not started (its input was handed to it).`] : [];
+    if (!last) return waiting > 0 ? [`${step.id} not started (its input was handed to it).`] : [];
     if (!last.ended) return [`${step.id} started; no result recorded as of that time.`];
     return [`${step.id} ${last.ended.entry.state === "succeeded" ? "finished" : stepState(ctx, team, step)}.`];
   });
