@@ -1,0 +1,220 @@
+/**
+ * The words pages and traces use for every recorded state, outcome and
+ * reason: the one owner of each word. Each function covers one axis and
+ * every value the journal format has; a value it does not know throws, so a
+ * new value in the spec fails the vocabulary's test until it has words.
+ * Times are always an entry's own `at`, never "now" and never an estimate.
+ */
+import type { Admission, Failure, FiringOutcome, HeadStatus, InterruptionDetails, InvocationState, RankOrder, SourceState } from "@pelagus/spec";
+import type { RunState } from "../../journal/model.js";
+
+/** The words for a value outside an axis: a defect of this module, never shown as something else. */
+function unknownValue(axis: string, value: unknown): never {
+  throw new Error(`the vocabulary has no words for ${axis} ${JSON.stringify(value)}`);
+}
+
+export function blameWords(blame: Failure["blame"]): string {
+  switch (blame) {
+    case "node":
+      return "the step's own fault";
+    case "environment":
+      return "a problem in its environment";
+    case "infrastructure":
+      return "a problem in PELAGUS or the machine";
+    default:
+      return unknownValue("blame", blame);
+  }
+}
+
+/** What happened to an attempt that ended without an output: "failed: <cause>", "not run: <cause>", or how it was interrupted. */
+export function failureWords(failure: Failure, state: Exclude<InvocationState, "succeeded">): string {
+  if (state === "refused") return `not run: ${refusalCause(failure.class)}`;
+  if (failure.class === "interrupted") return interruptionWords(failure.details as InterruptionDetails);
+  return `failed: ${failureCause(failure)}`;
+}
+
+/** Why an attempt failed, by its class; a node's own class is named as written. */
+export function failureCause(failure: Failure): string {
+  switch (failure.class) {
+    case "output_invalid":
+      return "its output did not match its schema";
+    case "timeout":
+      return "it ran past its time limit";
+    case "driver_error":
+      return failure.blame === "environment" && !failure.retryable ? "it could not be started" : "the program stopped with an error";
+    case "resource":
+      return "a resource ran out";
+    case "no_output":
+      return "nothing reached its output";
+    default:
+      return failure.class;
+  }
+}
+
+function refusalCause(cls: string): string {
+  if (cls === "input_invalid") return "its input did not match its schema";
+  if (cls === "reference_mismatch") return "a file it was given had changed since it was recorded";
+  return cls;
+}
+
+/** An interrupted attempt, by how it was interrupted and what became of its processes. */
+export function interruptionWords(details: InterruptionDetails): string {
+  switch (details.interruption) {
+    case "stopped":
+      return "stopped by the engine";
+    case "found_unfinished":
+      return `found unfinished after the engine stopped unexpectedly; it may have run to completion${details.group === "may_still_run" ? "; it may still be running" : ""}`;
+    default:
+      return unknownValue("interruption", details.interruption);
+  }
+}
+
+/** What is known of an interrupted attempt's processes, as a sentence; nothing when the engine stopped them itself. */
+export function groupSentence(details: InterruptionDetails): string | undefined {
+  switch (details.group) {
+    case "gone":
+      return details.interruption === "found_unfinished" ? "Its process group had ended." : undefined;
+    case "may_still_run":
+      return undefined;
+    default:
+      return unknownValue("process group", details.group);
+  }
+}
+
+/** How a tail's source stood when a hand-off took it: the state without the blame. */
+export function sourceStateWords(state: SourceState, failure?: Failure): string {
+  switch (state) {
+    case "succeeded":
+      return "finished";
+    case "failed":
+    case "refused":
+      return failure ? failureWords(failure, state) : state;
+    case "skipped":
+      return "not run, nothing to do";
+    case "blocked":
+      return "not run: something it needed failed earlier";
+    default:
+      return unknownValue("source state", state);
+  }
+}
+
+/** How a source that did not arrive is named in a sentence: "failed", "was refused", ... */
+export function absenceWords(state: SourceState): string {
+  switch (state) {
+    case "failed":
+      return "failed";
+    case "refused":
+      return "was refused";
+    case "skipped":
+      return "was skipped";
+    case "blocked":
+      return "was blocked";
+    case "succeeded":
+      return "finished";
+    default:
+      return unknownValue("source state", state);
+  }
+}
+
+export function admissionWords(admission: Admission["admission"], state: SourceState, reasons: string[]): string {
+  switch (admission) {
+    case "admissible":
+      return "admitted";
+    case "absent":
+      return `absent: its source ${absenceWords(state)}`;
+    case "rejected":
+      return `refused at the hand-off: ${reasons.join("; ")}`;
+    default:
+      return unknownValue("admission", admission);
+  }
+}
+
+export function outcomeWords(outcome: FiringOutcome): string {
+  switch (outcome) {
+    case "delivered":
+      return "handed on";
+    case "rejected":
+      return "nothing could be handed on";
+    case "failed":
+      return "the hand-off itself failed";
+    case "not_fired":
+      return "did not take place";
+    default:
+      return unknownValue("firing outcome", outcome);
+  }
+}
+
+/** What became of one head of a hand-off, as the rest of a sentence that starts with the head's name. */
+export function headWords(status: HeadStatus): string {
+  switch (status) {
+    case "delivered":
+      return "received its input";
+    case "skipped":
+      return "was not run: nothing was handed to it";
+    case "blocked":
+      return "was not run";
+    default:
+      return unknownValue("head status", status);
+  }
+}
+
+export function runStateWords(state: RunState): string {
+  switch (state) {
+    case "running":
+      return "in progress";
+    case "interrupted":
+      return "stopped before it finished";
+    case "succeeded":
+      return "finished";
+    case "failed":
+      return "failed";
+    default:
+      return unknownValue("run state", state);
+  }
+}
+
+export function orderWords(order: RankOrder): string {
+  switch (order) {
+    case "min":
+      return "smaller first";
+    case "max":
+      return "larger first";
+    default:
+      return unknownValue("rank order", order);
+  }
+}
+
+/** 1st, 2nd, 3rd, 4th, 11th, 21st. */
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix}`;
+}
+
+const ORDINAL_WORDS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+
+/** first, second, ... tenth; then 11th, 12th. */
+export function ordinalWord(n: number): string {
+  return ORDINAL_WORDS[n - 1] ?? ordinal(n);
+}
+
+/** "1 attempt", "3 attempts". */
+export function counted(n: number, singular: string, plural = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+/** Names in a sentence: "a", "a, b", and beyond two "a, b and 10 more". */
+export function names(list: string[]): string {
+  return list.length <= 2 ? list.join(", ") : `${list.slice(0, 2).join(", ")} and ${list.length - 2} more`;
+}
+
+/** An entry's recorded time: `2026-12-17 00:22:35.263 UTC`. */
+export function time(at: string): string {
+  return `${at.slice(0, 10)} ${at.slice(11, 23)} UTC`;
+}
+
+/** A start and an end, the end without its date when it is the same day. */
+export function span(started: string, ended: string): string {
+  const end = started.slice(0, 10) === ended.slice(0, 10) ? `${ended.slice(11, 23)} UTC` : time(ended);
+  return `Started ${time(started)}, ended ${end} (recorded times).`;
+}

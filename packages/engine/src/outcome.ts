@@ -149,3 +149,25 @@ function together(parts: Outcome[]): Outcome {
   if (unknown) return unknown;
   return found.every((p) => isDeepStrictEqual(p, found[0])) ? found[0]! : { unknown: BRANCHES_DISAGREE };
 }
+
+/** An annotated value inside an output: its path, the value, and what applies to it. */
+export interface AnnotatedValue {
+  path: (string | number)[];
+  value: unknown;
+  outcome: { annotation: OutcomeAnnotation } | { unknown: string };
+}
+
+/** Every value inside `value` (an output) that an annotation, or an unknown standing, applies to, in document order. */
+export function annotatedValues(schema: unknown, value: unknown, validator: SchemaValidator): AnnotatedValue[] {
+  const found: AnnotatedValue[] = [];
+  const visit = (here: unknown, path: (string | number)[]) => {
+    if (path.length > 0) {
+      const outcome = outcomeAt(schema, path, value, validator);
+      if (!("none" in outcome)) found.push({ path, value: here, outcome });
+    }
+    if (Array.isArray(here)) here.forEach((v, i) => visit(v, [...path, i]));
+    else if (typeof here === "object" && here !== null) for (const [k, v] of Object.entries(here)) visit(v, [...path, k]);
+  };
+  visit(value, []);
+  return found;
+}

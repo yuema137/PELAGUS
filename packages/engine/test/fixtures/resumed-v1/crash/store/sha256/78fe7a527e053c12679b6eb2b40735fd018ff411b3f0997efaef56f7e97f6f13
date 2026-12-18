@@ -1,0 +1,1 @@
+{"format":"pelagus-team-own/1","hyperedges":["hand-out","keep-most-precise","hand-back"],"instances":{"sim-a":{"attempts":1},"sim-b":{"attempts":1},"sim-c":{"attempts":1},"summarize":{"attempts":1}},"interface":"sha256:b39a361cb9b631270aa61c84aab6d0256566872ae525ced771b6b6db674c83ee","schedule":{"kind":"graph"}}

@@ -15,7 +15,7 @@
  * the journal, left out of every outcome) and the entries kept under a
  * definition the operator accepted (marked).
  */
-import type { EarlierDefinition, FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted, StoredValue } from "@pelagus/spec";
+import type { Control, EarlierDefinition, FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted, StoredValue } from "@pelagus/spec";
 import type { ContentStore } from "../content/store.js";
 import type { Definitions } from "../identity/documents.js";
 import type { DefinitionKind } from "../identity/lock.js";
@@ -55,7 +55,8 @@ export interface TeamAttempt {
   members: string;
   firings: Map<string, Line<FiringEntry>>;
   instances: Map<string, InstanceOutcome>;
-  output?: { value: unknown };
+  /** What reached the team's output, and the firing that handed it back (the counting one: excluded firings are left out). */
+  output?: { value: unknown; firing: Line<FiringEntry> };
 }
 
 /** A delivery to a head whose invocation has not started. */
@@ -96,6 +97,8 @@ export interface RunModel {
   excluded: Map<string, string>;
   /** Entries kept under a definition that changed and that an operator accepted when resuming, by entry digest. */
   earlierDefinitions: Map<string, EarlierDefinition>;
+  /** The resumes' control entries, in journal order (what each changed is applied above; these are the requests as written). */
+  controls: Line<Control>[];
   /** The entry with this digest. */
   entry(digest: string): JournalLine | undefined;
   /** A value field of an entry part, inline or stored. */
@@ -167,6 +170,7 @@ export function interpret(read: JournalRead, store: ContentStore, driving: boole
     producedUnder: fold.producedUnder,
     excluded: control.excluded,
     earlierDefinitions: control.marks,
+    controls: fold.controls,
     entry: (digest) => fold.byDigest.get(digest),
     value: (holder, field) => valueOf(holder, field, store),
     resolved: (part) => withResolvedValue(part, store),
@@ -194,6 +198,7 @@ class Fold {
   readonly invocations = new Map<string, AttemptLines[]>();
   readonly teams = new Map<string, TeamAttempt>();
   readonly firings: Line<FiringEntry>[] = [];
+  readonly controls: Line<Control>[] = [];
   readonly byDigest = new Map<string, JournalLine>();
   readonly citations = new Citations();
   readonly producedUnder = new Map<string, DefinitionUse>();
@@ -214,6 +219,7 @@ class Fold {
     else if (isKind(line, "invocation_ended")) this.ended(line);
     else if (isKind(line, "firing")) this.fired(line);
     else if (isKind(line, "run_ended")) this.runEnded = { state: line.entry.state };
+    else if (isKind(line, "control")) this.controls.push(line);
     this.citations.add(line.entry, line.digest, (id) => this.firingById.get(id), (digest) => this.store.readJson(digest));
     const use = this.producedUnder.get(line.digest);
     const cites = this.citations.cites(line.digest).flatMap((c) => (this.byDigest.has(c.to) ? [c.to] : []));
@@ -274,7 +280,7 @@ function isTeamNode(document: unknown): boolean {
 function settleInstances(team: TeamAttempt, model: RunModel, store: ContentStore): void {
   for (const firing of team.firings.values()) {
     for (const d of firing.entry.deliveries) {
-      if (d.head === OUTPUT && d.status === "delivered") team.output = { value: model.value(d, "value") };
+      if (d.head === OUTPUT && d.status === "delivered") team.output = { value: model.value(d, "value"), firing };
       else if (d.head !== OUTPUT && d.status !== "delivered") team.instances.set(d.head, { state: d.status });
     }
   }
@@ -301,7 +307,7 @@ export function endedAttempts(attempts: AttemptLines[]): EndedAttempt[] {
 }
 
 /** An instance's `attempts`, from its team's own definition as in force when its last attempt started. */
-function attemptsBudget(attempt: AttemptLines, instance: string, store: ContentStore): number {
+export function attemptsBudget(attempt: AttemptLines, instance: string, store: ContentStore): number {
   if (!attempt.teamOwn) return 1;
   const own = store.readJson(attempt.teamOwn) as { instances: Record<string, { attempts: number }> };
   return own.instances[instance]?.attempts ?? 1;
