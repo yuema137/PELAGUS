@@ -6,7 +6,7 @@
 import type { FiringEntry } from "@pelagus/spec";
 import type { AttemptLines, Line, RunModel } from "../journal/model.js";
 import { hyperedgeDefinition, nameIn } from "../read-run.js";
-import { excludedWhy } from "../view/mirrors/limits.js";
+import { excludedMark, excludedWhy } from "../view/mirrors/limits.js";
 import { absenceWords, everyName, ordinal, outcomeWords, sizeWords } from "../view/mirrors/vocabulary.js";
 import { chose, chosenItems, itemUse, takenBy } from "./relations.js";
 import type { Subject } from "./targets.js";
@@ -35,9 +35,12 @@ function forwardOfFiring(walk: Walk, firing: Line<FiringEntry>): Trace {
   if (why) root.details.push({ text: `${why}.` });
   root.children = headsOf(walk, firing, 1);
   const waiting = firing.entry.deliveries.filter((d) => d.status === "delivered" && d.head !== "output" && !takenUp(walk, firing, d.head)).map((d) => d.head);
+  const allExcluded = root.children.every((c) => c.state?.includes(", excluded"));
   const conclusions =
     root.children.length > 0
-      ? []
+      ? excluded && allExcluded
+        ? ["What was built on it no longer counts either: it was run again too."]
+        : []
       : excluded
         ? [`Nothing was built on it: its delivery to ${everyName(waiting)} was never taken up before the run stopped, and it no longer counts.`]
         : [`Nothing was built on it: ${waiting.length > 0 ? `its delivery to ${everyName(waiting)} has not been taken up` : "it delivered nothing"}.`];
@@ -64,9 +67,9 @@ function uncitedFiles(model: RunModel, attempt: AttemptLines, files: { name: str
 function uses(w: Walk, attempt: AttemptLines, level: number): TraceStep[] {
   const ended = attempt.ended;
   if (!ended) return [];
-  return takenBy(w.model, ended.digest).map(({ firing, index }) => {
+  return takenBy(w.model, ended.digest, w.model.excluded.has(attempt.started.digest)).map(({ firing, index }) => {
     const use = itemUse(firing.entry, index);
-    const state = use === "built-on" ? "built on" : use === "not-selected" ? "used in the decision, not selected" : "nothing was built on it";
+    const state = marked(w, firing.digest, use === "built-on" ? "built on" : use === "not-selected" ? "used in the decision, not selected" : "nothing was built on it");
     w.relate(attempt.path, "item", { entry: firing.digest, line: firing.line, path: firing.entry.path }, "recorded");
     const step: TraceStep = { label: `item ${index} of the hand-off ${nameIn(w.model, firing.entry)}`, state, evidence: `recorded (line ${firing.line})`, details: [{ text: useDetail(w, firing.entry, index) }], children: [] };
     if (use === "built-on" && level < w.depth) step.children = headsOf(w, firing, level + 1);
@@ -98,6 +101,7 @@ function headsOf(w: Walk, firing: Line<FiringEntry>, level: number): TraceStep[]
     return takers(w, firing, d.head).map((attempt) => {
       const step = w.outputLine(attempt);
       step.label = `${attempt.path}  input, then its output`;
+      step.state = marked(w, attempt.started.digest, step.state!);
       if (level < w.depth) step.children = uses(w, attempt, level + 1);
       return step;
     });
@@ -108,8 +112,15 @@ function teamOutput(w: Walk, path: string, firing: Line<FiringEntry>, level: num
   const attempt = w.model.attempts.get(firing.entry.parent)!;
   const step = w.outputLine(attempt);
   step.label = `${path}  output (the team's output)`;
+  step.state = marked(w, attempt.started.digest, step.state!);
   if (level < w.depth) step.children = uses(w, attempt, level + 1);
   return step;
+}
+
+/** A state, with "excluded (run again at line n)" when the entry no longer counts: excluded work is never shown as current. */
+function marked(w: Walk, digest: string, state: string): string {
+  const mark = excludedMark(w.model, digest);
+  return mark ? `${state}, ${mark}` : state;
 }
 
 function takenUp(w: Walk, firing: Line<FiringEntry>, head: string): boolean {

@@ -15,7 +15,7 @@ import { traceBack } from "../src/provenance/backward.js";
 import { traceForward } from "../src/provenance/forward.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { removeTempDirs } from "./fixtures.js";
-import { FIXTURE, nested, RESUMED } from "./inspect-fixtures.js";
+import { FIXTURE, nested, RESUMED, summarizeRunAgain } from "./inspect-fixtures.js";
 import { documents, ended, failure, firing, id, journalDir, runStarted, started } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -241,6 +241,21 @@ describe("trace forward", () => {
         "",
         "Nothing was built on it: its delivery to summarize was never taken up before the run stopped, and",
         "it no longer counts.",
+      ),
+    );
+  });
+
+  it("from a hand-off a resume ran again after a head had used it: that work is marked excluded, with where it was done again", () => {
+    expect(forward(summarizeRunAgain().dir, "best-of-three/keep-most-precise", { line: 10 })).toBe(
+      lines(
+        "What was built on the hand-off keep-most-precise at journal line 10?",
+        "",
+        "best-of-three/keep-most-precise  firing                 excluded     recorded (line 10)",
+        "   excluded when the operator resumed at line 13 and ran it again, because its definition had",
+        "   changed; it was made again at line 14.",
+        "└─ best-of-three/summarize  input, then its output      finished, excluded (run again at line 15)  recorded (line 12)",
+        "",
+        "What was built on it no longer counts either: it was run again too.",
       ),
     );
   });

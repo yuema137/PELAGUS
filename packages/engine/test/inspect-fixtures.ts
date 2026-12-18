@@ -252,3 +252,21 @@ export function simAChanged(how: "rerun" | "accepted") {
   writer.append(control(pair));
   return { ...cut, old, now };
 }
+
+/** The example through summarize's end (line 12), then a resume that ran keep-most-precise again under `order: max` (13, 14) and summarize on it (15, 16). */
+export function summarizeRunAgain() {
+  const cut = exampleCut(12);
+  const keepMin = "sha256:80ec915091a428cef194b07f07971e47494cbc3046aa907df580cd1040f33210";
+  const keepMax = "sha256:e4023d669159dfe314dc1b9ae455df7564a83019431d2b1577ca880a4edd034a";
+  const hex = keepMax.slice("sha256:".length);
+  cpSync(join(RESUMED("rerun"), "store/sha256", hex), join(cut.dir, "store/sha256", hex));
+  const { seq: _s, prev: _p, ...line10 } = JSON.parse(readFileSync(join(FIXTURE, "journal.jsonl"), "utf8").split("\n")[9]!) as Record<string, unknown>;
+  const at = "2026-12-17T00:22:40.000Z";
+  const writer = cut.writer();
+  writer.append({ ...control({ rerun: { "best-of-three/keep-most-precise": [keepMin, keepMax] } }), at }); // 13
+  writer.append({ ...line10, hyperedge: keepMax, id: id(14), at } as Unplaced); // 14
+  const summarize = "sha256:69bc90ba1795f76e404856be7c79773ba4aa19eabc86850a2541ba6c6f9ffe88";
+  const again = writer.append({ ...started({ path: "best-of-three/summarize", node: summarize, parent: exampleDigest(2), firing: id(14), input: { estimate: 5.143652, resolution: 2, seed: 1, uncertainty: 0.094547 } }), at }).digest; // 15
+  writer.append({ ...ended({ path: "best-of-three/summarize", started: again, output: { text: "x" } }), at }); // 16
+  return cut;
+}

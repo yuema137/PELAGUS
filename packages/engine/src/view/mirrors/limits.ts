@@ -180,6 +180,21 @@ function differs(then: { rows: string[][] } | undefined, now: { rows: string[][]
  * named ("line" in a trace, "journal line" on a page).
  */
 export function excludedWhy(model: RunModel, digest: string, line: "line" | "journal line"): string | undefined {
+  const exclusion = exclusionOf(model, digest);
+  if (!exclusion) return undefined;
+  const { control, because, again } = exclusion;
+  return `excluded when the operator resumed at ${line} ${control} and ran it again, ${because}${again ? `; it was made again at ${line} ${again}` : ""}`;
+}
+
+/** An entry that no longer counts, in a few words beside its state: "excluded (run again at line 16)". */
+export function excludedMark(model: RunModel, digest: string): string | undefined {
+  const exclusion = exclusionOf(model, digest);
+  if (!exclusion) return undefined;
+  return exclusion.again ? `excluded (run again at line ${exclusion.again})` : `excluded (at line ${exclusion.control})`;
+}
+
+/** The control entry's line that excluded an entry, why, and the line where the same work was made again. */
+function exclusionOf(model: RunModel, digest: string): { control: number; because: string; again?: number } | undefined {
   const by = model.excluded.get(digest);
   const control = by ? (model.entry(by) as Line<Control> | undefined) : undefined;
   if (!control) return undefined;
@@ -187,7 +202,7 @@ export function excludedWhy(model: RunModel, digest: string, line: "line" | "jou
   const pair = use ? control.entry.rerun?.[use.path] : undefined;
   const because = pair && pair[0] === use?.digest ? "because its definition had changed" : "because work it was built on was run again";
   const again = madeAgain(model, digest, control.line);
-  return `excluded when the operator resumed at ${line} ${control.line} and ran it again, ${because}${again ? `; it was made again at ${line} ${again}` : ""}`;
+  return { control: control.line, because, ...(again ? { again } : {}) };
 }
 
 /** The first counting entry of the same kind at the same path after the control entry at `after`. */

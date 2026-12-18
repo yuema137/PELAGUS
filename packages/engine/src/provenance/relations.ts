@@ -54,11 +54,11 @@ export function itemUse(firing: FiringEntry, index: number): ItemUse {
   return chosenItems(firing).includes(index) ? "built-on" : "not-selected";
 }
 
-/** The counting firings that took an entry (an attempt's end, or a team attempt's start) as an item, with the item's index. */
-export function takenBy(model: RunModel, digest: string): { firing: Line<FiringEntry>; index: number }[] {
+/** The firings that took an entry (an attempt's end, or a team attempt's start) as an item, with the item's index: the counting ones, or with `excluded` also those a resume ran again. */
+export function takenBy(model: RunModel, digest: string, excluded = false): { firing: Line<FiringEntry>; index: number }[] {
   return model.citations.citedBy(digest).flatMap((c) => {
     const index = /^\/items\/([0-9]+)\/record$/.exec(c.field)?.[1];
-    const firing = index !== undefined && !model.excluded.has(c.from) ? (model.entry(c.from) as Line<FiringEntry> | undefined) : undefined;
+    const firing = index !== undefined && (excluded || !model.excluded.has(c.from)) ? (model.entry(c.from) as Line<FiringEntry> | undefined) : undefined;
     return firing ? [{ firing, index: Number(index) }] : [];
   });
 }
