@@ -19,12 +19,37 @@ export class ArgumentError extends Error {
 /** Exit code: another process is at work on the run; trying again later may succeed. */
 export const BUSY = 75;
 
-/** Prints why nothing was done and returns the exit code; `busy`: whether a run being busy is told apart (exit 75). */
-export function refused(err: unknown, print: Pick<Printer, "err">, busy: boolean): number {
-  if (busy && err instanceof LockError && err.busy) {
-    print.err(`busy: ${err.message}; wait for it with --wait`);
-    return BUSY;
+/** The line said first when a command recovered the run before refusing. */
+export const recoveredLine = (line: number) => `recovered the run first: a command had stopped unexpectedly (journal line ${line})`;
+
+/**
+ * Prints why nothing was done and returns the exit code; `busy`: whether a
+ * run being busy is told apart (exit 75). With `json`, the answer is one
+ * `pelagus-refusal/1` object on stdout instead.
+ */
+export function refused(err: unknown, print: Pick<Printer, "err">, busy: boolean, json?: { command: string; out: (text: string) => void }): number {
+  const refusal = refusalOf(err, busy);
+  if (json) {
+    const { prefix: _, ...rest } = refusal;
+    json.out(`${JSON.stringify({ format: "pelagus-refusal/1", command: json.command, ...rest }, null, 2)}\n`);
+  } else {
+    if (refusal.recovered !== undefined) print.err(recoveredLine(refusal.recovered));
+    print.err(`${refusal.prefix}${refusal.reason}`);
   }
+  return refusal.busy ? BUSY : 2;
+}
+
+interface RefusalOf {
+  busy: boolean;
+  prefix: string;
+  reason: string;
+  line?: number;
+  recovered?: number;
+}
+
+/** What a refusal says; anything that is not one a person can act on is a defect, and is thrown. */
+function refusalOf(err: unknown, busy: boolean): RefusalOf {
+  if (busy && err instanceof LockError && err.busy) return { busy: true, prefix: "busy: ", reason: `${err.message}; wait for it with --wait` };
   const kinds: [new (...args: never[]) => Error, string][] = [
     [ConfigError, "configuration error: "],
     [InputError, "input error: "],
@@ -36,6 +61,12 @@ export function refused(err: unknown, print: Pick<Printer, "err">, busy: boolean
   ];
   const kind = kinds.find(([type]) => err instanceof type);
   if (!kind) throw err;
-  print.err(`${kind[1]}${(err as Error).message}`);
-  return 2;
+  const use = err instanceof UseRefused ? err : undefined;
+  return {
+    busy: false,
+    prefix: kind[1],
+    reason: (err as Error).message,
+    ...(use?.closedAt !== undefined ? { line: use.closedAt } : {}),
+    ...(use?.recoveredAt !== undefined ? { recovered: use.recoveredAt } : {}),
+  };
 }

@@ -47,7 +47,7 @@ const USAGE = [
   "       pelagus end <run> [--failed <message>]",
   "       pelagus status <run>        pelagus describe <team.yaml or run>",
   "  writing commands also take --reason <text>, --key <key>, --by <actor.json> (or PELAGUS_ACTOR), --wait, --assume-stopped;",
-  "  every command takes --json; exit codes: 0 done, 1 done and did not succeed, 2 refused (nothing written), 75 busy",
+  "  every command takes --json; exit codes: 0 done, 1 done and did not succeed, 2 refused (nothing of this use written; a recovery made first is reported), 75 busy",
 ].join("\n");
 
 async function main(argv: string[]): Promise<number> {

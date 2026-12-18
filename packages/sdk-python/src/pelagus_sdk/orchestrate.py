@@ -35,12 +35,26 @@ from pathlib import Path
 from typing import Any
 
 FORMS = ("pelagus-call/1", "pelagus-status/1", "pelagus-describe/1")
+REFUSAL = "pelagus-refusal/1"
 BUSY = 75
 REFUSED = 2
 
 
 class Refused(Exception):
-    """The engine wrote nothing: an argument, a name, a policy, a changed definition. The message says why and what to do."""
+    """Nothing of the use was written: an argument, a name, a policy, a changed definition. The message says why and what to do.
+
+    ``recovered`` is the journal line of the control entry when the command
+    first recovered the run after a command had stopped unexpectedly (that
+    recovery stands); ``line`` that of a closing entry it added. Both are
+    None otherwise.
+    """
+
+    def __init__(self, reason: str, recovered: int | None = None, line: int | None = None):
+        before = f"recovered the run first: a command had stopped unexpectedly (journal line {recovered})\n" if recovered else ""
+        super().__init__(before + reason)
+        self.reason = reason
+        self.recovered = recovered
+        self.line = line
 
 
 class Busy(Exception):
@@ -71,16 +85,27 @@ def _call(args: list[str], stdin: Any = None) -> dict:
         done = subprocess.run(command, input=text, capture_output=True, text=True, env=env)
     except FileNotFoundError as err:
         raise RuntimeError(f"cannot run the PELAGUS engine as {shlex.join(_command())}: {err}; install it, or set PELAGUS_COMMAND") from err
-    if done.returncode == REFUSED:
-        raise Refused(done.stderr.strip())
-    if done.returncode == BUSY:
-        raise Busy(done.stderr.strip())
+    if done.returncode in (REFUSED, BUSY):
+        refusal = _refusal(done.stdout)
+        if refusal is None:  # refused before the command could answer in JSON (its arguments)
+            raise (Busy if done.returncode == BUSY else Refused)(done.stderr.strip())
+        if refusal["busy"]:
+            raise Busy(refusal["reason"])
+        raise Refused(refusal["reason"], refusal.get("recovered"), refusal.get("line"))
     if done.returncode not in (0, 1):
         raise RuntimeError(f"{shlex.join(command)} exited {done.returncode}: {done.stderr.strip()}")
     result = json.loads(done.stdout)
     if result.get("format") not in FORMS:
         raise RuntimeError(f"unexpected answer form: {result.get('format')!r}")
     return result
+
+
+def _refusal(stdout: str) -> dict | None:
+    try:
+        answer = json.loads(stdout)
+    except ValueError:
+        return None
+    return answer if isinstance(answer, dict) and answer.get("format") == REFUSAL else None
 
 
 def _options(reason: str | None, key: str | None, wait: bool) -> list[str]:

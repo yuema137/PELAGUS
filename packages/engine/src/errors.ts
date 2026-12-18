@@ -32,4 +32,7 @@ export class UseRefused extends Error {
   ) {
     super(message);
   }
+
+  /** The journal line of the control entry with which this command recovered the run before refusing; that recovery stands. */
+  recoveredAt?: number;
 }

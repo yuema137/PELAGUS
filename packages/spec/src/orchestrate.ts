@@ -164,3 +164,20 @@ export const Describe = closed(
   "What a team offers a caller.",
 );
 export type Describe = Static<typeof Describe>;
+
+/** What a command prints with `--json` when it did not do what was asked (exit 2 or 75). */
+export const Refusal = closed(
+  {
+    format: Type.Literal("pelagus-refusal/1"),
+    command: Type.String({ description: "The command that refused: open, invoke, fire, end, status, describe, resume or verify." }),
+    busy: Type.Boolean({ description: "true: another process holds the run (exit 75); trying again later may succeed. false: refused (exit 2)." }),
+    reason: Type.String({ description: "Why, and what to do, as the command prints it for people." }),
+    line: Type.Optional(Type.Integer({ minimum: 1, description: "The journal line of a closing entry the command added before refusing (a root that had ended without run_ended)." })),
+    recovered: Type.Optional(
+      Type.Integer({ minimum: 1, description: "The journal line of the control entry with which the command recovered the run first (a command had stopped unexpectedly); that recovery stands." }),
+    ),
+  },
+  "Nothing of the use asked for was written; a closing entry or a recovery made first is reported.",
+);
+export type Refusal = Static<typeof Refusal>;
+

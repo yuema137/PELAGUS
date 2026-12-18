@@ -85,6 +85,8 @@ export interface HeldRun {
   validator: SchemaValidator;
   /** Journal lines before this command wrote anything (a recovery's entries are this command's too). */
   before: number;
+  /** The journal line of the control entry when this command recovered the run first. */
+  recovered?: number;
   /** The engine; the first call stores what the use needs and makes the root's state live. Call it once every refusal check has passed. */
   engine(): Engine;
   /** The open root's live state (the engine's). */
@@ -121,9 +123,12 @@ interface Context {
 
 async function usingHeld<T>(hold: Hold, ctx: Context, body: (held: HeldRun) => Promise<T>): Promise<T> {
   let result: T;
+  let prepared: HeldRun | undefined;
   try {
-    result = await body(prepare(hold, ctx));
+    prepared = prepare(hold, ctx);
+    result = await body(prepared);
   } catch (err) {
+    if (err instanceof UseRefused && prepared?.recovered !== undefined) err.recoveredAt = prepared.recovered;
     if (hold.engine) letGoAfterError(hold.engine);
     else if (ownsLock(hold.dir)) releaseLock(hold.dir);
     throw err;
@@ -149,7 +154,8 @@ function prepare(hold: Hold, ctx: Context): HeldRun {
   if (mustTakeUp(hold, read, model, node, ctx.options)) {
     // The engine's identity is of the team as the take-up loaded it; the use works with that same team.
     const taken = takeUpHeld(hold, ctx.validator, ctx.faults, { ...ctx.options, by: ctx.actor });
-    return held(hold, ctx, taken.model, taken.node, read.lines.length);
+    const control = taken.model.controls.find((c) => c.line > read.lines.length);
+    return { ...held(hold, ctx, taken.model, taken.node, read.lines.length), ...(control ? { recovered: control.line } : {}) };
   }
   return held(hold, ctx, model, node, read.lines.length);
 }

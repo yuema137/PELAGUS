@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "format",
+    "command",
+    "busy",
+    "reason"
+  ],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "pelagus-refusal/1"
+    },
+    "command": {
+      "type": "string",
+      "description": "The command that refused: open, invoke, fire, end, status, describe, resume or verify."
+    },
+    "busy": {
+      "type": "boolean",
+      "description": "true: another process holds the run (exit 75); trying again later may succeed. false: refused (exit 2)."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why, and what to do, as the command prints it for people."
+    },
+    "line": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The journal line of a closing entry the command added before refusing (a root that had ended without run_ended)."
+    },
+    "recovered": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The journal line of the control entry with which the command recovered the run first (a command had stopped unexpectedly); that recovery stands."
+    }
+  },
+  "additionalProperties": false,
+  "description": "Nothing of the use asked for was written; a closing entry or a recovery made first is reported."
+}

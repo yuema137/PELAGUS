@@ -2,10 +2,12 @@
  * The commands of a run driven from outside: `open`, `invoke`, `fire`,
  * `end`, `status`, `describe`, and `resume` on such a run. Each is one short
  * process over the run directory. With `--json` it prints one JSON object on
- * stdout (`pelagus-call/1`, `pelagus-status/1`, `pelagus-describe/1`);
+ * stdout (`pelagus-call/1`, `pelagus-status/1`, `pelagus-describe/1`,
+ * `pelagus-refusal/1` when it refuses or the run is busy);
  * otherwise lines for people. Exit codes: 0 the use happened and succeeded
  * (or the read was answered); 1 it happened and is recorded, and did not
- * succeed; 2 refused, nothing written; 75 busy, another process holds the
+ * succeed; 2 refused: nothing of this use was written (a recovery made
+ * first is reported); 75 busy, another process holds the
  * run (`--wait` waits); 130 or 143 stopped by a signal.
  */
 import { readFileSync } from "node:fs";
@@ -22,7 +24,7 @@ import { statusOf } from "../outside/status.js";
 import { recoverRun, type UseOptions } from "../outside/use.js";
 import { readRunDirectory, rootTeam, storedJson } from "../read-run.js";
 import type { Printer } from "./inspect.js";
-import { ArgumentError, refused } from "./refusal.js";
+import { ArgumentError, recoveredLine, refused } from "./refusal.js";
 
 /** The options of these commands, as parsed (repeated options as lists). */
 export interface OutsideArguments {
@@ -50,7 +52,7 @@ export async function outside(verb: (typeof OUTSIDE_VERBS)[number], target: stri
   try {
     return await run(verb, target, name, args, print);
   } catch (err) {
-    return refused(err, print, true);
+    return refused(err, print, true, args.json ? { command: verb, out: print.out } : undefined);
   }
 }
 
@@ -72,7 +74,7 @@ export async function resumeOutside(runDir: string, args: OutsideArguments, prin
     await recoverRun(runDir, { ...useOptions(args), acceptChanged: args["accept-changed"] ?? [], ...rerun });
     return read(statusOf(runDir), args, print, statusLines);
   } catch (err) {
-    return refused(err, print, true);
+    return refused(err, print, true, args.json ? { command: "resume", out: print.out } : undefined);
   }
 }
 
@@ -155,7 +157,7 @@ function answered(answer: CallResult, args: OutsideArguments, print: Printer): n
 function callLines(answer: CallResult): string[] {
   const reused = answer.reused ? " (asked for before, under its key: answered from the journal)" : "";
   const recovered = recoveredAt(answer);
-  const before = recovered ? [`recovered the run first: a command had stopped unexpectedly (journal line ${recovered})`] : [];
+  const before = recovered ? [recoveredLine(recovered)] : [];
   if (answer.verb === "open") return [`opened ${answer.run} over ${teamWords(answer.run)}`, `page: ${answer.page}`];
   if (answer.verb === "end") return [...before, `run ${basename(answer.run)}: ${answer.state}`, `page: ${answer.page}`];
   if (answer.invocation) return [...before, `${attemptLine(answer.invocation.path, { state: answer.invocation.state, ...(answer.invocation.failure ? { failure: answer.invocation.failure } : {}) })}${reused}`];

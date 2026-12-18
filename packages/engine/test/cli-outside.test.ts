@@ -7,7 +7,7 @@ import { verifyRun } from "../src/verify/index.js";
 import { createValidator } from "../src/validate.js";
 import { numbers, readRun, removeTempDirs, tempDir, waitFor, writeFiles } from "./fixtures.js";
 import { killedUse } from "./outside-fixtures.js";
-import { cli, counting, exampleTeam } from "./resume-fixtures.js";
+import { cli, counting, exampleTeam, settled } from "./resume-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -68,7 +68,8 @@ describe("the design's session at the command line", () => {
   it("answers in JSON forms valid against their exported schemas", () => {
     const run = JSON.parse(pelagus(cwd, "open", exampleTeam, "--runs", join(cwd, "runs"), "--json").out).run as string;
     const empty = pelagus(cwd, "fire", run, "hand-out", "--input", "-", "--json");
-    expect([empty.status, empty.out, empty.err]).toEqual([2, "", expect.stringMatching(/^refused: --input - is not JSON: /)]);
+    expect([empty.status, empty.err, JSON.parse(empty.out)]).toEqual([2, "", { format: "pelagus-refusal/1", command: "fire", busy: false, reason: expect.stringMatching(/^--input - is not JSON: /) }]);
+    expect(validator.check(schemaOf("refusal"), JSON.parse(empty.out))).toEqual({ ok: true, errors: [] });
     const fired = pelagus(cwd, "fire", run, "hand-out", "--input", "study.json", "--json");
     const invoked = pelagus(cwd, "invoke", run, "sim-a", "--set", "samples=800", "--json");
     for (const answer of [fired, invoked]) expect(validator.check(schemaOf("call-result"), JSON.parse(answer.out))).toEqual({ ok: true, errors: [] });
@@ -122,6 +123,8 @@ describe("one command at a time (real processes)", () => {
       await waitFor(() => readRun(run).model.read.lines.length === 3, 25_000);
       const busy = pelagus(dir, "invoke", run, "quick", "--input", "in.json");
       expect([busy.status, busy.err]).toEqual([75, expect.stringMatching(new RegExp(`^busy: the run ${run} is locked by process ${first.pid} .*: it is still running; one engine drives a run at a time; wait for it with --wait\\n$`))]);
+      const busyJson = pelagus(dir, "invoke", run, "quick", "--input", "in.json", "--json");
+      expect([busyJson.status, JSON.parse(busyJson.out).busy, JSON.parse(busyJson.out).reason]).toEqual([75, true, expect.stringMatching(/^the run .* is locked by process .*; wait for it with --wait$/)]);
       expect(pelagus(dir, "status", run).out.split("\n")[0]).toBe("state: running");
       waiter = spawn("node", [cli, "invoke", run, "quick", "--input", "in.json", "--wait"], { cwd: dir, env: { ...process.env, PELAGUS_ACTOR: ACTOR }, stdio: ["ignore", "pipe", "ignore"] });
       const waited = new Promise<number | null>((done) => waiter!.once("exit", (code) => done(code)));
@@ -133,6 +136,44 @@ describe("one command at a time (real processes)", () => {
       writeFileSync(release, "");
       for (const child of [first, waiter]) if (child?.exitCode === null) child.kill("SIGKILL");
     }
+  });
+});
+
+describe("a refusal right after a recovery (real processes)", () => {
+  /** A run of the example whose `invoke sim-c` was killed while sim-c ran: the next command recovers it first. */
+  async function killedDuringSimC(): Promise<string> {
+    const run = JSON.parse(pelagus(cwd, "open", exampleTeam, "--runs", join(cwd, "runs"), "--json").out).run as string;
+    for (const args of [["fire", run, "hand-out", "--input", "study.json"], ["invoke", run, "sim-a"], ["invoke", run, "sim-b"]]) pelagus(cwd, ...args);
+    killedUse("invoke", run, "sim-c", [{ point: "spawned", n: 1 }]);
+    await settled(run);
+    return run;
+  }
+  const FED = "summarize is fed by the hand-off keep-most-precise, so its input comes from a delivery.";
+
+  it("says the recovery happened, in lines, in JSON and in the Python client's exception; the recovery stands", async () => {
+    const said = await killedDuringSimC();
+    const text = pelagus(cwd, "invoke", said, "summarize", "--input", "study.json");
+    expect([text.status, text.out, text.err.split("\n").slice(0, 2)]).toEqual([2, "", ["recovered the run first: a command had stopped unexpectedly (journal line 9)", `refused: ${FED}`]]);
+    expect(readRun(said).model.read.lines.map((l) => l.entry.kind).slice(8)).toEqual(["control", "invocation_ended"]);
+
+    const json = await killedDuringSimC();
+    const answer = pelagus(cwd, "invoke", json, "summarize", "--input", "study.json", "--json");
+    const refusal = JSON.parse(answer.out);
+    expect([answer.status, answer.err, refusal.format, refusal.command, refusal.busy, refusal.recovered, refusal.reason.split("\n")[0]]).toEqual([2, "", "pelagus-refusal/1", "invoke", false, 9, FED]);
+    expect(validator.check(schemaOf("refusal"), refusal)).toEqual({ ok: true, errors: [] });
+
+    const client = await killedDuringSimC();
+    const code = [
+      "import json, sys",
+      "from pelagus_sdk.orchestrate import Refused, Run",
+      "try:",
+      "    Run(sys.argv[1]).invoke('summarize', input=json.load(open('study.json')))",
+      "except Refused as err:",
+      "    print(err.recovered, err.reason.splitlines()[0])",
+      "    print(str(err).splitlines()[0])",
+    ].join("\n");
+    const ran = spawnSync("python3", ["-c", code, client], { cwd, encoding: "utf8", env: { ...process.env, PELAGUS_ACTOR: ACTOR, PELAGUS_COMMAND: `node ${cli}` } });
+    expect([ran.stderr, ran.stdout]).toEqual(["", `9 ${FED}\nrecovered the run first: a command had stopped unexpectedly (journal line 9)\n`]);
   });
 });
 

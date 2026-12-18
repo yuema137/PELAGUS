@@ -106,8 +106,11 @@ hand-off feeds. `fire(hyperedge, tails={...}, without=(...))` chooses which
 use of each tail to take. `wait=True` waits while another command holds the
 run.
 
-When the engine refuses (nothing is written) the call raises `Refused`, with
-the engine's reason and what to do; when another command holds the run, `Busy`.
+When the engine refuses, the call raises `Refused`, with the engine's reason
+and what to do: nothing of that use was written. If the command first had to
+recover the run after another command died, `Refused.recovered` is the
+journal line of that recovery, which stands, and the message says so. When
+another command holds the run, the call raises `Busy`.
 The engine is the `pelagus` command, or the command in `PELAGUS_COMMAND` (for
 example `node /path/to/packages/engine/dist/cli.js`). Who asks is
 `PELAGUS_ACTOR` when set; otherwise the script, by its file (the engine

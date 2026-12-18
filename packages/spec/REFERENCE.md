@@ -285,8 +285,13 @@ continue this one".
 Every command prints, with `--json`, one object: `call-result.schema.json`
 (`pelagus-call/1`) for `open`, `invoke`, `fire` and `end`;
 `status.schema.json` (`pelagus-status/1`); `describe.schema.json`
-(`pelagus-describe/1`). Exit codes: 0 done; 1 done and recorded, did not
-succeed; 2 refused, nothing written; 75 another process holds the run.
+(`pelagus-describe/1`); and, when it refuses or the run is busy,
+`refusal.schema.json` (`pelagus-refusal/1`: `command`, `busy`, `reason`, and
+`line` or `recovered` when the command wrote a closing entry or a recovery
+first). Exit codes: 0 done; 1 done and recorded, did not
+succeed; 2 refused: nothing of this use was written, and a recovery made
+first is reported (`recovered` in the `pelagus-refusal/1` answer); 75
+another process holds the run.
 
 ## The outcome annotation: `x-pelagus-outcome`
 

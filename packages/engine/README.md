@@ -377,11 +377,14 @@ nothing, and `show` and `trace` work as for any run. `pelagus describe
 <team or run>` lists the instances and hand-offs and what feeds each.
 
 **Exit codes.** 0: done (or answered); 1: done and recorded, and the step did
-not succeed (`sim-b` above); 2: refused, nothing written, with the reason
-and what to do; 75: another command holds the run. Every command takes
-`--json` and then prints one JSON object (the forms `call-result`, `status`
-and `describe` in [`@pelagus/spec`](../spec)), which names the entries it
-wrote, the page, and what is waiting or ready next.
+not succeed (`sim-b` above); 2: refused, with the reason and what to do:
+nothing of the step asked for was written (if the command first had to
+recover the run after another command died, it says so on the line before,
+and that recovery stands); 75: another command holds the run. Every command
+takes `--json` and then prints one JSON object (the forms `call-result`,
+`status`, `describe` and, for a refusal, `refusal` in
+[`@pelagus/spec`](../spec)), which names the entries it wrote, the page, and
+what is waiting or ready next.
 
 **What you may give.** A node a hand-off feeds takes its input from that
 hand-off's delivery; a made-up whole input is refused:
