@@ -190,11 +190,103 @@ one process, do not affect each other.
 | --- | --- |
 | `nodes` | Instance id to `{ use: <manifest path>, attempts: <n> }`. `attempts` (default 1) is how many attempts one invocation may take. |
 | `hyperedges` | Hyperedge id to hyperedge. |
-| `schedule` | `{ kind: graph }`: fire every ready hyperedge, in declared order. `{ kind: sequence, order: [ids] }`: fire in the listed order. |
+| `schedule` | `{ kind: graph }`: fire every ready hyperedge, in declared order. `{ kind: sequence, order: [ids] }`: fire in the listed order. `{ kind: none }`: no scheduler of ours; the team is used from outside (below). |
 
 A team has succeeded when something was delivered to its `output`. Otherwise
 it has failed with class `no_output`, naming the first cause and taking its
 blame.
+
+### A team with no scheduler of ours
+
+A team with `schedule: { kind: none }` is only used from outside
+(`pelagus open`, then one use per command). The checks of the hypergraph
+apply as in any team; the two that only a scheduler of ours needs (a node
+instance or `output` the head of exactly one hyperedge, and no cycle) are
+listed by `pelagus review` as information instead of problems. Such a team cannot
+be run with `pelagus run` and cannot be a member of another team. A team with
+any other schedule can also be opened from outside; its schedule is then
+recorded in its definitions and not used.
+
+## A run driven from outside
+
+A run opened with `pelagus open` (or `openOutside`) records
+`lock.compared.schedule: "outside"` and a supply policy,
+`run_started.supply: { fed }`, read by every command, `verify` and the pages
+from the run itself:
+
+- `fed: false` (what `pelagus open` records): a node instance that a
+  hyperedge of its team feeds takes its input only from a delivery of such a
+  hyperedge. A whole input for it (`invoke --input`) is refused. One or more
+  fields of the delivery may be set when it is taken up (`--set
+  <dotted path>=<json>`); the invocation records `set`, and its input is the
+  delivery with those fields replaced. A path through a field that does not
+  exist, or that is not an object, is refused.
+- `fed: true`: such an instance may also be given a whole input.
+
+A node instance no hyperedge feeds takes a whole input (`--input`), and a
+hyperedge from the team's `input` takes the team's input at each firing
+(`fire --input`): its `input` item carries the value and no `record`. The
+root's own `invocation_started` has no `input`.
+
+A supplied value (a whole input, the team's input at a firing, a field set)
+may carry `{ "$file": <path> }`, relative to the caller's directory, stored by
+the command; it may not carry `$content`: "a supplied value may not name
+content already in the run; files reach a node only through a hand-off".
+
+Each delivery is taken up by at most one invocation. `fire` takes, for each
+tail, the latest use of that instance that is over (`--tail <instance>=<path
+or line>` names another, `--without <instance>` leaves it out, recorded as an
+item with no `record`). Uses are numbered on the path: the n-th use (n ≥ 2)
+of an instance or a firing of a hyperedge has `@n` on its segment
+(`best-of-three/sim-a@2`, `best-of-three/hand-out@3`); the first has none.
+On one segment the suffixes come in this order: `@n`, then `#a` (members of a
+team's attempt a), then `[b]` (a loop body), as in `study/pick@2#2/sim-a`.
+
+Fields a command writes, absent from every entry of a team run:
+
+| Field | On | Meaning |
+| --- | --- | --- |
+| `by` | `run_started`, `invocation_started`, `firing`, `run_ended`, `control` | Digest of the actor document of whoever asked, in the store. |
+| `stated_reason` | `invocation_started`, `firing`, `run_ended` | The caller's `--reason`, at most 2048 characters, in its own words. (A firing's own `reason` stays why it did not deliver.) |
+| `key` | `invocation_started`, `firing` | The caller's `--key`, 1 to 256 characters. |
+| `call` | `invocation_started`, `firing` | Digest of the call's identity in the store (`pelagus-call-identity/1`): the verb, the target and, for `invoke`, `--delivery` (as a firing id), the digest of a supplied input, the fields set; for `fire`, the digest of a supplied input, the tails named (instance to invocation path), the tails left out. Not who asks, not the reason. |
+| `set` | `invocation_started` | The fields set on the delivery: dotted path to value. |
+
+`by`, `stated_reason` and what an actor document says are recorded as stated
+and never checked; a program's file digest is computed by the engine. The
+actor document (`actor.schema.json`, format `pelagus-actor/1`) is `{ kind:
+person, name }`, `{ kind: agent, harness, session, model? }`, `{ kind:
+program, program: { path, digest } }` or `{ kind: unknown }`, each with
+`stated` (anything else the caller said). A caller that states nothing is
+`unknown`.
+
+A key names one use: a later command with the same key and the same call is
+answered from the journal (`reused: true`, nothing written; one whose use is
+not over continues it); the same key with another call is refused, naming the
+journal line and the argument that differs.
+
+`verify` checks, beyond a team run's checks: each item against the entry it
+cites; each invocation's input against the delivery it took up and its
+`set`; that a whole input went only where the recorded supply policy allows;
+each `call` against its entry; that every `by` and `call` document is in the
+store. It reports, as information, a supplied value with the same content as
+a node's file that no hand-off handed on.
+
+A run's state is `open` while it has not ended, no command holds it, and
+nothing is left unfinished; `running` while a command holds it;
+`interrupted` when a command died part way (the next command recovers it,
+writing a `control` entry with `by`); `succeeded` or `failed` once a caller
+ended it with `pelagus end` (`run_ended`, with `by` and `stated_reason`).
+After an edit, the rules of resume apply to each command; adding an instance
+or a hyperedge is refused: "this version cannot add to an open run (added:
+...); open a new run with the changed team, or remove the addition to
+continue this one".
+
+Every command prints, with `--json`, one object: `call-result.schema.json`
+(`pelagus-call/1`) for `open`, `invoke`, `fire` and `end`;
+`status.schema.json` (`pelagus-status/1`); `describe.schema.json`
+(`pelagus-describe/1`). Exit codes: 0 done; 1 done and recorded, did not
+succeed; 2 refused, nothing written; 75 another process holds the run.
 
 ## The outcome annotation: `x-pelagus-outcome`
 
@@ -268,13 +360,16 @@ of the line before as `prev`, and `at`. The entry kinds are in
 | `invocation_ended` | An attempt ends: state, output or failure, what the engine observed, `files` and `logs` as references. |
 | `firing` | A hyperedge fires, once, whatever its outcome: its id, hyperedge digest, items, admissions, combine result, selection, each validator's verdict and stage program's output, deliveries, outcome. |
 | `run_ended` | The run reached its own conclusion. A run stopped from outside never has one. |
-| `control` | A run is resumed (`verb: resume`, one per resume): `epoch` (2 for the first resume), `changed` (changed definitions nothing finished was produced under), `accepted` (changed definitions kept on the operator's word, each with `old`, `new` and a note), `rerun` (changed definitions run again; always written, empty when nothing is), `notes`, `rerun_changed` (exactly whether `rerun` is not empty), `assume_stopped`. From this entry on, the definitions it names are in force at their paths. |
+| `control` | A run is resumed (`verb: resume`, one per resume, or by a command on a run driven from outside that first recovered it, with `by`): `epoch` (2 for the first resume), `changed` (changed definitions nothing finished was produced under), `accepted` (changed definitions kept on the operator's word, each with `old`, `new` and a note), `rerun` (changed definitions run again; always written, empty when nothing is), `notes`, `rerun_changed` (exactly whether `rerun` is not empty), `assume_stopped`. From this entry on, the definitions it names are in force at their paths. |
 | `journal_repaired` | A resume set a damaged last line aside: `after_seq`, the `dropped` bytes' digest (they are in the store), `dropped_bytes`, `shape` (`cut` or `invalid`). |
 
 A field whose value is over 1 KiB is written `<field>_stored: { digest, bytes }`
 and the value is in the store. Paths name where something happened: the root
-node's id, then each node instance id; the members of a team's second attempt
-have `#2` on that team's segment (`t/sub#2/w`).
+node's id, then each node instance id (a firing's path ends with the
+hyperedge id); the members of a team's second attempt have `#2` on that
+team's segment (`t/sub#2/w`); in a run driven from outside, a second use has
+`@2` (above). `lock.compared.schedule` is `serial` for a run of a scheduler
+of ours and `outside` for a run driven from outside.
 
 The format is `pelagus-journal/1`, and it grows only by additions: new
 optional fields and new kinds. An engine refuses a kind or a field it does not
@@ -288,7 +383,12 @@ The records people read are a view rebuilt from the journal:
 | `result` | By a driver, as `result.json`: `{ state: succeeded, output }` or `{ state: failed, failure }`. |
 | `invocation-record` | One per ended attempt, as `records/NNNN-invocation-<path>/record.json` (NNNN is the journal line that ended it): node and definition digest, input, state, output or failure, what the engine observed, attachments and logs as links to the store. |
 | `firing-record` | One per firing, as `records/NNNN-firing-<path>/record.json`: the firing id, the canonical hyperedge, items, admissions, the combine result and ranking, the selection, program outputs, each delivery, the outcome. |
-| `run-record` | One per run, as `run.json`: status (`running`, `succeeded`, `failed` or `interrupted`), the top invocation record, notes. |
+| `run-record` | One per run, as `run.json`: status (`open`, `running`, `succeeded`, `failed` or `interrupted`), the top invocation record, notes. |
+
+In a run driven from outside an invocation record has no `input` when the
+attempt was given none of its own (the root), and invocation and firing
+records carry `by` (the actor document, or `null` when it is missing from the
+store), `stated_reason` and an invocation's `set`.
 
 An invocation or firing record that a resume ran again (`--rerun-changed`)
 carries `excluded_by`, the digest of that resume's `control` entry: it was

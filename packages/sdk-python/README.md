@@ -74,6 +74,46 @@ A validator that ends any other way (an exception, a non-zero exit, or no
 verdict at all) fails the firing, so a bug in a check, or a forgotten verdict,
 is never mistaken for an answer.
 
+## Driving a team from a script
+
+`pelagus_sdk.orchestrate` uses a team's nodes and hand-offs from Python, one
+`pelagus` command per use, instead of the team's own schedule:
+
+```python
+from pelagus_sdk.orchestrate import Run
+
+run = Run.open("team.yaml")                       # a new run under runs/
+run.fire("hand-out", input={"samples": 400, "truth": 5.0}, reason="one study", key="hand-out")
+for sim in ("sim-a", "sim-b", "sim-c"):
+    run.invoke(sim, key=sim)                      # a failed node is recorded, not raised
+run.fire("keep-most-precise", key="keep")
+summary = run.invoke("summarize", key="summarize")["output"]
+run.fire("hand-back", key="hand-back")
+run.end(reason="summary delivered")
+```
+
+A `Run` is only a run directory: `Run("runs/<run-id>")` picks up an existing
+one. Give each use a `key`: run the script again over the same directory, and
+each use it already made is answered from the run's journal instead of being
+made again, so a script that was killed goes on from where it stopped.
+`invoke` and `fire` return the `invocation` and `firing` parts of the answer
+(`state`, `output`, `failure`, `deliveries`, ...); `end` and `status` return
+the whole answer.
+
+`invoke(instance, set={"samples": 800})` changes one field of the delivery
+waiting for it; `invoke(instance, input=...)` gives a whole input to a node no
+hand-off feeds. `fire(hyperedge, tails={...}, without=(...))` chooses which
+use of each tail to take. `wait=True` waits while another command holds the
+run.
+
+When the engine refuses (nothing is written) the call raises `Refused`, with
+the engine's reason and what to do; when another command holds the run, `Busy`.
+The engine is the `pelagus` command, or the command in `PELAGUS_COMMAND` (for
+example `node /path/to/packages/engine/dist/cli.js`). Who asks is
+`PELAGUS_ACTOR` when set; otherwise the script, by its file (the engine
+records its digest); under `python -c`, `python -m` or a notebook, nobody is
+stated. See `examples/best-of-three/orchestrate.py`.
+
 Install from the repository root with `pip install -e packages/sdk-python`.
 
 Planned: Pydantic models generated from a node's schema, and a local runner for
