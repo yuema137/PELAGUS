@@ -9,7 +9,7 @@
  * run (`--wait` waits); 130 or 143 stopped by a signal.
  */
 import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { CallResult, Describe, Status } from "@pelagus/spec";
 import { firingLine } from "../firing/fire.js";
 import { attemptLine } from "../invoke.js";
@@ -165,10 +165,11 @@ function callLines(answer: CallResult): string[] {
 }
 
 /** The line of a recovery's control entry this command wrote, if it wrote one. */
+/** The line of the control entry among those the command wrote, if it recovered the run first. The use read and checked the whole journal already; only its own new lines are looked at here. */
 function recoveredAt(answer: CallResult): number | undefined {
   if (answer.entries.length === 0) return undefined;
-  const run = readRunDirectory(answer.run);
-  return "notStarted" in run ? undefined : answer.entries.find((line) => run.model.read.lines[line - 1]?.entry.kind === "control");
+  const lines = readFileSync(join(answer.run, "journal.jsonl"), "utf8").split("\n");
+  return answer.entries.find((line) => (JSON.parse(lines[line - 1]!) as { kind: string }).kind === "control");
 }
 
 /** "best-of-three (its own schedule is not used)", or the team's id when it has no scheduler of ours. */

@@ -129,5 +129,5 @@ function takenUp(w: Walk, firing: Line<FiringEntry>, head: string): boolean {
 }
 
 function takers(w: Walk, firing: Line<FiringEntry>, head: string): AttemptLines[] {
-  return [...w.model.attempts.values()].filter((a) => a.started.entry.firing === firing.entry.id && nameIn(w.model, a.started.entry) === head);
+  return (w.model.takers.get(firing.entry.id) ?? []).filter((a) => nameIn(w.model, a.started.entry) === head);
 }

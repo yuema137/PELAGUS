@@ -164,7 +164,7 @@ function sentenceStart(text: string): string {
 
 /** The invocations a head of this firing took up (their paths), as the journal has them. */
 function headPaths(ctx: PageContext, firing: Line<FiringEntry>, head: string): { taken: string[] } {
-  const taken = [...ctx.model.attempts.values()].filter((a) => a.started.entry.firing === firing.entry.id && nameIn(ctx.model, a.started.entry) === head).map((a) => a.path);
+  const taken = (ctx.model.takers.get(firing.entry.id) ?? []).filter((a) => nameIn(ctx.model, a.started.entry) === head).map((a) => a.path);
   return { taken: [...new Set(taken)] };
 }
 

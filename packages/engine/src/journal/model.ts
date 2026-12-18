@@ -98,6 +98,8 @@ export interface RunModel {
   teams: Map<string, TeamAttempt>;
   /** Every firing, excluded ones included. */
   firings: Line<FiringEntry>[];
+  /** The attempts that cite each firing (by its id) as the one whose delivery they took up, in journal order, excluded ones included. */
+  takers: Map<string, AttemptLines[]>;
   /** Every attempt that has not ended, excluded ones included (a process of one may still run). */
   open: AttemptLines[];
   pending: PendingDelivery[];
@@ -178,6 +180,7 @@ export function interpret(read: JournalRead, store: ContentStore, driving: boole
     invocations: fold.invocations,
     teams: withoutExcluded(fold.teams, control.excluded),
     firings: fold.firings,
+    takers: takersOf(fold.attempts.values()),
     open: [...fold.attempts.values()].filter((a) => !a.ended),
     pending: [],
     citations: fold.citations,
@@ -375,6 +378,17 @@ function applyEnd(team: TeamAttempt, instance: string, end: Line<InvocationEnded
   team.latestEnded.set(instance, outcome);
 }
 
+function takersOf(attempts: Iterable<AttemptLines>): Map<string, AttemptLines[]> {
+  const takers = new Map<string, AttemptLines[]>();
+  for (const a of attempts) {
+    const firing = a.started.entry.firing;
+    if (!firing) continue;
+    if (!takers.has(firing)) takers.set(firing, []);
+    takers.get(firing)!.push(a);
+  }
+  return takers;
+}
+
 /** Deliveries to member heads that no counting invocation took up yet; a delivery two invocations took up refuses the journal. */
 function pendingDeliveries(model: RunModel): PendingDelivery[] {
   const deliveries = [...model.teams.values()].flatMap((team) =>
@@ -387,7 +401,7 @@ function pendingDeliveries(model: RunModel): PendingDelivery[] {
 export function takenUpBy(model: RunModel, firing: Line<FiringEntry>, head: string): AttemptLines[] {
   const team = model.teams.get(firing.entry.parent);
   if (!team) return [];
-  const taking = [...model.attempts.values()].filter((a) => a.started.entry.firing === firing.entry.id && a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === head && !model.excluded.has(a.started.digest));
+  const taking = (model.takers.get(firing.entry.id) ?? []).filter((a) => a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === head && !model.excluded.has(a.started.digest));
   const paths = [...new Set(taking.map((a) => a.path))];
   if (paths.length > 1) {
     const lines = paths.map((p) => taking.find((a) => a.path === p)!.started.line);
