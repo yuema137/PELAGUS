@@ -219,7 +219,7 @@ export function pair() {
 }
 
 /** A team t whose one member, check, produced `output` under `schema`, and handed it back. */
-export function singleNode(output: unknown, schema: object, label: Label = { id: "check" }) {
+export function singleNode(output: unknown, schema: object, label: Label = { id: "check" }, files: object | null = null) {
   const j = journalDir();
   const s = j.store;
   const check = leafNode(s, {}, schema);
@@ -231,7 +231,7 @@ export function singleNode(output: unknown, schema: object, label: Label = { id:
   add(started({ path: "t", node: team.node })); // 2
   add(delivered({ n: 3, path: "t/in", parent: l[1]!, hyperedge: h["t/in"], items: [{ instance: "input", record: l[1]!, value: {} }], heads: ["check"], value: {} })); // 3
   add(started({ path: "t/check", node: check, parent: l[1]!, firing: id(3) })); // 4
-  add(ended({ path: "t/check", started: l[3]!, output })); // 5
+  add({ ...ended({ path: "t/check", started: l[3]!, output }), files } as Unplaced); // 5
   add(delivered({ n: 6, path: "t/back", parent: l[1]!, hyperedge: h["t/back"], items: [{ instance: "check", record: l[4]!, value: output }], heads: ["output"], value: output })); // 6
   add(ended({ path: "t", started: l[1]!, output })); // 7
   add({ kind: "run_ended", at: AT, state: "succeeded" }); // 8

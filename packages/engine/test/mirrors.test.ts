@@ -5,13 +5,17 @@
  * as the texts in the design do.
  */
 import { CanonicalCombine, CanonicalDistribute, CanonicalSelect } from "@pelagus/spec";
-import { appendFileSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { releaseLock, takeLock } from "../src/journal/lock.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { firingPage, pageContext, renderPages } from "../src/view/mirrors/index.js";
 import { stepsSentence } from "../src/view/mirrors/steps.js";
+import { traceText } from "../src/provenance/format.js";
+import { resolveTarget } from "../src/provenance/targets.js";
+import { traceForward } from "../src/provenance/trace.js";
 import { COMBINE, DISTRIBUTE, ruleRows, SELECT } from "../src/view/mirrors/firing-sentences.js";
 import type { CanonicalHyperedge } from "@pelagus/spec";
 import type { Unplaced } from "../src/journal/writer.js";
@@ -907,5 +911,46 @@ describe("run pages of runs with no team to show", () => {
         "`pelagus verify <run>`",
       ),
     );
+  });
+});
+
+describe("unknown is shown as unknown, never as zero or a blank", () => {
+  const schema = { type: "object", properties: { count: { type: "number" }, health: { type: ["string", "null"] }, note: { type: "string" }, spare: { type: "number" } } };
+
+  it("a null field is unknown, an empty text says so, a zero is 0, and an absent field is not listed", () => {
+    const page = pages(singleNode({ count: 0, health: null, note: "" }, schema).dir).records.get("0005-invocation-t.check")!;
+    expect(page).toContain(["| Field | Value |", "| --- | --- |", "| count | 0 |", "| health | unknown |", "| note | (empty text) |", "", "**Logs.**"].join("\n"));
+  });
+
+  it("an output that is null as a whole is unknown", () => {
+    expect(pages(singleNode(null, {}).dir).records.get("0005-invocation-t.check")).toContain("| value | unknown |\n");
+  });
+
+  it("a size the record does not give is not recorded, on a page and in a trace", () => {
+    const tree = `sha256:${createHash("sha256").update(JSON.stringify({ entries: { "a.csv": { digest: `sha256:${"a".repeat(64)}`, executable: false, type: "file" } }, format: "pelagus-tree/1" })).digest("hex")}`;
+    const withTree = singleNode({ data: { $content: tree, media_type: "inode/directory", bytes: 3, name: "data" } }, { type: "object" });
+    expect(withTree.store.putJson({ format: "pelagus-tree/1", entries: { "a.csv": { type: "file", digest: `sha256:${"a".repeat(64)}`, executable: false } } }).digest).toBe(tree);
+    expect(pages(withTree.dir).records.get("0005-invocation-t.check")).toContain("| data | file a.csv (size not recorded), stored |\n");
+    const attached = singleNode({ ok: true }, { type: "object" }, { id: "check" }, { $content: tree, media_type: "inode/directory", bytes: 3, name: "files" });
+    attached.store.putJson({ format: "pelagus-tree/1", entries: { "a.csv": { type: "file", digest: `sha256:${"a".repeat(64)}`, executable: false } } });
+    const m = read(attached.dir).model;
+    expect(traceText(traceForward(m, resolveTarget(m, "t/check", {})))).toContain("Its attachment file a.csv (size not recorded) is cited by no other entry.\n");
+    expect(pages(attached.dir).records.get("0005-invocation-t.check")).toContain("Its attachments were kept: file [a.csv](files/a.csv) (size not recorded), stored.\n");
+  });
+
+  it("without the input schema in the store, the page says the descriptions are unavailable", () => {
+    const cut = exampleCut(15);
+    rmSync(join(cut.dir, "store/sha256/b165202e4c732dfba380070c6cb683a80971020dd142799cded6b8c3544c617e"));
+    expect(pages(cut.dir).records.get("0007-invocation-best-of-three.sim-b")).toContain(
+      ["| Field | Value |", "| --- | --- |", "| inject fault | true |", "| resolution | 0.5 |", "| samples | 400 |", "| seed | 2 |", "| truth | 5 |", "", "Field descriptions are unavailable: the input schema is not in the run's store."].join("\n"),
+    );
+  });
+
+  it("stored files inside a list or an object are named with their links, never shown as raw JSON", () => {
+    const file = (name: string, digit: string) => ({ $content: `sha256:${digit.repeat(64)}`, media_type: "text/csv", bytes: 3, name });
+    const page = pages(singleNode({ tables: [file("a.csv", "a"), file("b.csv", "b")], nested: { report: file("r.csv", "c"), n: 1 } }, { type: "object" }).dir).records.get("0005-invocation-t.check")!;
+    expect(page).toContain("| tables | [file [a.csv](values/tables/0/a.csv) (3 bytes, text/csv), stored, file [b.csv](values/tables/1/b.csv) (3 bytes, text/csv), stored] |\n");
+    expect(page).toContain("| nested | {n: 1, report: file [r.csv](values/nested/report/r.csv) (3 bytes, text/csv), stored} |\n");
+    expect(page).not.toContain("$content");
   });
 });

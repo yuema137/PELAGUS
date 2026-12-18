@@ -14,7 +14,7 @@ import { attachments, fieldsTable, type FactsContext } from "./facts.js";
 import { headName } from "./firing-sentences.js";
 import { acceptedNode, excludedWhy, interruptedOwn, leadingLimit, type Limit, notRecordedOfProgram, verdictLimits } from "./limits.js";
 import { heading, list, nextActions, page, paragraph } from "./page.js";
-import { absenceWords, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, span, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
+import { absenceWords, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, sizeWords, span, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
 
 export function invocationPage(ctx: PageContext, attempt: AttemptLines): string {
   const all = ctx.model.invocations.get(attempt.path) ?? [attempt];
@@ -187,7 +187,7 @@ function produced(ctx: PageContext, attempt: AttemptLines, ended: Line<Invocatio
 }
 
 function logs(ended: InvocationEnded): string {
-  const kept = [ended.logs.stdout, ended.logs.stderr].flatMap((log) => (log ? [`[${log.name}](${log.name}) (${log.bytes} bytes)`] : []));
+  const kept = [ended.logs.stdout, ended.logs.stderr].flatMap((log) => (log ? [`[${log.name}](${log.name}) (${sizeWords(log.bytes)})`] : []));
   if (kept.length > 0) return `${kept.join(", ")}.`;
   const mayRun = ended.failure?.class === "interrupted" && (ended.failure.details as InterruptionDetails).group === "may_still_run";
   return mayRun ? "Its logs were not kept: its processes may still be running." : "Nothing was printed.";

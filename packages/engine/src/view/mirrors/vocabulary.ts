@@ -239,6 +239,11 @@ export function names(list: string[]): string {
   return list.length <= 2 ? list.join(", ") : `${list.slice(0, 2).join(", ")} and ${list.length - 2} more`;
 }
 
+/** A recorded size: "3966 bytes"; a size the record does not give is said to be not recorded, never zero. */
+export function sizeWords(bytes: number | undefined): string {
+  return typeof bytes === "number" ? `${bytes} bytes` : "size not recorded";
+}
+
 /** Every name, joined: "a", "a and b", "a, b and c". */
 export function everyName(list: string[]): string {
   return list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;

@@ -15,6 +15,7 @@ import { judged, type Outcome, outcomeAt } from "../../outcome.js";
 import { storedJson } from "../../read-run.js";
 import type { SchemaValidator } from "../../validate.js";
 import { cell, table } from "./page.js";
+import { sizeWords } from "./vocabulary.js";
 
 /** Compact JSON longer than this is cut, and says so. */
 const COMPACT = 120;
@@ -36,8 +37,22 @@ export function shownValue(value: unknown, at: string, ctx: FactsContext): strin
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return JSON.stringify(value);
   if (isReference(value)) return referenceWords(value, at, ctx);
+  if (valueLinks(value).length > 0 || holdsDirectory(value)) return withFiles(value, at, ctx);
   const text = JSON.stringify(value);
   return text.length <= COMPACT ? text : `${text.slice(0, COMPACT - 1)}… (${text.length} characters)`;
+}
+
+/** A list or object that holds stored files, compact, each file in words as at the top level (never as raw JSON with a digest). */
+function withFiles(value: unknown, at: string, ctx: FactsContext): string {
+  if (isReference(value)) return referenceWords(value, at, ctx);
+  if (Array.isArray(value)) return `[${value.map((v, i) => withFiles(v, pointer(at, i), ctx)).join(", ")}]`;
+  if (typeof value === "object" && value !== null) return `{${Object.entries(value).map(([k, v]) => `${k}: ${withFiles(v, pointer(at, k), ctx)}`).join(", ")}}`;
+  return JSON.stringify(value);
+}
+
+function holdsDirectory(value: unknown): boolean {
+  if (isReference(value)) return value.media_type === DIRECTORY_MEDIA_TYPE;
+  return typeof value === "object" && value !== null && Object.values(value).some(holdsDirectory);
 }
 
 /** A content reference: a stored file, or each file of a stored directory. */
@@ -45,12 +60,12 @@ function referenceWords(reference: ContentReference, at: string, ctx: FactsConte
   const name = reference.name ?? reference.$content;
   if (reference.media_type !== DIRECTORY_MEDIA_TYPE) {
     const shown = ctx.linkValues ? `[${name}](${valueLink(at, name)})` : name;
-    return `file ${shown} (${reference.bytes} bytes, ${reference.media_type}), stored`;
+    return `file ${shown} (${sizeWords(reference.bytes)}, ${reference.media_type}), stored`;
   }
   const manifest = storedJson(ctx.model, reference.$content) as TreeManifest | undefined;
-  if (!manifest) return `directory ${name} (${reference.bytes} bytes), not in the store`;
+  if (!manifest) return `directory ${name} (${sizeWords(reference.bytes)}), not in the store`;
   return Object.entries(manifest.entries)
-    .flatMap(([path, entry]) => (entry.type === "file" ? [`file ${path} (${entry.bytes} bytes), stored`] : []))
+    .flatMap(([path, entry]) => (entry.type === "file" ? [`file ${path} (${sizeWords(entry.bytes)}), stored`] : []))
     .join("; ");
 }
 
@@ -71,8 +86,8 @@ export function valueLinks(value: unknown, at = ""): { path: string; object: str
 export function attachments(files: ContentReference | null, model: RunModel): string[] {
   if (!files) return [];
   const manifest = storedJson(model, files.$content) as TreeManifest | undefined;
-  if (!manifest) return [`the files/ directory (${files.bytes} bytes), not in the store`];
-  return Object.entries(manifest.entries).flatMap(([path, entry]) => (entry.type === "file" ? [`file [${path}](files/${path}) (${entry.bytes} bytes), stored`] : []));
+  if (!manifest) return [`the files/ directory (${sizeWords(files.bytes)}), not in the store`];
+  return Object.entries(manifest.entries).flatMap(([path, entry]) => (entry.type === "file" ? [`file [${path}](files/${path}) (${sizeWords(entry.bytes)}), stored`] : []));
 }
 
 /**

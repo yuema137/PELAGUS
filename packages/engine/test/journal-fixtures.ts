@@ -43,7 +43,7 @@ export function started(fields: { path: string; attempt?: number; node: string; 
 }
 
 export function ended(fields: { path: string; attempt?: number; started: string; output?: unknown; failure?: Failure }): Unplaced<InvocationEnded> {
-  const outcome = fields.failure ? { state: "failed" as const, failure: fields.failure } : { state: "succeeded" as const, output: fields.output ?? {} };
+  const outcome = fields.failure ? { state: "failed" as const, failure: fields.failure } : { state: "succeeded" as const, output: fields.output === undefined ? {} : fields.output };
   return { kind: "invocation_ended", at: AT, path: fields.path, attempt: fields.attempt ?? 1, started: fields.started, ...outcome, evidence: { notes: [] }, files: null, logs: { stdout: null, stderr: null } };
 }
 

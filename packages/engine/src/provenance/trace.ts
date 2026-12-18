@@ -11,7 +11,7 @@ import { type AttemptLines, definitionPath, type Line, rootPath, type RunModel }
 import { hyperedgeDefinition, isTeamDefinition, labelOf, nameIn, programSources } from "../read-run.js";
 import { ruleSummary } from "../view/mirrors/firing-sentences.js";
 import { acceptedRule, excludedWhy, NOT_RECORDED_TRACE } from "../view/mirrors/limits.js";
-import { absenceWords, everyName, failureWords, ordinal, outcomeWords } from "../view/mirrors/vocabulary.js";
+import { absenceWords, everyName, failureWords, ordinal, outcomeWords, sizeWords } from "../view/mirrors/vocabulary.js";
 import { derivationOf } from "./fields.js";
 import { attemptOf, chose, chosenItems, deliveredBy, itemSource, itemUse, takenBy } from "./relations.js";
 import { type Subject, TargetError } from "./targets.js";
@@ -113,18 +113,18 @@ function rootAttempt(model: RunModel): AttemptLines {
 }
 
 /** The files of an attempt's files/ directory, with their sizes. */
-function attachmentFiles(model: RunModel, attempt: AttemptLines): { name: string; bytes: number }[] {
+function attachmentFiles(model: RunModel, attempt: AttemptLines): { name: string; bytes?: number }[] {
   const files = attempt.ended?.entry.files;
   if (!files) return [];
   const manifest = model.object(files.$content) as { entries: Record<string, { type: string; bytes?: number }> };
-  return Object.entries(manifest.entries).flatMap(([name, e]) => (e.type === "file" ? [{ name, bytes: e.bytes ?? 0 }] : []));
+  return Object.entries(manifest.entries).flatMap(([name, e]) => (e.type === "file" ? [{ name, ...(e.bytes === undefined ? {} : { bytes: e.bytes }) }] : []));
 }
 
 /** Attachments no other entry cites: nothing in the run used them. */
-function uncitedFiles(model: RunModel, attempt: AttemptLines, files: { name: string; bytes: number }[]): string[] {
+function uncitedFiles(model: RunModel, attempt: AttemptLines, files: { name: string; bytes?: number }[]): string[] {
   const tree = attempt.ended?.entry.files?.$content;
   if (!tree || model.citations.citedBy(tree).some((c) => c.from !== attempt.ended!.digest)) return [];
-  return files.map((f) => `Its attachment file ${f.name} (${f.bytes} bytes) is cited by no other entry.`);
+  return files.map((f) => `Its attachment file ${f.name} (${sizeWords(f.bytes)}) is cited by no other entry.`);
 }
 
 /** The state of an attempt in a step: finished, or how it failed. */
