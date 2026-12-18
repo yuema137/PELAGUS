@@ -20,7 +20,7 @@ import { COMBINE, DISTRIBUTE, ruleRows, SELECT } from "../src/view/mirrors/firin
 import type { CanonicalHyperedge } from "@pelagus/spec";
 import type { Unplaced } from "../src/journal/writer.js";
 import { removeTempDirs } from "./fixtures.js";
-import { ctrlC, edge, exampleCut, exampleDigest, fields, FIXTURE, hyperedgeDoc, leafNode, nested, pair, RESUMED, retried, simAChanged, singleNode, teamNodeDocs } from "./inspect-fixtures.js";
+import { ctrlC, edge, exampleCut, exampleDigest, fields, FIXTURE, handBackRunAgain, hyperedgeDoc, leafNode, nested, pair, RESUMED, retried, simAChanged, singleNode, teamNodeDocs } from "./inspect-fixtures.js";
 import { AT, ended, example, failure, id, journalDir, runStarted, started } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -861,6 +861,16 @@ describe("pages of the cases beyond the example", () => {
         "**Next.** `pelagus resume <run>` continues it from its journal; finished work is not run again.",
       ),
     );
+  });
+});
+
+describe("the page of a hand-back a resume ran again", () => {
+  it("does not say its delivery reached the team's output, which came from the re-run hand-back", () => {
+    const all = pages(handBackRunAgain().dir).records;
+    expect(all.get("0013-firing-best-of-three.hand-back")).toContain(
+      "**Delivered.** Its delivery to the team's output does not count: the team's output came from\nanother hand-off.\n",
+    );
+    expect(all.get("0018-firing-best-of-three.hand-back")).toContain("**Delivered.** It reached the team's output.\n");
   });
 });
 

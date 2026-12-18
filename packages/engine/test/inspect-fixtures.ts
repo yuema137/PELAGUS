@@ -270,3 +270,30 @@ export function summarizeRunAgain() {
   writer.append({ ...ended({ path: "best-of-three/summarize", started: again, output: { text: "x" } }), at }); // 16
   return cut;
 }
+
+/** The example through hand-back (line 13), then a resume that ran keep-most-precise again (14, 15), summarize (16, 17) and hand-back (18), and the team's end (19). */
+export function handBackRunAgain() {
+  const cut = exampleCut(13);
+  const keepMin = "sha256:80ec915091a428cef194b07f07971e47494cbc3046aa907df580cd1040f33210";
+  const keepMax = "sha256:e4023d669159dfe314dc1b9ae455df7564a83019431d2b1577ca880a4edd034a";
+  const hex = keepMax.slice("sha256:".length);
+  cpSync(join(RESUMED("rerun"), "store/sha256", hex), join(cut.dir, "store/sha256", hex));
+  const fixture = readFileSync(join(FIXTURE, "journal.jsonl"), "utf8").split("\n");
+  const entry = (n: number) => {
+    const { seq: _s, prev: _p, ...rest } = JSON.parse(fixture[n - 1]!) as Record<string, unknown>;
+    return rest;
+  };
+  const at = "2026-12-17T00:22:40.000Z";
+  const output = { estimate: 5.143652, resolution: 2, seed: 1, text: "x", uncertainty: 0.094547 };
+  const writer = cut.writer();
+  writer.append({ ...control({ rerun: { "best-of-three/keep-most-precise": [keepMin, keepMax] } }), at }); // 14
+  writer.append({ ...entry(10), hyperedge: keepMax, id: id(15), at } as Unplaced); // 15
+  const summarize = "sha256:69bc90ba1795f76e404856be7c79773ba4aa19eabc86850a2541ba6c6f9ffe88";
+  const again = writer.append({ ...started({ path: "best-of-three/summarize", node: summarize, parent: exampleDigest(2), firing: id(15), input: { estimate: 5.143652, resolution: 2, seed: 1, uncertainty: 0.094547 } }), at }).digest; // 16
+  const end = writer.append({ ...ended({ path: "best-of-three/summarize", started: again, output }), at }).digest; // 17
+  const back = entry(13) as { items: { record: string; value: unknown }[]; deliveries: { value: unknown }[]; combine: { units: { value: unknown }[] } };
+  const item = { ...back.items[0]!, record: end, value: output };
+  writer.append({ ...back, id: id(18), items: [item], combine: { units: [{ sources: [0], value: output }] }, deliveries: [{ ...back.deliveries[0]!, value: output }], at } as unknown as Unplaced); // 18
+  writer.append({ ...ended({ path: "best-of-three", started: exampleDigest(2), output }), at }); // 19
+  return cut;
+}

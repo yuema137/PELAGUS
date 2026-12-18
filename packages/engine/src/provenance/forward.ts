@@ -97,7 +97,8 @@ function headsOf(w: Walk, firing: Line<FiringEntry>, level: number): TraceStep[]
   const team = w.model.teams.get(firing.entry.parent);
   return firing.entry.deliveries.flatMap((d) => {
     if (d.status !== "delivered") return [];
-    if (d.head === "output") return team ? [teamOutput(w, team.started.entry.path, firing, level)] : [];
+    // The team's output is followed only from the firing the model says handed it back, never because this one also delivered to `output`.
+    if (d.head === "output") return team?.output?.firing.digest === firing.digest ? [teamOutput(w, team.started.entry.path, firing, level)] : [];
     return takers(w, firing, d.head).map((attempt) => {
       const step = w.outputLine(attempt);
       step.label = `${attempt.path}  input, then its output`;

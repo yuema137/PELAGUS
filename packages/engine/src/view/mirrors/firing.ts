@@ -120,6 +120,7 @@ function delivered(ctx: PageContext, firing: Line<FiringEntry>): string {
   const taken = (head: string) => headPaths(ctx, firing, head).taken.length > 0;
   const got = f.deliveries.filter((d) => d.status === "delivered" && d.head !== "output" && taken(d.head)).map((d) => d.head);
   const out = f.deliveries.some((d) => d.status === "delivered" && d.head === "output");
+  const handedBack = ctx.model.teams.get(f.parent)?.output?.firing.digest === firing.digest;
   const waiting = f.deliveries.filter((d) => d.status === "delivered" && d.head !== "output" && !taken(d.head)).map((d) => d.head);
   const skipped = f.deliveries.filter((d) => d.status === "skipped").map((d) => headName(d.head));
   const blocked = f.deliveries.filter((d) => d.status === "blocked").map((d) => headName(d.head));
@@ -127,7 +128,7 @@ function delivered(ctx: PageContext, firing: Line<FiringEntry>): string {
   const notYet = ctx.model.excluded.has(firing.digest) ? `Its delivery to ${everyName(waiting)} was never taken up.` : `${everyName(waiting)} ${waiting.length === 1 ? "has" : "have"} not started on it.`;
   const sentences = [
     got.length === 1 ? `${sentenceStart(got[0]!)} received its input.` : got.length > 1 ? `${sentenceStart(everyName(got))} each received their input.` : "",
-    out ? "It reached the team's output." : "",
+    out ? (handedBack ? "It reached the team's output." : "Its delivery to the team's output does not count: the team's output came from another hand-off.") : "",
     waiting.length > 0 ? notYet : "",
     skipped.length > 0 ? `${sentenceStart(everyName(skipped))} ${skipped.length === 1 ? "was" : "were"} not run: nothing was handed on.` : "",
     blocked.length > 0 ? `${sentenceStart(everyName(blocked))} ${blocked.length === 1 ? "was" : "were"} not run: ${missing(f).length > 0 ? `${because} earlier` : "the hand-off failed"}.` : "",

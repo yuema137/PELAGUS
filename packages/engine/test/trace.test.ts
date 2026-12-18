@@ -15,7 +15,7 @@ import { traceBack } from "../src/provenance/backward.js";
 import { traceForward } from "../src/provenance/forward.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { removeTempDirs } from "./fixtures.js";
-import { FIXTURE, nested, RESUMED, summarizeRunAgain } from "./inspect-fixtures.js";
+import { FIXTURE, handBackRunAgain, nested, RESUMED, summarizeRunAgain } from "./inspect-fixtures.js";
 import { documents, ended, failure, firing, id, journalDir, runStarted, started } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -254,6 +254,25 @@ describe("trace forward", () => {
         "   excluded when the operator resumed at line 13 and ran it again, because its definition had",
         "   changed; it was made again at line 14.",
         "└─ best-of-three/summarize  input, then its output      finished, excluded (run again at line 15)  recorded (line 12)",
+        "",
+        "What was built on it no longer counts either: it was run again too.",
+      ),
+    );
+  });
+});
+
+describe("trace forward after a resume ran a hand-back again", () => {
+  it("does not hang the team's output under the excluded hand-back: the re-run one delivered it", () => {
+    expect(forward(handBackRunAgain().dir, "best-of-three/keep-most-precise", { line: 10 })).toBe(
+      lines(
+        "What was built on the hand-off keep-most-precise at journal line 10?",
+        "",
+        "best-of-three/keep-most-precise  firing                 excluded     recorded (line 10)",
+        "   excluded when the operator resumed at line 14 and ran it again, because its definition had",
+        "   changed; it was made again at line 15.",
+        "└─ best-of-three/summarize  input, then its output      finished, excluded (run again at line 16)  recorded (line 12)",
+        "   └─ item 0 of the hand-off hand-back                  built on, excluded (run again at line 18)  recorded (line 13)",
+        "      admitted",
         "",
         "What was built on it no longer counts either: it was run again too.",
       ),
