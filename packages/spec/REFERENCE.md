@@ -31,18 +31,6 @@ point. In a source directory, `__pycache__`, `.git`, `*.pyc`, `.DS_Store` and
 editor leftovers are left out. Validators and stage programs take `sources`
 the same way, relative to the team manifest.
 
-`sources` lists the files (or directories) a command runs, relative to the
-manifest. Their content is part of the node's identity, so editing
-`simulate.py` gives the node a new digest. When `sources` is left out, every
-command argument that names a file next to the manifest is taken
-(`[python3, simulate.py]` gives `simulate.py`); `sources: []` says there are
-none. A command with no source at all (`[python3, -c, "..."]`) is a loose
-point. In a source directory, `__pycache__`, `.git`, `*.pyc`, `.DS_Store` and
-editor leftovers are left out. Validators and stage programs take `sources`
-the same way, relative to the team manifest. Fields of later versions
-(`reads`, `sees`, other runtimes, the `agent` and `human` drivers) are refused
-with a "not supported yet" problem.
-
 ### Identity
 
 Every definition has a digest: a node's interface (its schemas), a program's
