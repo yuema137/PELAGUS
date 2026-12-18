@@ -398,7 +398,9 @@ allow a whole input to be supplied to a step a hand-off feeds (recorded when it 
 ```
 
 `--set samples=800` changes one field of the delivery, and the record and
-the page say who set it and what the hand-off gave. A node no hand-off feeds
+the page say who set it and what the hand-off gave. A value the node's input
+schema does not allow is refused before anything is written, and the
+delivery still waits. A node no hand-off feeds
 takes `--input`; so does a hand-off from the team's input. A supplied value
 may carry `{ "$file": <path> }` (stored by the command), but not a
 `$content` reference to something already in the run: files reach a node

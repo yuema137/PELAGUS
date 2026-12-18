@@ -130,7 +130,7 @@ describe("a whole input supplied to a node a hand-off feeds", () => {
 });
 
 describe("a field set on a delivery", () => {
-  it("is recorded with the input it made; a field on a path that does not exist is refused; a value the schema forbids is refused by the node", async () => {
+  it("is recorded with the input it made; a field on a path that does not exist, or a value the input schema forbids, is refused before anything is written", async () => {
     const run = await opened();
     await sessionUpTo(run, 1);
     const before = journalOf(run);
@@ -139,9 +139,16 @@ describe("a field set on a delivery", () => {
     const answer = await invokeIn(run, "sim-a", { ...AS_ADA, set: { samples: 800 }, reason: "first look with more events" });
     const started = readRun(run).model.read.lines[3]!.entry as { set?: object; input?: { samples: number } };
     expect([answer.invocation?.input_from, started.set, started.input?.samples]).toEqual([{ firing: "best-of-three/hand-out", line: 3, set: { samples: 800 } }, { samples: 800 }, 800]);
-    const many = await invokeIn(run, "sim-b", { ...AS_ADA, set: { samples: "many" } });
-    const colour = await invokeIn(run, "sim-c", { ...AS_ADA, set: { colour: "red" } });
-    expect([many.invocation?.state, many.invocation?.failure?.class, colour.invocation?.state, colour.invocation?.failure?.class]).toEqual(["refused", "input_invalid", "refused", "input_invalid"]);
+    const afterSet = journalOf(run);
+    expect(await refusal(invokeIn(run, "sim-b", { ...AS_ADA, set: { samples: "many" } }))).toBe(
+      "UseRefused: --set samples: with this set, sim-b's input does not satisfy its input schema (/samples: must be integer); nothing was written, and the delivery of journal line 3 still waits",
+    );
+    expect(await refusal(invokeIn(run, "sim-c", { ...AS_ADA, set: { colour: "red" } }))).toBe(
+      "UseRefused: --set colour: with this set, sim-c's input does not satisfy its input schema (/: must NOT have additional properties); nothing was written, and the delivery of journal line 3 still waits",
+    );
+    expect(journalOf(run).equals(afterSet)).toBe(true);
+    const still = await invokeIn(run, "sim-c", AS_ADA);
+    expect([still.invocation?.state, still.invocation?.input_from]).toEqual(["succeeded", { firing: "best-of-three/hand-out", line: 3, set: {} }]);
     expect((await verifyRun(run)).findings).toEqual([]);
     const tampered = tempDir("pelagus-verify-");
     cpSync(run, tampered, { recursive: true, verbatimSymlinks: true });

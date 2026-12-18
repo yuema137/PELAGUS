@@ -143,6 +143,13 @@ function inputOf(held: HeldRun, instance: string, call: Call): { input: unknown;
   if (!call.set) return { input: value, firing: firing.entry.id };
   const changed = withFieldsSet(value, call.set);
   if (!changed.ok) throw new UseRefused(`--set ${changed.path}: ${changed.missing ? `the delivery has no field ${changed.missing} holding an object` : "the delivery is not an object"}`);
+  // Checked before anything is written: an input the fields set make invalid would use up the delivery for nothing.
+  const node = call.member.node;
+  const check = node.validator.check(node.inputSchema, changed.value);
+  if (!check.ok) {
+    const fields = Object.keys(call.set).map((f) => `--set ${f}`).join(", ");
+    throw new UseRefused(`${fields}: with this set, ${instance}'s input does not satisfy its input schema (${check.errors.join("; ")}); nothing was written, and the delivery of journal line ${firing.line} still waits`);
+  }
   return { input: changed.value, firing: firing.entry.id };
 }
 

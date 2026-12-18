@@ -220,7 +220,9 @@ from the run itself:
   fields of the delivery may be set when it is taken up (`--set
   <dotted path>=<json>`); the invocation records `set`, and its input is the
   delivery with those fields replaced. A path through a field that does not
-  exist, or that is not an object, is refused.
+  exist, or that is not an object, is refused; so is a value that makes the
+  input fail the node's input schema. Both are checked before anything is
+  written, so the delivery still waits.
 - `fed: true`: such an instance may also be given a whole input.
 
 A node instance no hyperedge feeds takes a whole input (`--input`), and a
