@@ -9,7 +9,7 @@
  */
 import type { Control, FiringEntry, JournalEntry } from "@pelagus/spec";
 import type { AttemptLines, Line, RunModel } from "../journal/model.js";
-import { entryAt } from "../read-run.js";
+import { entryAt, lastEntry } from "../read-run.js";
 
 export type Subject = { kind: "attempt"; attempt: AttemptLines } | { kind: "firing"; firing: Line<FiringEntry> } | { kind: "control"; control: Line<Control> } | { kind: "run" };
 
@@ -51,7 +51,7 @@ function chosenAttempt(path: string, attempts: AttemptLines[], attempt: number |
 
 function atLine(model: RunModel, target: string | undefined, line: number): Subject {
   const entry = entryAt(model, line);
-  if (!entry) throw new TargetError(`the journal has no line ${line}; it has ${model.read.lines.length} lines`);
+  if (!entry) throw new TargetError(`the journal has no line ${line}; it has ${lastEntry(model).line} lines`);
   const path = "path" in entry.entry ? entry.entry.path : undefined;
   if (target !== undefined && target !== "run" && path !== target) throw new TargetError(`journal line ${line} is ${path ? `an entry of ${path}` : `a ${entry.entry.kind} entry`}, not of ${target}`);
   return ofEntry(model, entry);
