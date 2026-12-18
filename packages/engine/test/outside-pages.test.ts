@@ -23,7 +23,7 @@ import { cli, counting } from "./resume-fixtures.js";
 
 afterAll(removeTempDirs);
 
-const R = "/home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2";
+const R = "/work/study/runs/2026-12-18T04-00-00-000Z-a1b2";
 const SESSION = join(import.meta.dirname, "fixtures/open-v1/session");
 const ROUNDS = join(import.meta.dirname, "fixtures/open-v1/rounds");
 const read = (dir: string) => readRunDirectory(dir) as RunRead;
@@ -74,19 +74,19 @@ describe("the run page of a run driven from outside", () => {
         ...RESULT,
         "",
         "**Driven from outside.** No scheduler of PELAGUS chose these steps; each was asked for by a caller,",
-        "who said who it was. Who acted (as each stated it): person Yue, 9 steps. Reasons are the caller's",
+        "who said who it was. Who acted (as each stated it): person Ada, 9 steps. Reasons are the caller's",
         "own words; nothing checks them.",
         "",
         "| Line | Step | Asked for by | Stated reason | Outcome |",
         "| --- | --- | --- | --- | --- |",
-        "| 3 | hand-out, with the team's input supplied | person Yue | one study at three resolutions | handed on to sim-a, sim-b, sim-c |",
-        "| 4 | sim-a | person Yue | | finished |",
-        "| 6 | sim-b | person Yue | | failed: its output did not match its schema |",
-        "| 8 | sim-c | person Yue | | finished |",
-        "| 10 | keep-most-precise | person Yue | two of three succeeded; keep the most precise | handed on to summarize |",
-        "| 11 | summarize | person Yue | | finished |",
-        "| 13 | hand-back | person Yue | | handed on to the team's output |",
-        "| 14 | ended the run | person Yue | summary delivered | finished |",
+        "| 3 | hand-out, with the team's input supplied | person Ada | one study at three resolutions | handed on to sim-a, sim-b, sim-c |",
+        "| 4 | sim-a | person Ada | | finished |",
+        "| 6 | sim-b | person Ada | | failed: its output did not match its schema |",
+        "| 8 | sim-c | person Ada | | finished |",
+        "| 10 | keep-most-precise | person Ada | two of three succeeded; keep the most precise | handed on to summarize |",
+        "| 11 | summarize | person Ada | | finished |",
+        "| 13 | hand-back | person Ada | | handed on to the team's output |",
+        "| 14 | ended the run | person Ada | summary delivered | finished |",
         "",
         "**Steps.** 4 node invocations: 3 finished, 1 failed (sim-b). 3 hand-offs, all handed on.",
         "",
@@ -97,8 +97,8 @@ describe("the run page of a run driven from outside", () => {
         "**Next.** [Why sim-b failed](records/0007-invocation-best-of-three.sim-b/mirror.md) ·",
         "[How the result was chosen](records/0010-firing-best-of-three.keep-most-precise/mirror.md) ·",
         "[The result's record](records/0014-invocation-best-of-three/record.json) ·",
-        "`pelagus trace /home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2 best-of-three` ·",
-        "`pelagus verify /home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2`",
+        "`pelagus trace /work/study/runs/2026-12-18T04-00-00-000Z-a1b2 best-of-three` ·",
+        "`pelagus verify /work/study/runs/2026-12-18T04-00-00-000Z-a1b2`",
       ),
     );
   });
@@ -116,15 +116,15 @@ describe("the run page of a run driven from outside", () => {
         "among the other 2.",
         "",
         "**Driven from outside.** No scheduler of PELAGUS chose these steps; each was asked for by a caller,",
-        "who said who it was. Who acted (as each stated it): person Yue, 5 steps. Reasons are the caller's",
+        "who said who it was. Who acted (as each stated it): person Ada, 5 steps. Reasons are the caller's",
         "own words; nothing checks them.",
         "",
         "| Line | Step | Asked for by | Stated reason | Outcome |",
         "| --- | --- | --- | --- | --- |",
-        "| 3 | hand-out, with the team's input supplied | person Yue | one study at three resolutions | handed on to sim-a, sim-b, sim-c |",
-        "| 4 | sim-a | person Yue | | finished |",
-        "| 6 | sim-b | person Yue | | failed: its output did not match its schema |",
-        "| 8 | sim-c | person Yue | | finished |",
+        "| 3 | hand-out, with the team's input supplied | person Ada | one study at three resolutions | handed on to sim-a, sim-b, sim-c |",
+        "| 4 | sim-a | person Ada | | finished |",
+        "| 6 | sim-b | person Ada | | failed: its output did not match its schema |",
+        "| 8 | sim-c | person Ada | | finished |",
         "",
         "**State.** open: no command is working on it and it has not ended. Its records are complete up to",
         "2026-12-18 04:13:02.854 UTC.",
@@ -139,15 +139,15 @@ describe("the run page of a run driven from outside", () => {
         "",
         ...NOT_RECORDED,
         "",
-        "**Next.** `pelagus fire /home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2 keep-most-precise` ·",
-        "`pelagus status /home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2` ·",
-        '`pelagus end /home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2 --failed "<why>"`',
+        "**Next.** `pelagus fire /work/study/runs/2026-12-18T04-00-00-000Z-a1b2 keep-most-precise` ·",
+        "`pelagus status /work/study/runs/2026-12-18T04-00-00-000Z-a1b2` ·",
+        '`pelagus end /work/study/runs/2026-12-18T04-00-00-000Z-a1b2 --failed "<why>"`',
       ),
     );
   });
 
   it("says who recovered a run after a command stopped, as stated, and that an actor stated nothing when it did not", () => {
-    const resumed = "**Resumed.** Resumed by person Yue (stated) at 2026-12-18 04:13:05.845 UTC (journal line 9), after\na command stopped unexpectedly; no definition had changed.";
+    const resumed = "**Resumed.** Resumed by person Ada (stated) at 2026-12-18 04:13:05.845 UTC (journal line 9), after\na command stopped unexpectedly; no definition had changed.";
     expect(runPage(ctx(ROUNDS))).toContain(resumed);
     const copy = copyOf(ROUNDS);
     const unknown = ContentStore.create(copy).putJson({ format: "pelagus-actor/1", kind: "unknown", stated: {} }).digest;
@@ -158,7 +158,7 @@ describe("the run page of a run driven from outside", () => {
   it("cuts a long stated reason in its table, which the record keeps whole", () => {
     const copy = copyOf(SESSION);
     rechain(join(copy, "journal.jsonl"), (e) => (e[2]!.stated_reason = "r".repeat(150)));
-    expect(runPage(ctx(copy))).toContain(`| 3 | hand-out, with the team's input supplied | person Yue | ${"r".repeat(119)}… | handed on to sim-a, sim-b, sim-c |`);
+    expect(runPage(ctx(copy))).toContain(`| 3 | hand-out, with the team's input supplied | person Ada | ${"r".repeat(119)}… | handed on to sim-a, sim-b, sim-c |`);
   });
 });
 
@@ -168,7 +168,7 @@ describe("the pages of the steps of a run driven from outside", () => {
       lines(
         "# best-of-three finished, driven from outside, with 1 of 4 steps failed",
         "",
-        "`best-of-three`, team `best-of-three`, attempt 1 of 1, opened by person Yue (stated). Run the same",
+        "`best-of-three`, team `best-of-three`, attempt 1 of 1, opened by person Ada (stated). Run the same",
         "toy measurement with three detector resolutions, keep the most precise result, and summarize it.",
         "",
         ...LEADING_FINISHED,
@@ -186,7 +186,7 @@ describe("the pages of the steps of a run driven from outside", () => {
         "",
         // The design wrote this on one line of 116 characters; the one wrap rule (99 columns, between actions) splits it.
         "**Next.** [The run](../../run.md) ·",
-        "`pelagus trace /home/yue/study/runs/2026-12-18T04-00-00-000Z-a1b2 best-of-three`",
+        "`pelagus trace /work/study/runs/2026-12-18T04-00-00-000Z-a1b2 best-of-three`",
       ),
     );
   });
@@ -199,11 +199,11 @@ describe("the pages of the steps of a run driven from outside", () => {
         "# hand-out handed the team's input to sim-a, sim-b, sim-c",
         "",
         "`best-of-three/hand-out`, a hand-off from the team's input to sim-a, sim-b, sim-c, asked for by",
-        "person Yue (stated reason: one study at three resolutions).",
+        "person Ada (stated reason: one study at three resolutions).",
         "",
         "| From | Arrived as | Admission |",
         "| --- | --- | --- |",
-        "| the team's input | supplied by person Yue (stated) | admitted |",
+        "| the team's input | supplied by person Ada (stated) | admitted |",
       ].join("\n"),
     );
   });
@@ -213,13 +213,13 @@ describe("the pages of the steps of a run driven from outside", () => {
     const start = page.indexOf("**What it was given**");
     expect(page.slice(start, page.indexOf("\n\n**What it produced.**"))).toBe(
       [
-        "**What it was given** (by the hand-off hand-out, with samples set by person Yue; stated reason:",
+        "**What it was given** (by the hand-off hand-out, with samples set by person Ada; stated reason:",
         "first look with more events):",
         "",
         "| Field | Value | Meaning |",
         "| --- | --- | --- |",
         "| resolution | 2 | Detector resolution: standard deviation of the smearing. |",
-        "| samples | 800 (set by person Yue; the hand-off gave 400) | |",
+        "| samples | 800 (set by person Ada; the hand-off gave 400) | |",
         "| seed | 1 | Random seed, for reproducibility. |",
         "| truth | 5 | |",
       ].join("\n"),
@@ -248,7 +248,7 @@ describe("trace of a run driven from outside", () => {
       "      │        │  └─ delivered by the hand-off hand-out  handed on   recorded (line 3)",
       "      │        │     /resolution = 1, /seed = 3         derived: added for sim-c by the hand-off's definition (replicate with)",
       "      │        │     /samples = 400, /truth = 5         derived: the team's input, copied by replicate (line 3)",
-      "      │        │     └─ the team's input, supplied by person Yue     recorded (line 3); who: stated",
+      "      │        │     └─ the team's input, supplied by person Ada     recorded (line 3); who: stated",
     ]);
     const json = traceJson(traceBack(model, resolveTarget(model, "best-of-three", {})), model, { kind: "run" }) as { steps: { relation: string; to: { line?: number }; evidence: string; note?: string }[] };
     expect(json.steps.filter((s) => s.relation === "supplied-by")).toEqual([{ from: "best-of-three/hand-out", relation: "supplied-by", to: { entry: model.firings[0]!.digest, line: 3 }, evidence: "recorded", note: "who: stated" }]);
@@ -260,7 +260,7 @@ describe("trace of a run driven from outside", () => {
     expect(text.split("\n").slice(2, 5)).toEqual([
       "best-of-three/sim-a  output                             finished     recorded (line 5)",
       "├─ its input                                                         recorded (line 4)",
-      "│  /samples = 800, set by person Yue                    recorded (line 4); who: stated",
+      "│  /samples = 800, set by person Ada                    recorded (line 4); who: stated",
     ]);
   });
 

@@ -170,7 +170,7 @@ describe("the view of a run driven from outside", () => {
     const root = record(dir, "0014-invocation-best-of-three");
     const handOut = record(dir, "0003-firing-best-of-three.hand-out");
     expect(["input" in root, root.by]).toEqual([false, handOut.by]);
-    expect([handOut.by, handOut.stated_reason]).toEqual([{ format: "pelagus-actor/1", kind: "person", name: "Yue", stated: {} }, "one study at three resolutions"]);
+    expect([handOut.by, handOut.stated_reason]).toEqual([{ format: "pelagus-actor/1", kind: "person", name: "Ada", stated: {} }, "one study at three resolutions"]);
     expect(record(dir, "0005-invocation-best-of-three.sim-a").by).toEqual(handOut.by);
   });
 

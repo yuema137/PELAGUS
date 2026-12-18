@@ -25,7 +25,7 @@ const { canonicalJson, digestOfBytes } = await import(join(dist, "digest.js"));
 
 const rounds = Number(process.argv[2] ?? 1000);
 const REPS = 5;
-const actor = { kind: "person", name: "Yue" };
+const actor = { kind: "person", name: "Ada" };
 const scratch = mkdtempSync(join(tmpdir(), "pelagus-bench-"));
 process.env.PYTHONPATH = join(repo, "packages/sdk-python/src"); // the example's programs import the node-side SDK
 

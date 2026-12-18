@@ -7,7 +7,7 @@ import { endOutside, invokeIn, statusOf } from "../src/index.js";
 import { releaseLock } from "../src/journal/lock.js";
 import { verifyRun } from "../src/verify/index.js";
 import { deadPid, readRun, removeTempDirs } from "./fixtures.js";
-import { AS_YUE, journalOf, killedUse, opened, sessionUpTo, study, waitingUse } from "./outside-fixtures.js";
+import { AS_ADA, journalOf, killedUse, opened, sessionUpTo, study, waitingUse } from "./outside-fixtures.js";
 import { attemptsAt, counting, counts, exampleCopy, settled } from "./resume-fixtures.js";
 
 vi.mock(import("../src/journal/lock.js"), async (original) => {
@@ -27,7 +27,7 @@ describe("a command killed while its node runs (real processes)", () => {
     killedUse("invoke", run, "sim-c", [{ point: "spawned", n: 1 }]);
     await settled(run);
     expect(statusOf(run).state).toBe("interrupted");
-    const answer = await invokeIn(run, "sim-c", AS_YUE);
+    const answer = await invokeIn(run, "sim-c", AS_ADA);
     const { model } = readRun(run);
     const controls = model.controls.map((c) => [c.line, c.entry.by === model.runStarted.by]);
     expect([answer.invocation?.state, answer.entries, controls]).toEqual(["succeeded", [9, 10, 11, 12], [[9, true]]]);
@@ -49,7 +49,7 @@ describe("a command killed while its node runs (real processes)", () => {
     copy.edit("nodes/simulate.py", "\n", "\n# a comment\n");
     const before = journalOf(run);
     vi.mocked(releaseLock).mockClear();
-    expect(await refusal(invokeIn(run, "sim-c", AS_YUE))).toMatch(/^ResumeRefused: resume refused: a definition changed that finished work depends on\.\n {2}node best-of-three\/sim-a\n/);
+    expect(await refusal(invokeIn(run, "sim-c", AS_ADA))).toMatch(/^ResumeRefused: resume refused: a definition changed that finished work depends on\.\n {2}node best-of-three\/sim-a\n/);
     expect([journalOf(run).equals(before), existsSync(join(run, "lock")), vi.mocked(releaseLock).mock.calls.length]).toEqual([true, false, 1]);
   });
 
@@ -73,12 +73,12 @@ describe("the lock of a run driven from outside", () => {
     const busy = (promise: Promise<unknown>) => promise.then(() => "it was not refused", (err: Error & { busy?: boolean }) => [err.name, err.busy, err.message]);
     const start = readFileSync(`/proc/${process.ppid}/stat`, "utf8").split(") ")[1]!.split(" ")[19];
     writeFileSync(join(run, "lock"), `${process.ppid} ${start} ${hostname()}\n`);
-    expect(await busy(invokeIn(run, "sim-a", AS_YUE))).toEqual(["LockError", true, `the run ${run} is locked by process ${process.ppid} (start time ${start}) on host ${hostname()}: it is still running; one engine drives a run at a time`]);
+    expect(await busy(invokeIn(run, "sim-a", AS_ADA))).toEqual(["LockError", true, `the run ${run} is locked by process ${process.ppid} (start time ${start}) on host ${hostname()}: it is still running; one engine drives a run at a time`]);
     writeFileSync(join(run, "lock"), `${deadPid()} 1 ${hostname()}\n`);
     mkdirSync(join(run, "lock.takeover"));
-    expect(await busy(invokeIn(run, "sim-a", AS_YUE))).toEqual(["LockError", true, `another command is taking over the run ${run}; try again`]);
+    expect(await busy(invokeIn(run, "sim-a", AS_ADA))).toEqual(["LockError", true, `another command is taking over the run ${run}; try again`]);
     writeFileSync(join(run, "lock"), "4242 777 elsewhere\n");
-    expect(await busy(invokeIn(run, "sim-a", AS_YUE))).toEqual(["LockError", false, `the run ${run} is locked by process 4242 (start time 777) on host elsewhere: a process on another host, which this host cannot check; if it has stopped, run the command again with --assume-stopped`]);
+    expect(await busy(invokeIn(run, "sim-a", AS_ADA))).toEqual(["LockError", false, `the run ${run} is locked by process 4242 (start time 777) on host elsewhere: a process on another host, which this host cannot check; if it has stopped, run the command again with --assume-stopped`]);
   });
 });
 
@@ -91,7 +91,7 @@ describe("an end cut short between the root's end and run_ended (real processes)
     const cut = journalOf(run);
     const status = statusOf(run);
     expect([status.state, status.notes, journalOf(run).equals(cut)]).toEqual(["interrupted", ["the run has ended (succeeded); its closing entry will be added by the next command"], true]);
-    const answer = await endOutside(run, AS_YUE);
+    const answer = await endOutside(run, AS_ADA);
     const lines = readRun(run).model.read.lines;
     expect([answer.state, answer.entries, lines.length, lines[14]!.entry.kind, journalOf(run).subarray(0, cut.length).equals(cut)]).toEqual(["succeeded", [15], 15, "run_ended", true]);
     expect((await verifyRun(run)).findings).toEqual([]);
@@ -105,7 +105,7 @@ describe("a team instance used from outside (real processes)", () => {
     const input = { samples: 400, truth: 5 };
     killedUse("invoke", run, "pick", [{ point: "spawned", n: 2 }], { input, reason: "let the local team pick" });
     await settled(run);
-    const answer = await invokeIn(run, "pick", { ...AS_YUE, input, reason: "let the local team pick" });
+    const answer = await invokeIn(run, "pick", { ...AS_ADA, input, reason: "let the local team pick" });
     expect([answer.invocation?.state, answer.invocation?.output]).toEqual(["succeeded", { estimate: 4.925098, resolution: 1, seed: 3, uncertainty: 0.049911 }]);
     const { model } = readRun(run);
     expect([attemptsAt(model, "study/pick").map((a) => [a[0], a[1]]), attemptsAt(model, "study/pick/sim-b").map((a) => [a[0], a[2]])]).toEqual([[[1, "succeeded"]], [[1, "interrupted"], [2, "output_invalid"]]]);

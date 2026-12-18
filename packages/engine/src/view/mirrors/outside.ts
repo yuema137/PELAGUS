@@ -28,7 +28,7 @@ export function actorOf(model: RunModel, by: string | undefined): Actor | undefi
   return by === undefined ? undefined : (storedJson(model, by) as Actor | undefined);
 }
 
-/** "asked for by person Yue (stated reason: one study at three resolutions)", or "(stated)" with no reason; a script's reason joins what is said of it. */
+/** "asked for by person Ada (stated reason: one study at three resolutions)", or "(stated)" with no reason; a script's reason joins what is said of it. */
 export function askedFor(model: RunModel, entry: { by?: string; stated_reason?: string }): string {
   const who = actorStated(actorOf(model, entry.by));
   const reason = entry.stated_reason;

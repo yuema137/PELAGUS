@@ -181,22 +181,22 @@ function renamedIn(value: unknown, renamed: Map<string, string>): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamedIn(v, renamed)]));
 }
 
-/** The actor document of the examples of runs driven from outside: a person who says she is Yue. */
-export const YUE = { format: "pelagus-actor/1", kind: "person", name: "Yue", stated: {} };
+/** The actor document of the examples of runs driven from outside: a person who says she is Ada. */
+export const ADA = { format: "pelagus-actor/1", kind: "person", name: "Ada", stated: {} };
 
 /**
  * The example's frozen journal (`fixtures/journal-v1`) as a run driven from
- * outside writes it, the design's 15 lines: opened by person Yue with the
+ * outside writes it, the design's 15 lines: opened by person Ada with the
  * default supply policy; the root given no input of its own; hand-out's
  * input item supplied (no record) with a stated reason; every entry a
- * command writes for Yue names her; keep-most-precise and the end with their
+ * command writes for Ada names her; keep-most-precise and the end with their
  * stated reasons. Cut to its first `lines` lines. Returns the run directory
  * and the actor's digest.
  */
 export function openExample(lines = 15): { dir: string; by: string } {
   const dir = tempDir("pelagus-open-");
   cpSync(join(import.meta.dirname, "fixtures/journal-v1"), dir, { recursive: true });
-  const by = ContentStore.create(dir).putJson(YUE).digest;
+  const by = ContentStore.create(dir).putJson(ADA).digest;
   rechain(join(dir, "journal.jsonl"), (e) => {
     e[0]!.lock.compared.schedule = "outside";
     Object.assign(e[0]!, { supply: { fed: false }, by });

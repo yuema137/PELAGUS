@@ -7,8 +7,8 @@ import { verifyRun } from "../src/verify/index.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { firingPage, pageContext } from "../src/view/mirrors/index.js";
 import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
-import { rechain, YUE as YUE_DOCUMENT } from "./journal-fixtures.js";
-import { AS_YUE, journalOf, opened, SESSION, sessionUpTo, YUE } from "./outside-fixtures.js";
+import { rechain, ADA as ADA_DOCUMENT } from "./journal-fixtures.js";
+import { AS_ADA, journalOf, opened, SESSION, sessionUpTo, ADA } from "./outside-fixtures.js";
 import { counting, exampleCopy, SUMMARY } from "./resume-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -25,7 +25,7 @@ beforeAll(async () => {
 });
 
 describe("the design's session, one use per command", () => {
-  it("writes the 15 lines of a team run's shape, each use asked for by Yue, and ends with the team run's summary", () => {
+  it("writes the 15 lines of a team run's shape, each use asked for by Ada, and ends with the team run's summary", () => {
     expect(shape(session)).toEqual([
       [1, "run_started", ""],
       [2, "invocation_started", "best-of-three"],
@@ -45,7 +45,7 @@ describe("the design's session, one use per command", () => {
     ]);
     const { model, invocations } = readRun(session);
     const lines = model.read.lines.map((l) => l.entry as Record<string, unknown>);
-    expect([model.runStarted.lock.compared.schedule, model.runStarted.supply, model.object(model.runStarted.by!)]).toEqual(["outside", { fed: false }, YUE_DOCUMENT]);
+    expect([model.runStarted.lock.compared.schedule, model.runStarted.supply, model.object(model.runStarted.by!)]).toEqual(["outside", { fed: false }, ADA_DOCUMENT]);
     expect(lines.map((e) => e.by === model.runStarted.by)).toEqual([true, true, true, true, false, true, false, true, false, true, true, false, true, false, true]);
     expect([lines[1]!.input, lines[2]!.stated_reason, lines[9]!.stated_reason, lines[14]!.stated_reason]).toEqual([undefined, "one study at three resolutions", "two of three succeeded; keep the most precise", "summary delivered"]);
     expect(invocations.find((i) => i.path === "best-of-three")!.output).toEqual(SUMMARY);
@@ -62,8 +62,8 @@ describe("the design's session, one use per command", () => {
 
   it("refuses any use once ended, and a second end", async () => {
     const before = journalOf(session);
-    expect(await refusal(endOutside(session, AS_YUE))).toBe("UseRefused: the run has ended (succeeded); open a new run to go on");
-    expect(await refusal(invokeIn(session, "sim-a", AS_YUE))).toBe("UseRefused: the run has ended (succeeded); open a new run to go on");
+    expect(await refusal(endOutside(session, AS_ADA))).toBe("UseRefused: the run has ended (succeeded); open a new run to go on");
+    expect(await refusal(invokeIn(session, "sim-a", AS_ADA))).toBe("UseRefused: the run has ended (succeeded); open a new run to go on");
     expect(journalOf(session).equals(before)).toBe(true);
   });
 });
@@ -73,12 +73,12 @@ describe("refusals: nothing is written", () => {
     const run = await opened();
     await sessionUpTo(run, 2);
     const before = journalOf(run);
-    expect(await refusal(fireIn(run, "keep-most-precise", AS_YUE))).toBe("UseRefused: sim-b has no use that is over: invoke it first, or leave it out with --without sim-b");
-    expect(await refusal(invokeIn(run, "sim-d", AS_YUE))).toBe("UseRefused: best-of-three has no instance sim-d; its instances: sim-a, sim-b, sim-c, summarize");
-    expect(await refusal(fireIn(run, "hand-in", AS_YUE))).toBe("UseRefused: best-of-three has no hyperedge hand-in; its hyperedges: hand-out, keep-most-precise, hand-back");
-    expect(await refusal(invokeIn(run, "sim-a", { ...AS_YUE, delivery: "3" }))).toBe("UseRefused: the delivery of journal line 3 to sim-a was taken up by journal line 4");
-    expect(await refusal(endOutside(run, AS_YUE))).toBe("UseRefused: nothing has been handed to the team's output: fire hand-back, then end; or end it with --failed <why>");
-    expect(await refusal(fireIn(run, "hand-out", AS_YUE))).toBe("UseRefused: hand-out takes the team's input: give it with --input <file>");
+    expect(await refusal(fireIn(run, "keep-most-precise", AS_ADA))).toBe("UseRefused: sim-b has no use that is over: invoke it first, or leave it out with --without sim-b");
+    expect(await refusal(invokeIn(run, "sim-d", AS_ADA))).toBe("UseRefused: best-of-three has no instance sim-d; its instances: sim-a, sim-b, sim-c, summarize");
+    expect(await refusal(fireIn(run, "hand-in", AS_ADA))).toBe("UseRefused: best-of-three has no hyperedge hand-in; its hyperedges: hand-out, keep-most-precise, hand-back");
+    expect(await refusal(invokeIn(run, "sim-a", { ...AS_ADA, delivery: "3" }))).toBe("UseRefused: the delivery of journal line 3 to sim-a was taken up by journal line 4");
+    expect(await refusal(endOutside(run, AS_ADA))).toBe("UseRefused: nothing has been handed to the team's output: fire hand-back, then end; or end it with --failed <why>");
+    expect(await refusal(fireIn(run, "hand-out", AS_ADA))).toBe("UseRefused: hand-out takes the team's input: give it with --input <file>");
     expect([journalOf(run).equals(before), existsSync(join(run, "lock"))]).toEqual([true, false]);
   });
 
@@ -89,7 +89,7 @@ describe("refusals: nothing is written", () => {
     await sessionUpTo(run, 1);
     const before = journalOf(run);
     copy.edit("team.yaml", "    hand-back: { from: summarize, to: output }", "    hand-back: { from: summarize, to: output }\n    retry: { from: summarize, to: output }");
-    expect(await refusal(invokeIn(run, "sim-a", AS_YUE))).toBe("UseRefused: this version cannot add to an open run (added: hyperedge best-of-three/retry); open a new run with the changed team, or remove the addition to continue this one");
+    expect(await refusal(invokeIn(run, "sim-a", AS_ADA))).toBe("UseRefused: this version cannot add to an open run (added: hyperedge best-of-three/retry); open a new run with the changed team, or remove the addition to continue this one");
     expect(await refusal(resumeRun(run))).toBe("ResumeRefused: resume refused: this is an open run; there is no root of ours to continue: use pelagus resume, which recovers it, or the open-run commands");
     expect([journalOf(run).equals(before), existsSync(join(run, "lock"))]).toEqual([true, false]);
   });
@@ -102,7 +102,7 @@ describe("a whole input supplied to a node a hand-off feeds", () => {
     const run = await opened();
     await sessionUpTo(run, 5);
     const before = journalOf(run);
-    expect(await refusal(invokeIn(run, "summarize", { ...AS_YUE, input: simC }))).toBe(
+    expect(await refusal(invokeIn(run, "summarize", { ...AS_ADA, input: simC }))).toBe(
       [
         "UseRefused: summarize is fed by the hand-off keep-most-precise, so its input comes from a delivery.",
         "Fix: fire keep-most-precise (choose tails with --tail, or leave one out with --without), then",
@@ -115,8 +115,8 @@ describe("a whole input supplied to a node a hand-off feeds", () => {
 
   it("is taken in a run that recorded it as allowed; verify reads the policy the run recorded", async () => {
     const run = await opened(undefined, { supplyToFed: true });
-    const answer = await invokeIn(run, "summarize", { ...AS_YUE, input: simC });
-    expect([answer.invocation?.state, answer.invocation?.input_from, readRun(run).model.read.lines[2]!.entry]).toMatchObject(["succeeded", { supplied: "person Yue" }, { firing: null }]);
+    const answer = await invokeIn(run, "summarize", { ...AS_ADA, input: simC });
+    expect([answer.invocation?.state, answer.invocation?.input_from, readRun(run).model.read.lines[2]!.entry]).toMatchObject(["succeeded", { supplied: "person Ada" }, { firing: null }]);
     expect((await verifyRun(run)).findings).toEqual([]);
     const tampered = tempDir("pelagus-verify-");
     cpSync(run, tampered, { recursive: true, verbatimSymlinks: true });
@@ -130,13 +130,13 @@ describe("a field set on a delivery", () => {
     const run = await opened();
     await sessionUpTo(run, 1);
     const before = journalOf(run);
-    expect(await refusal(invokeIn(run, "sim-a", { ...AS_YUE, set: { "study.samples": 800 } }))).toBe("UseRefused: --set study.samples: the delivery has no field study holding an object");
+    expect(await refusal(invokeIn(run, "sim-a", { ...AS_ADA, set: { "study.samples": 800 } }))).toBe("UseRefused: --set study.samples: the delivery has no field study holding an object");
     expect(journalOf(run).equals(before)).toBe(true);
-    const answer = await invokeIn(run, "sim-a", { ...AS_YUE, set: { samples: 800 }, reason: "first look with more events" });
+    const answer = await invokeIn(run, "sim-a", { ...AS_ADA, set: { samples: 800 }, reason: "first look with more events" });
     const started = readRun(run).model.read.lines[3]!.entry as { set?: object; input?: { samples: number } };
     expect([answer.invocation?.input_from, started.set, started.input?.samples]).toEqual([{ firing: "best-of-three/hand-out", line: 3, set: { samples: 800 } }, { samples: 800 }, 800]);
-    const many = await invokeIn(run, "sim-b", { ...AS_YUE, set: { samples: "many" } });
-    const colour = await invokeIn(run, "sim-c", { ...AS_YUE, set: { colour: "red" } });
+    const many = await invokeIn(run, "sim-b", { ...AS_ADA, set: { samples: "many" } });
+    const colour = await invokeIn(run, "sim-c", { ...AS_ADA, set: { colour: "red" } });
     expect([many.invocation?.state, many.invocation?.failure?.class, colour.invocation?.state, colour.invocation?.failure?.class]).toEqual(["refused", "input_invalid", "refused", "input_invalid"]);
     expect((await verifyRun(run)).findings).toEqual([]);
     const tampered = tempDir("pelagus-verify-");
@@ -149,7 +149,7 @@ describe("a field set on a delivery", () => {
 describe("the team's input, supplied", () => {
   it("that fails the team's input schema is a refused item, and the hand-off does not fire", async () => {
     const run = await opened();
-    const answer = await fireIn(run, "hand-out", { ...AS_YUE, input: { samples: 5, truth: 5.0 } });
+    const answer = await fireIn(run, "hand-out", { ...AS_ADA, input: { samples: 5, truth: 5.0 } });
     const firing = readRun(run).firings[0]!;
     expect([answer.firing?.outcome, firing.items[0]!.state, firing.items[0]!.failure?.class, "value" in firing.items[0]!]).toEqual(["not_fired", "refused", "input_invalid", false]);
     expect((await verifyRun(run)).findings).toEqual([]);
@@ -169,7 +169,7 @@ describe("supplied content", () => {
     await sessionUpTo(run, 2);
     const before = journalOf(run);
     const named = { samples: 400, truth: 5, notes: { $content: `sha256:${"0".repeat(64)}`, media_type: "text/plain", bytes: 1 } };
-    expect(await refusal(fireIn(run, "hand-out", { ...AS_YUE, input: named }))).toBe("UseRefused: --input: /notes: a supplied value may not name content already in the run; files reach a node only through a hand-off");
+    expect(await refusal(fireIn(run, "hand-out", { ...AS_ADA, input: named }))).toBe("UseRefused: --input: /notes: a supplied value may not name content already in the run; files reach a node only through a hand-off");
     expect(journalOf(run).equals(before)).toBe(true);
     const files = tempDir("pelagus-files-");
     writeFileSync(join(files, "notes.txt"), "a first look\n");
@@ -177,7 +177,7 @@ describe("supplied content", () => {
     const store = readRun(run).store;
     const manifest = store.readJson(events.files!.$content) as { entries: Record<string, { digest: string }> };
     writeFileSync(join(files, "events.csv"), readFileSync(store.pathOf(manifest.entries["events.csv"]!.digest)));
-    const answer = await fireIn(run, "hand-out", { ...AS_YUE, input: { samples: 400, truth: 5, notes: { $file: "notes.txt" }, events: { $file: "events.csv" } }, files });
+    const answer = await fireIn(run, "hand-out", { ...AS_ADA, input: { samples: 400, truth: 5, notes: { $file: "notes.txt" }, events: { $file: "events.csv" } }, files });
     expect(answer.firing?.outcome).toBe("delivered");
     const item = readRun(run).firings[1]!.items[0]!;
     // sha256 of "a first look\n", computed with sha256sum.
@@ -191,7 +191,7 @@ describe("supplied content", () => {
     });
     const read = readRunDirectory(run) as RunRead;
     expect(firingPage(pageContext(read, run), read.model.firings[1]!)).toContain(
-      "**Same content.** /events: supplied by person Yue; the same content as sim-a's events.csv (line 5),\nnot handed on by a hand-off (equal bytes).",
+      "**Same content.** /events: supplied by person Ada; the same content as sim-a's events.csv (line 5),\nnot handed on by a hand-off (equal bytes).",
     );
   });
 });
@@ -199,19 +199,19 @@ describe("supplied content", () => {
 describe("keys", () => {
   it("answer the same call from the journal, refuse another call under one key, and ignore the stated reason", async () => {
     const run = await opened();
-    await fireIn(run, "hand-out", { ...AS_YUE, input: { samples: 400, truth: 5 }, key: "hand-out" });
-    const first = await invokeIn(run, "sim-a", { ...AS_YUE, key: "sim-a", set: { samples: 800 } });
+    await fireIn(run, "hand-out", { ...AS_ADA, input: { samples: 400, truth: 5 }, key: "hand-out" });
+    const first = await invokeIn(run, "sim-a", { ...AS_ADA, key: "sim-a", set: { samples: 800 } });
     const before = journalOf(run);
-    const again = await invokeIn(run, "sim-a", { ...AS_YUE, key: "sim-a", set: { samples: 800 }, reason: "another reason" });
+    const again = await invokeIn(run, "sim-a", { ...AS_ADA, key: "sim-a", set: { samples: 800 }, reason: "another reason" });
     expect([again.reused, again.entries, again.invocation?.record]).toEqual([true, [], first.invocation?.record]);
-    expect((await fireIn(run, "hand-out", { ...AS_YUE, input: { samples: 400, truth: 5 }, key: "hand-out" })).reused).toBe(true);
-    expect(await refusal(invokeIn(run, "sim-a", { ...AS_YUE, key: "sim-a", set: { samples: 1600 } }))).toBe("UseRefused: --key sim-a names the use at journal line 4, which was another call: --set differs; use another key for another call");
-    expect(await refusal(fireIn(run, "hand-out", { ...AS_YUE, input: { samples: 800, truth: 5 }, key: "hand-out" }))).toBe("UseRefused: --key hand-out names the use at journal line 3, which was another call: --input differs; use another key for another call");
-    await invokeIn(run, "sim-b", AS_YUE);
-    await invokeIn(run, "sim-c", AS_YUE);
-    await fireIn(run, "keep-most-precise", { ...AS_YUE, key: "keep", without: ["sim-b"] });
-    expect(await refusal(fireIn(run, "keep-most-precise", { ...AS_YUE, key: "keep" }))).toBe("UseRefused: --key keep names the use at journal line 10, which was another call: --without differs; use another key for another call");
-    expect(await refusal(fireIn(run, "keep-most-precise", { ...AS_YUE, key: "keep", without: ["sim-b"], tails: { "sim-a": "best-of-three/sim-a" } }))).toBe("UseRefused: --key keep names the use at journal line 10, which was another call: --tail differs; use another key for another call");
+    expect((await fireIn(run, "hand-out", { ...AS_ADA, input: { samples: 400, truth: 5 }, key: "hand-out" })).reused).toBe(true);
+    expect(await refusal(invokeIn(run, "sim-a", { ...AS_ADA, key: "sim-a", set: { samples: 1600 } }))).toBe("UseRefused: --key sim-a names the use at journal line 4, which was another call: --set differs; use another key for another call");
+    expect(await refusal(fireIn(run, "hand-out", { ...AS_ADA, input: { samples: 800, truth: 5 }, key: "hand-out" }))).toBe("UseRefused: --key hand-out names the use at journal line 3, which was another call: --input differs; use another key for another call");
+    await invokeIn(run, "sim-b", AS_ADA);
+    await invokeIn(run, "sim-c", AS_ADA);
+    await fireIn(run, "keep-most-precise", { ...AS_ADA, key: "keep", without: ["sim-b"] });
+    expect(await refusal(fireIn(run, "keep-most-precise", { ...AS_ADA, key: "keep" }))).toBe("UseRefused: --key keep names the use at journal line 10, which was another call: --without differs; use another key for another call");
+    expect(await refusal(fireIn(run, "keep-most-precise", { ...AS_ADA, key: "keep", without: ["sim-b"], tails: { "sim-a": "best-of-three/sim-a" } }))).toBe("UseRefused: --key keep names the use at journal line 10, which was another call: --tail differs; use another key for another call");
     expect(journalOf(run).subarray(0, before.length).equals(before)).toBe(true);
     expect((await verifyRun(run)).findings).toEqual([]);
   });

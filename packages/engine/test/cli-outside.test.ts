@@ -14,9 +14,9 @@ afterAll(removeTempDirs);
 const schemas = join(import.meta.dirname, "../../spec/schemas");
 const schemaOf = (name: string) => JSON.parse(readFileSync(join(schemas, `${name}.schema.json`), "utf8"));
 const validator = createValidator();
-const ACTOR = JSON.stringify({ kind: "person", name: "Yue" });
+const ACTOR = JSON.stringify({ kind: "person", name: "Ada" });
 
-/** One command, from `cwd`, with Yue's actor: its exit code, stdout and stderr. */
+/** One command, from `cwd`, with Ada's actor: its exit code, stdout and stderr. */
 function pelagus(cwd: string, ...args: string[]): { status: number | null; out: string; err: string } {
   const ran = spawnSync("node", [cli, ...args], { cwd, encoding: "utf8", env: { ...process.env, PELAGUS_ACTOR: ACTOR } });
   return { status: ran.status, out: ran.stdout, err: ran.stderr };
@@ -97,7 +97,7 @@ describe("refusals at the command line: exit 2, nothing written", () => {
       [2, "", "refused: --set study.samples: the delivery has no field study holding an object\n"],
       [2, "", "refused: --set samples: give it as <name>=<value>\n"],
     ]);
-    const unstated = spawnSync("node", [cli, "invoke", run, "sim-a"], { cwd, encoding: "utf8", env: { ...process.env, PELAGUS_ACTOR: "Yue" } });
+    const unstated = spawnSync("node", [cli, "invoke", run, "sim-a"], { cwd, encoding: "utf8", env: { ...process.env, PELAGUS_ACTOR: "Ada" } });
     expect([unstated.status, unstated.stderr]).toEqual([2, expect.stringMatching(/^refused: PELAGUS_ACTOR is not JSON: /)]);
     expect(readFileSync(join(run, "journal.jsonl")).equals(before)).toBe(true);
   });

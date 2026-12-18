@@ -266,7 +266,7 @@ export function everyName(list: string[]): string {
 export const GIVEN_TO_THE_TEAM = "given";
 
 /**
- * Who asked, in a few words, as it stated itself: "person Yue", "agent
+ * Who asked, in a few words, as it stated itself: "person Ada", "agent
  * claude-code session 5f1e9c2a", "script orchestrate.py"; "not stated" for
  * a caller that said nothing, and "unknown" when its document is missing.
  */
@@ -299,7 +299,7 @@ export function actorNamed(actor: Actor | undefined): string {
 
 /**
  * Who asked, as a sentence names it, with what is stated said to be stated:
- * "person Yue (stated)"; for a script, the digest the engine took of its file
+ * "person Ada (stated)"; for a script, the digest the engine took of its file
  * and that only the asking is stated; "a caller that did not state who it
  * was"; "a caller whose record is missing from the store".
  */

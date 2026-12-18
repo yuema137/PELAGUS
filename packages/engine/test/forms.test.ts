@@ -63,7 +63,7 @@ describe("the answers and documents callers read", () => {
     const answer = {
       format: "pelagus-call/1",
       verb: "invoke",
-      run: "/home/user/study/runs/2026-12-17T03-10-00-000Z-a1b2",
+      run: "/work/study/runs/2026-12-17T03-10-00-000Z-a1b2",
       reused: false,
       entries: [3, 4],
       invocation: {
@@ -86,7 +86,7 @@ describe("the answers and documents callers read", () => {
     const answer = {
       format: "pelagus-call/1",
       verb: "fire",
-      run: "/home/user/study/runs/2026-12-17T03-10-00-000Z-a1b2",
+      run: "/work/study/runs/2026-12-17T03-10-00-000Z-a1b2",
       reused: false,
       entries: [2],
       firing: {
@@ -107,7 +107,7 @@ describe("the answers and documents callers read", () => {
   it("a status, as the design shows it after line 6", () => {
     const status = {
       format: "pelagus-status/1",
-      run: "/home/user/study/runs/2026-12-17T03-10-00-000Z-a1b2",
+      run: "/work/study/runs/2026-12-17T03-10-00-000Z-a1b2",
       state: "open",
       team: "best-of-three",
       invocations: [
@@ -159,9 +159,9 @@ describe("the answers and documents callers read", () => {
   });
 
   it("an actor document, as the design shows a program's; a statement is not one", () => {
-    const program = { format: "pelagus-actor/1", kind: "program", program: { path: "/home/user/study/examples/best-of-three/orchestrate.py", digest: digest("9e41") }, stated: {} };
+    const program = { format: "pelagus-actor/1", kind: "program", program: { path: "/work/study/examples/best-of-three/orchestrate.py", digest: digest("9e41") }, stated: {} };
     expect(check(Actor, program)).toEqual({ ok: true, errors: [] });
-    expect(check(Actor, { format: "pelagus-actor/1", kind: "person", name: "Yue", stated: {} }).ok).toBe(true);
-    expect(check(Actor, { kind: "person", name: "Yue" }).ok).toBe(false);
+    expect(check(Actor, { format: "pelagus-actor/1", kind: "person", name: "Ada", stated: {} }).ok).toBe(true);
+    expect(check(Actor, { kind: "person", name: "Ada" }).ok).toBe(false);
   });
 });
