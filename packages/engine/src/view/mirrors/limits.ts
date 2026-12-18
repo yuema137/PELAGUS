@@ -140,14 +140,18 @@ export function firstCause(model: RunModel, root: AttemptLines): string {
 /**
  * A hand-off kept under a definition the operator accepted when resuming:
  * the rule it ran under and the rule now, from the two stored documents the
- * mark names. `subject` says whether a run page (the result was chosen by it)
- * or its own page tells it.
+ * mark names. `subject` says whether a run page (the result was chosen by it),
+ * its own page, or a step of a trace tells it.
  */
-export function acceptedRule(model: RunModel, firing: Line<FiringEntry>, mark: EarlierDefinition, subject: "result" | "own"): Limit {
+export function acceptedRule(model: RunModel, firing: Line<FiringEntry>, mark: EarlierDefinition, subject: "result" | "own" | "step"): Limit {
   const name = nameIn(model, firing.entry);
   const control = model.entry(mark.control)?.line;
   const then = ruleOf(model, mark.old);
   const now = ruleOf(model, mark.new);
+  if (subject === "step") {
+    const sentence = then && now && then.summary !== now.summary ? `chosen by the earlier rule (${then.summary}); the definition now says ${now.summary}` : `made under an earlier definition${differs(then, now)}`;
+    return { full: `${sentence}; kept by the operator at line ${control}`, short: `kept by the operator at line ${control}` };
+  }
   const rules = then && now && then.summary !== now.summary ? `under the rule in force then: ${then.summary}. The definition now says: ${now.summary}.` : `under an earlier definition${differs(then, now)}.`;
   const kept = `When resuming at journal line ${control}, the operator accepted keeping ${subject === "result" ? "that" : "its"} choice.`;
   const lead = subject === "result" ? `The result was chosen by ${name} (journal line ${firing.line}) ${rules}` : `It ran ${rules}`;

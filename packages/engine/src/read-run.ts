@@ -11,7 +11,7 @@ import { ContentStore } from "./content/store.js";
 import { definitionOf, type HyperedgeDocument } from "./identity/documents.js";
 import { lockHeld } from "./journal/lock.js";
 import { definitionPath, interpret, notStarted, type RunModel } from "./journal/model.js";
-import { type BadFinalLine, readJournal } from "./journal/reader.js";
+import { type BadFinalLine, type JournalLine, readJournal } from "./journal/reader.js";
 import { createValidator, type SchemaValidator } from "./validate.js";
 
 export interface RunRead {
@@ -92,4 +92,9 @@ export function nameIn(model: RunModel, entry: Pick<InvocationStarted, "path" | 
 export function lastEntry(model: RunModel): { line: number; at: string } {
   const last = model.read.lines.at(-1)!;
   return { line: last.line, at: last.entry.at };
+}
+
+/** The entry at journal line `line`, if the journal has one. */
+export function entryAt(model: RunModel, line: number): JournalLine | undefined {
+  return Number.isInteger(line) && line >= 1 ? model.read.lines[line - 1] : undefined;
 }

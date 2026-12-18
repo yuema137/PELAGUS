@@ -574,7 +574,11 @@ describe("pages of runs that were resumed", () => {
   });
 
   it("run again after an edit, and kept after an edit: the lines that say so", () => {
-    const rerun = pages(RESUMED("rerun")).run;
+    const all = pages(RESUMED("rerun"));
+    expect(all.records.get("0009-invocation-best-of-three.sim-c")).toContain(
+      "**What came of it.** keep-most-precise admitted it but chose sim-a. Nothing was built on sim-c's\nwork.\n",
+    );
+    const rerun = all.run;
     expect(rerun).toContain(
       ["**Steps.** 4 node invocations: 3 finished, 1 failed (sim-b). 3 hand-offs, all handed on; 1 earlier", "hand-off no longer counts (run again)."].join("\n"),
     );
