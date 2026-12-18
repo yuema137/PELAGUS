@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "format",
+    "team",
+    "manifest",
+    "schedule",
+    "boundary",
+    "instances",
+    "hyperedges"
+  ],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "pelagus-describe/1"
+    },
+    "team": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+    },
+    "manifest": {
+      "type": "string"
+    },
+    "schedule": {
+      "type": "string",
+      "description": "The team's own schedule, in words, and whether it is used."
+    },
+    "boundary": {
+      "type": "object",
+      "required": [
+        "input",
+        "output"
+      ],
+      "properties": {
+        "input": {},
+        "output": {}
+      },
+      "additionalProperties": false
+    },
+    "instances": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "type": "object",
+          "required": [
+            "node",
+            "input",
+            "output",
+            "attempts",
+            "fed_by",
+            "takes_supplied_input"
+          ],
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+            },
+            "description": {
+              "type": "string"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "schema",
+                "required"
+              ],
+              "properties": {
+                "schema": {
+                  "description": "The schema as the manifest gives it: a path relative to it, or inline."
+                },
+                "required": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The fields the schema requires."
+                }
+              },
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "required": [
+                "schema",
+                "required"
+              ],
+              "properties": {
+                "schema": {
+                  "description": "The schema as the manifest gives it: a path relative to it, or inline."
+                },
+                "required": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The fields the schema requires."
+                }
+              },
+              "additionalProperties": false
+            },
+            "attempts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "fed_by": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "description": "The hand-offs that deliver to it."
+            },
+            "takes_supplied_input": {
+              "type": "boolean",
+              "description": "Whether a whole input may be supplied to it (--input): true when no hand-off feeds it, or when the run's policy allows it."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "hyperedges": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "type": "object",
+          "required": [
+            "from",
+            "to",
+            "rule"
+          ],
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "to": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rule": {
+              "type": "string",
+              "description": "Its rule, in words."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "description": "What a team offers a caller."
+}

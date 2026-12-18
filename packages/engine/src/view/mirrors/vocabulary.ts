@@ -191,6 +191,8 @@ export function headWords(status: HeadStatus): string {
 
 export function runStateWords(state: RunState): string {
   switch (state) {
+    case "open":
+      return "open: no command is working on it and it has not ended";
     case "running":
       return "in progress";
     case "interrupted":

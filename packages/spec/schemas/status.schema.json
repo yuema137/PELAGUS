@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "format",
+    "run",
+    "state",
+    "team",
+    "invocations",
+    "pending",
+    "ready",
+    "hyperedges",
+    "open_attempts"
+  ],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "pelagus-status/1"
+    },
+    "run": {
+      "type": "string",
+      "description": "The run directory, as an absolute path."
+    },
+    "state": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "type": "string",
+          "const": "succeeded"
+        },
+        {
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "type": "string",
+          "const": "interrupted"
+        }
+      ],
+      "description": "open: a run driven from outside that has not ended, with no command working on it and nothing left unfinished. running: an engine or a command holds it. interrupted: stopped from outside before it reached its own conclusion, or a command on it died; it keeps complete records. succeeded, failed: it ended. (halted is reserved for a run a node halts.)"
+    },
+    "team": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What a reader should know beyond the state."
+    },
+    "invocations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "state",
+          "attempts",
+          "line",
+          "by"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "succeeded"
+                  },
+                  {
+                    "type": "string",
+                    "const": "failed"
+                  },
+                  {
+                    "type": "string",
+                    "const": "refused"
+                  }
+                ]
+              },
+              {
+                "type": "string",
+                "const": "started"
+              }
+            ],
+            "description": "How its last attempt ended; started: it has not ended."
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Journal line of its last entry."
+          },
+          "by": {
+            "type": "string",
+            "description": "Who asked for it, in words; for a member of a team instance, that instance's caller."
+          },
+          "failure": {
+            "type": "string",
+            "description": "The failure's class."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pending": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "instance",
+          "firing",
+          "line"
+        ],
+        "properties": {
+          "instance": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "firing": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "sha256: followed by 64 lowercase hex digits."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "ready": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+      }
+    },
+    "hyperedges": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "type": "object",
+          "required": [
+            "fired"
+          ],
+          "properties": {
+            "fired": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waiting_for": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "open_attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "attempt",
+          "line"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "description": "How a run stands."
+}

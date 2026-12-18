@@ -23,8 +23,12 @@ export const Schedule = Type.Union(
       { kind: Type.Literal("sequence"), order: Type.Array(Identifier, { minItems: 1 }) },
       "Fire the hyperedges in the listed order; each must be ready when its turn comes.",
     ),
+    closed(
+      { kind: Type.Literal("none") },
+      "No scheduler of ours: the team is driven from outside (pelagus open), one use of a node or a hyperedge at a time. It cannot be run with pelagus run, nor be a member of another team.",
+    ),
   ],
-  { description: "a scheduler kind: graph or sequence" },
+  { description: "a scheduler kind: graph, sequence or none" },
 );
 export type Schedule = Static<typeof Schedule>;
 

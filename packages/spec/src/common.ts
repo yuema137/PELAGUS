@@ -59,9 +59,16 @@ export function keyedById<V extends TSchema>(value: V, description?: string) {
   return Type.Record(Identifier, value, { additionalProperties: false, ...(description ? { description } : {}) });
 }
 
+const DIGEST_PATTERN = "^sha256:[0-9a-f]{64}$";
+
 /** A content digest: `sha256:` and 64 lowercase hex digits. */
-export const Digest = Type.String({ pattern: "^sha256:[0-9a-f]{64}$", description: "sha256: followed by 64 lowercase hex digits." });
+export const Digest = Type.String({ pattern: DIGEST_PATTERN, description: "sha256: followed by 64 lowercase hex digits." });
 export type Digest = Static<typeof Digest>;
+
+/** A digest with what it is the digest of. */
+export function digestOf(description: string) {
+  return Type.String({ pattern: DIGEST_PATTERN, description: `${description} (sha256: followed by 64 lowercase hex digits)` });
+}
 
 /** A file name without a directory: no `/`, not `.` or `..`. */
 const FileName = Type.String({ pattern: "^(?!\\.\\.?$)[^/\\u0000]+$", description: "A file name, without a directory." });

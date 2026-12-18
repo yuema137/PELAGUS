@@ -91,7 +91,7 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
 /** A named path must be a definition path of this team whose definition changed, at one kind only. */
 function namedPathsProblem(paths: string[], changes: Change[], current: Definitions): string | undefined {
   for (const path of paths) {
-    if (/[#[\]]/.test(path)) return `--accept-changed ${path}: a definition path has no attempt or body segments`;
+    if (/[@#[\]]/.test(path)) return `--accept-changed ${path}: a definition path has no attempt or body segments`;
     const known = [current.nodes, current.hyperedges, current.teams].some((map) => Object.hasOwn(map, path));
     if (!known) return `--accept-changed ${path}: there is no such definition path in this team`;
     if (!changes.some((c) => c.path === path)) return `--accept-changed ${path}: ${path} did not change`;

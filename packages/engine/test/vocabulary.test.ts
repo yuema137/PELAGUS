@@ -29,7 +29,7 @@ describe("the vocabulary has words for every value the spec declares", () => {
   }
 
   it("throws for a value it does not know, rather than guessing", () => {
-    expect(() => words.runStateWords("open" as RunState)).toThrow('the vocabulary has no words for run state "open"');
+    expect(() => words.runStateWords("halted" as RunState)).toThrow('the vocabulary has no words for run state "halted"');
   });
 });
 

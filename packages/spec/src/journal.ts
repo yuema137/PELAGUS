@@ -17,21 +17,27 @@
  * in place of `<field>`.
  */
 import Type, { type Static, type TSchema } from "typebox";
-import { closed, ContentReference, Digest, FieldPath, Identifier, StoredValue } from "./common.js";
+import { closed, ContentReference, Digest, digestOf, FieldPath, Identifier, StoredValue } from "./common.js";
 import { Admission, Failure, FiringOutcome, HeadStatus, InvocationState, SourceState } from "./records.js";
 
 export const JOURNAL_FORMAT = "pelagus-journal/1";
 
 const Timestamp = Type.String({ format: "date-time" });
 
+/** One segment of an invocation path: an id, then `@n`, `#a` and `[b]`, each optional, in that order. */
+const SEGMENT = "[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?";
+
 /**
  * An invocation path: segments joined by `/`. The first is the root node's
- * id, each further one a node instance id. A member of a team's attempt a
- * (a >= 2) has `#a` on that team's segment. A leaf's attempt is never in the
- * path. (`[b]` after a loop team's segment is defined for loops, which no
- * engine of this format produces.)
+ * id, each further one a node instance id; a firing's path ends with the
+ * hyperedge id. On a segment, in this order: `@n` (n >= 2) for the n-th use
+ * of that instance or hyperedge in a run driven from outside (the first use
+ * has none); `#a` (a >= 2) on a team's segment for the members of its
+ * attempt a; `[b]` for the members of a loop team's body b (defined for
+ * loops, which no engine of this format produces). A leaf's attempt is never
+ * in the path.
  */
-const InvocationPath = Type.String({ pattern: "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$" });
+const InvocationPath = Type.String({ pattern: `^${SEGMENT}(/${SEGMENT})*$` });
 
 /** A definition path: a place in the team, with no attempt or body segments. */
 const DefinitionPath = Type.String({ pattern: "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$" });
@@ -46,6 +52,14 @@ function entry<K extends string, P extends Record<string, TSchema>>(kind: K, pro
 
 const Value = Type.Unknown({ description: "A JSON value written inline (its canonical encoding is at most 1024 bytes)." });
 
+/** Fields written by the commands that drive a run from outside; absent from every entry a team run writes. */
+const By = Type.Optional(digestOf("The actor document (pelagus-actor/1, in the store) of whoever asked for this from outside, as it stated itself; never checked. Absent: not asked for from outside"));
+const StatedReason = Type.Optional(
+  Type.String({ maxLength: 2048, description: "The reason the caller stated for asking (--reason), in its own words, at most 2048 characters; recorded, never checked. Not a firing's own reason for its outcome (reason)." }),
+);
+const Key = Type.Optional(Type.String({ minLength: 1, maxLength: 256, description: "The caller's own name for this use (--key): a later call with the same key and the same call is answered from the journal." }));
+const Call = Type.Optional(digestOf("The call's identity (format pelagus-call-identity/1): the verb, the target and the arguments that decide what is used; two calls with one key have the same call"));
+
 // ---------------------------------------------------------------- run_started
 
 /** Identity lock: what a resume compares, the definition digests, and what is only recorded. */
@@ -53,7 +67,10 @@ export const IdentityLock = closed({
   compared: closed(
     {
       context: Type.Null({ description: "Digest of the bound context; null: this team binds none." }),
-      schedule: Type.Literal("serial", { description: "Scheduling mode." }),
+      schedule: Type.Union([Type.Literal("serial"), Type.Literal("outside")], {
+        description:
+          "Scheduling mode. serial: a scheduler of ours drives the run, one step at a time. outside: the run is driven from outside (pelagus open), one use at a time; the team's own schedule is recorded in its definitions and not used.",
+      }),
       seed: Type.Null({ description: "Run seed; null: none." }),
       retention: closed({}, "Declared retention switches; none yet."),
     },
@@ -98,6 +115,17 @@ export const RunStarted = entry(
       },
       "Every definition digest, so a resume can tell which changed.",
     ),
+    supply: Type.Optional(
+      closed(
+        {
+          fed: Type.Boolean({
+            description: "Whether a whole input may be supplied to a node instance that a hyperedge feeds. false: such an instance takes its input only from a delivery (one field of which may be set by the caller).",
+          }),
+        },
+        "The supply policy of a run driven from outside, recorded when it is opened; every command, verify and the pages read it from here. Absent (every team run, and every journal written before this field): no supply policy applies, and verify makes no policy check.",
+      ),
+    ),
+    by: By,
   },
   "The first entry: the run, its identity lock and its definitions.",
 );
@@ -117,6 +145,15 @@ export const InvocationStarted = entry(
     work: Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "Work directory, relative to the run directory; null when nothing was started." }),
     input: Type.Optional(Value),
     input_stored: Type.Optional(StoredValue),
+    set: Type.Optional(
+      Type.Record(FieldPath, Type.Unknown(), {
+        description: "Fields of the delivery replaced by the caller when it was taken up (--set): dotted path to value. The input is the delivery with these fields replaced; every other field is the delivery's.",
+      }),
+    ),
+    by: By,
+    stated_reason: StatedReason,
+    key: Key,
+    call: Call,
   },
   "An attempt begins. Written before anything of the attempt runs.",
 );
@@ -210,6 +247,10 @@ export const FiringEntry = entry(
     deliveries: Type.Array(JournalDelivery),
     outcome: FiringOutcome,
     reason: Type.Optional(Type.String()),
+    by: By,
+    stated_reason: StatedReason,
+    key: Key,
+    call: Call,
   },
   "One firing of a hyperedge, committed once, whatever its outcome.",
 );
@@ -219,8 +260,8 @@ export type FiringEntry = Static<typeof FiringEntry>;
 
 export const RunEnded = entry(
   "run_ended",
-  { state: Type.Union([Type.Literal("succeeded"), Type.Literal("failed")]) },
-  "The run reached its own conclusion. Never written for a run that was stopped from outside.",
+  { state: Type.Union([Type.Literal("succeeded"), Type.Literal("failed")]), by: By, stated_reason: StatedReason },
+  "The run reached its own conclusion (for a run driven from outside, a caller ended it). Never written for a run that was stopped from outside.",
 );
 export type RunEnded = Static<typeof RunEnded>;
 
@@ -243,8 +284,9 @@ export const Control = entry(
     notes: Type.Array(Type.String()),
     rerun_changed: Type.Boolean({ description: "Exactly whether rerun is not empty." }),
     assume_stopped: Type.Boolean(),
+    by: By,
   },
-  "An operator request. Written by resume, one per resume; the run model applies it.",
+  "An operator request. Written by resume, one per resume, and by a command on a run driven from outside that first had to take the run up after a command died; the run model applies it.",
 );
 export type Control = Static<typeof Control>;
 

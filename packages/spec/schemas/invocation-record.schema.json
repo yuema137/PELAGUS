@@ -10,7 +10,6 @@
     "definition",
     "attempt",
     "idempotency_key",
-    "input",
     "state",
     "evidence",
     "files",
@@ -55,7 +54,23 @@
       "type": "string",
       "description": "The same for every attempt of the same work: firing, path and node definition."
     },
-    "input": {},
+    "input": {
+      "description": "What the attempt was given. Absent: it was given no input of its own (the root of a run driven from outside, whose boundary values arrive with each hand-off from the team's input)."
+    },
+    "set": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {}
+      },
+      "description": "Fields of the delivery the caller set when taking it up: dotted path to value."
+    },
+    "by": {
+      "description": "Who asked for it from outside: the actor document (pelagus-actor/1), as it stated itself."
+    },
+    "stated_reason": {
+      "type": "string",
+      "description": "The reason the caller stated, in its own words."
+    },
     "state": {
       "anyOf": [
         {

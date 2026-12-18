@@ -114,6 +114,7 @@ describe("the resume rule", () => {
     expect(decide(model, keep, { acceptChanged: [KEEP] })).toEqual({ ...nothing, changed: { [KEEP]: [d.hyperedge, N1] }, notes: [`--accept-changed was not needed for ${KEEP}: nothing finished was produced under its earlier definition`] });
     expect(decide(model, keep, { acceptChanged: ["best-of-three/sim-a"] }).refusal).toBe("resume refused: --accept-changed best-of-three/sim-a: best-of-three/sim-a did not change");
     expect(decide(model, keep, { acceptChanged: ["best-of-three#2/sim-a"] }).refusal).toBe("resume refused: --accept-changed best-of-three#2/sim-a: a definition path has no attempt or body segments");
+    expect(decide(model, keep, { acceptChanged: ["best-of-three/sim-a@2"] }).refusal).toBe("resume refused: --accept-changed best-of-three/sim-a@2: a definition path has no attempt or body segments");
     expect(decide(model, keep, { acceptChanged: ["best-of-three/sim-z"] }).refusal).toBe("resume refused: --accept-changed best-of-three/sim-z: there is no such definition path in this team");
   });
 

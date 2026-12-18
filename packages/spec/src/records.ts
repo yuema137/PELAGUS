@@ -64,7 +64,15 @@ export const InvocationRecord = closed({
   attempt: Type.Integer({ minimum: 1 }),
   firing: Type.Optional(Type.String({ description: "Id of the firing record whose delivery caused this invocation." })),
   idempotency_key: Type.String({ description: "The same for every attempt of the same work: firing, path and node definition." }),
-  input: Type.Unknown(),
+  input: Type.Optional(
+    Type.Unknown({
+      description:
+        "What the attempt was given. Absent: it was given no input of its own (the root of a run driven from outside, whose boundary values arrive with each hand-off from the team's input).",
+    }),
+  ),
+  set: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "Fields of the delivery the caller set when taking it up: dotted path to value." })),
+  by: Type.Optional(Type.Unknown({ description: "Who asked for it from outside: the actor document (pelagus-actor/1), as it stated itself." })),
+  stated_reason: Type.Optional(Type.String({ description: "The reason the caller stated, in its own words." })),
   state: InvocationState,
   output: Type.Optional(Type.Unknown()),
   failure: Type.Optional(Failure),
@@ -172,6 +180,8 @@ export const FiringRecord = closed({
   deliveries: Type.Array(Delivery),
   outcome: FiringOutcome,
   reason: Type.Optional(Type.String()),
+  by: Type.Optional(Type.Unknown({ description: "Who asked for it from outside: the actor document (pelagus-actor/1), as it stated itself." })),
+  stated_reason: Type.Optional(Type.String({ description: "The reason the caller stated, in its own words." })),
   startedAt: Timestamp,
   endedAt: Timestamp,
   produced_under_earlier_definition: Type.Optional(EarlierDefinition),
@@ -179,14 +189,22 @@ export const FiringRecord = closed({
 });
 export type FiringRecord = Static<typeof FiringRecord>;
 
+/** A run's state, as a record and a status give it. */
+export const RunStatus = Type.Union(
+  [Type.Literal("open"), Type.Literal("running"), Type.Literal("succeeded"), Type.Literal("failed"), Type.Literal("interrupted")],
+  {
+    description:
+      "open: a run driven from outside that has not ended, with no command working on it and nothing left unfinished. running: an engine or a command holds it. interrupted: stopped from outside before it reached its own conclusion, or a command on it died; it keeps complete records. succeeded, failed: it ended. (halted is reserved for a run a node halts.)",
+  },
+);
+export type RunStatus = Static<typeof RunStatus>;
+
 /** The record of one run of a node. */
 export const RunRecord = closed({
   id: Type.String(),
   node: Type.String(),
   manifest: Type.String(),
-  status: Type.Union([Type.Literal("running"), Type.Literal("succeeded"), Type.Literal("failed"), Type.Literal("interrupted")], {
-    description: "interrupted: stopped from outside before it reached its own conclusion; it keeps complete records. (halted is reserved for a run a node halts.)",
-  }),
+  status: RunStatus,
   startedAt: Timestamp,
   endedAt: Type.Optional(Timestamp),
   output: Type.Optional(Type.String({ description: "Id of the invocation record of the node that was run." })),

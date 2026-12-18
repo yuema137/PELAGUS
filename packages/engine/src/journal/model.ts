@@ -15,7 +15,7 @@
  * the journal, left out of every outcome) and the entries kept under a
  * definition the operator accepted (marked).
  */
-import type { Control, EarlierDefinition, FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted, StoredValue } from "@pelagus/spec";
+import type { Control, EarlierDefinition, FiringEntry, InvocationEnded, InvocationStarted, JournalEntry, RunStarted, RunStatus, StoredValue } from "@pelagus/spec";
 import type { ContentStore } from "../content/store.js";
 import type { Definitions } from "../identity/documents.js";
 import type { DefinitionKind } from "../identity/lock.js";
@@ -25,7 +25,8 @@ import { ControlFold, type DefinitionUse } from "./control.js";
 import { JournalError, type JournalLine, type JournalRead } from "./reader.js";
 import { valueOf, withResolvedValue } from "./values.js";
 
-export type RunState = "running" | "interrupted" | "succeeded" | "failed";
+/** A run's state: the spec's run status (`open` only for a run driven from outside). */
+export type RunState = RunStatus;
 
 /** One attempt of one invocation: its start and, once it ended, its end. */
 export interface AttemptLines {
