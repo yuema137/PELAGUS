@@ -33,7 +33,7 @@ const USAGE = [
   "usage: pelagus run <manifest.yaml> [--input <input.json>] [--runs <dir>]",
   "       pelagus review <manifest.yaml>",
   "       pelagus view <run directory>",
-  "       pelagus verify <run directory>",
+  "       pelagus verify <run directory> [--json]",
   "       pelagus resume <run directory> [--manifest <manifest.yaml>] [--rerun-changed] [--accept-changed <definition path>]... [--assume-stopped]",
   "       pelagus show <run directory> [<target>] [--attempt <n> | --line <n>]",
   "       pelagus trace <run directory> <target> [--attempt <n> | --line <n>] [--forward] [--depth <n>] [--json]",
@@ -85,7 +85,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (target && command === "review") return review(target, (line) => console.log(line));
   if (target && command === "view") return view(target);
-  if (target && command === "verify") return verify(target);
+  if (target && command === "verify") return verify(target, values.json === true);
   if (target && command === "run") return run(target, values.input, values.runs!);
   const print = { out: (text: string) => process.stdout.write(text), err: (line: string) => console.error(line) };
   if (target && (command === "show" || command === "trace")) return inspect(command, target, what, values, { ...print, usage: USAGE });
@@ -155,18 +155,20 @@ function view(runDir: string): number {
   }
 }
 
-/** Checks a run offline; exit 0 with no finding, 1 with findings. */
-async function verify(runDir: string): Promise<number> {
+/** Checks a run offline; exit 0 with no finding, 1 with findings; with `json`, one `pelagus-verify/1` object (or a refusal). */
+async function verify(runDir: string, json: boolean): Promise<number> {
   try {
     const { findings, information } = await verifyRun(resolve(runDir));
-    console.log(`verify ${resolve(runDir)}: ${findings.length === 0 ? "no findings" : `${findings.length} finding(s)`}`);
-    for (const finding of findings) console.log(`finding: ${finding}`);
-    for (const line of information) console.log(`information: ${line}`);
+    if (json) process.stdout.write(`${JSON.stringify({ format: "pelagus-verify/1", run: resolve(runDir), findings, information }, null, 2)}\n`);
+    else {
+      console.log(`verify ${resolve(runDir)}: ${findings.length === 0 ? "no findings" : `${findings.length} finding(s)`}`);
+      for (const finding of findings) console.log(`finding: ${finding}`);
+      for (const line of information) console.log(`information: ${line}`);
+    }
     return findings.length === 0 ? 0 : 1;
   } catch (err) {
     if (!(err instanceof JournalError)) throw err;
-    console.error(`journal error: ${err.message}`);
-    return 2;
+    return refused(err, { err: (line) => console.error(line) }, false, json ? { command: "verify", out: (text) => process.stdout.write(text) } : undefined);
   }
 }
 

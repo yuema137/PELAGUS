@@ -289,8 +289,13 @@ continue this one".
 
 Every command prints, with `--json`, one object: `call-result.schema.json`
 (`pelagus-call/1`) for `open`, `invoke`, `fire` and `end`;
-`status.schema.json` (`pelagus-status/1`); `describe.schema.json`
-(`pelagus-describe/1`); and, when it refuses or the run is busy,
+`status.schema.json` (`pelagus-status/1`: each use with who asked, in words
+and as the actor document); `describe.schema.json` (`pelagus-describe/1`:
+the team manifest's absolute path, every schema as a path relative to its
+directory or inline, each instance's node manifest, `schedule` as `{ kind,
+used }`, and each hyperedge's canonical definition, with what `distribute`
+adds for each head); `pelagus verify --json` prints `verify.schema.json`
+(`pelagus-verify/1`); and, when a command refuses or the run is busy,
 `refusal.schema.json` (`pelagus-refusal/1`: `command`, `busy`, `reason`, and
 `line` or `recovered` when the command wrote a closing entry or a recovery
 first). Exit codes: 0 done; 1 done and recorded, did not

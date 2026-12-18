@@ -382,9 +382,12 @@ nothing of the step asked for was written (if the command first had to
 recover the run after another command died, it says so on the line before,
 and that recovery stands); 75: another command holds the run. Every command
 takes `--json` and then prints one JSON object (the forms `call-result`,
-`status`, `describe` and, for a refusal, `refusal` in
+`status`, `describe`, `verify` and, for a refusal, `refusal` in
 [`@pelagus/spec`](../spec)), which names the entries it wrote, the page, and
-what is waiting or ready next.
+what is waiting or ready next. An agent that knows nothing of a team can
+work from `describe --json` (each node's schemas as files it can read, each
+hand-off's stages as data) and `status --json` (what waits, what is ready)
+alone.
 
 **What you may give.** A node a hand-off feeds takes its input from that
 hand-off's delivery; a made-up whole input is refused:

@@ -6,6 +6,7 @@
  */
 import Type, { type Static } from "typebox";
 import { closed, Digest, digestOf, Identifier } from "./common.js";
+import { CanonicalHyperedge } from "./hyperedge.js";
 import { Failure, FiringOutcome, HeadStatus, InvocationState, RunStatus } from "./records.js";
 
 const Stated = Type.Object({}, { additionalProperties: true, description: "Anything else the caller says about itself: recorded, not interpreted." });
@@ -122,6 +123,7 @@ export const Status = closed(
         attempts: Type.Integer({ minimum: 1 }),
         line: Type.Integer({ minimum: 1, description: "Journal line of its last entry." }),
         by: Type.String({ description: "Who asked for it, in words; for a member of a team instance, that instance's caller." }),
+        actor: Type.Union([Actor, Type.Null()], { description: "Who asked for it, as the actor document it stated (pelagus-actor/1); null when that document is missing from the store." }),
         failure: Type.Optional(Type.String({ description: "The failure's class." })),
       }),
     ),
@@ -135,7 +137,7 @@ export const Status = closed(
 export type Status = Static<typeof Status>;
 
 const Side = closed({
-  schema: Type.Unknown({ description: "The schema as the manifest gives it: a path relative to it, or inline." }),
+  schema: Type.Unknown({ description: "The schema: a path relative to the directory of the team's manifest (`manifest`), or the schema itself when the manifest gives it inline." }),
   required: Type.Array(Type.String(), { description: "The fields the schema requires." }),
 });
 
@@ -144,13 +146,20 @@ export const Describe = closed(
   {
     format: Type.Literal("pelagus-describe/1"),
     team: Identifier,
-    manifest: Type.String(),
-    schedule: Type.String({ description: "The team's own schedule, in words, and whether it is used." }),
-    boundary: closed({ input: Type.Unknown(), output: Type.Unknown() }),
+    manifest: Type.String({ description: "The team's manifest, as an absolute path; every schema path below is relative to its directory." }),
+    schedule: closed(
+      {
+        kind: Type.Union([Type.Literal("graph"), Type.Literal("sequence"), Type.Literal("none")]),
+        used: Type.Boolean({ description: "Whether the team's own scheduler drives a run: false for a run driven from outside, which this describes." }),
+      },
+      "The team's own schedule.",
+    ),
+    boundary: closed({ input: Side, output: Side }),
     instances: Type.Record(
       Identifier,
       closed({
         node: Identifier,
+        manifest: Type.String({ description: "The node's manifest, relative to the directory of the team's manifest." }),
         description: Type.Optional(Type.String()),
         input: Side,
         output: Side,
@@ -159,7 +168,16 @@ export const Describe = closed(
         takes_supplied_input: Type.Boolean({ description: "Whether a whole input may be supplied to it (--input): true when no hand-off feeds it, or when the run's policy allows it." }),
       }),
     ),
-    hyperedges: Type.Record(Identifier, closed({ from: Type.Array(Type.String()), to: Type.Array(Type.String()), rule: Type.String({ description: "Its rule, in words." }) })),
+    hyperedges: Type.Record(
+      Identifier,
+      closed({
+        from: Type.Array(Type.String()),
+        to: Type.Array(Type.String()),
+        rule: Type.String({ description: "Its rule, in words." }),
+        // The hyperedge in canonical form: its endpoints, and each stage (when, admit, combine, select, distribute, with what distribute adds for each head) as data.
+        definition: CanonicalHyperedge,
+      }),
+    ),
   },
   "What a team offers a caller.",
 );
@@ -180,4 +198,16 @@ export const Refusal = closed(
   "Nothing of the use asked for was written; a closing entry or a recovery made first is reported.",
 );
 export type Refusal = Static<typeof Refusal>;
+
+/** What `pelagus verify --json` answers. */
+export const VerifyResult = closed(
+  {
+    format: Type.Literal("pelagus-verify/1"),
+    run: Type.String({ description: "The run directory, as an absolute path." }),
+    findings: Type.Array(Type.String(), { description: "What does not hold; none for a run that verifies." }),
+    information: Type.Array(Type.String(), { description: "What a reader should know, which is not a finding." }),
+  },
+  "The offline check of a run.",
+);
+export type VerifyResult = Static<typeof VerifyResult>;
 

@@ -65,14 +65,20 @@ function invocationStatus(model: RunModel, path: string, all: AttemptLines[]): S
     attempts: all.length,
     line: (last.ended ?? last.started).line,
     by: askedBy(model, last),
+    actor: askingActor(model, last),
     ...(ended?.failure ? { failure: ended.failure.class } : {}),
   };
 }
 
 /** Who asked for an attempt, in words: its own `by`, or for a member of a team instance that instance's caller. */
 export function askedBy(model: RunModel, attempt: AttemptLines): string {
+  return actorNamed(askingActor(model, attempt) ?? undefined);
+}
+
+/** Who asked for an attempt, as its actor document: its own `by`, or that of the team instance it is a member of; null when the document is missing from the store. */
+function askingActor(model: RunModel, attempt: AttemptLines): Actor | null {
   for (let a: AttemptLines | undefined = attempt; a; a = a.started.entry.parent ? model.attempts.get(a.started.entry.parent) : undefined) {
-    if (a.started.entry.by) return actorNamed(storedJson(model, a.started.entry.by) as Actor | undefined);
+    if (a.started.entry.by) return (storedJson(model, a.started.entry.by) as Actor | undefined) ?? null;
   }
-  return actorNamed({ format: "pelagus-actor/1", kind: "unknown", stated: {} });
+  return { format: "pelagus-actor/1", kind: "unknown", stated: {} };
 }

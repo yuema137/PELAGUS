@@ -9,7 +9,7 @@
 import { CanonicalHyperedge, Hyperedge } from "./hyperedge.js";
 import { JournalEntry } from "./journal.js";
 import { NodeDefinition } from "./node.js";
-import { Actor, CallResult, Describe, Refusal, Status } from "./orchestrate.js";
+import { Actor, CallResult, Describe, Refusal, Status, VerifyResult } from "./orchestrate.js";
 import {
   CombineProgramOutput,
   DistributeProgramOutput,
@@ -48,4 +48,5 @@ export const schemas = {
   status: Status,
   describe: Describe,
   refusal: Refusal,
+  verify: VerifyResult,
 } as const;

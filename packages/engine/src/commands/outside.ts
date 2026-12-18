@@ -198,5 +198,6 @@ function describeLines(d: Describe): string[] {
     return `  ${id}: node ${i.node}; ${fed}; ${i.takes_supplied_input ? "takes a whole supplied input" : "takes its input from a delivery"}`;
   });
   const hyperedges = Object.entries(d.hyperedges).map(([id, h]) => `  ${id}: from ${h.from.join(", ")} to ${h.to.join(", ")}; ${h.rule}`);
-  return [`${d.team}: schedule ${d.schedule}`, "instances:", ...instances, "hand-offs:", ...hyperedges];
+  const schedule = d.schedule.kind === "none" ? "none (driven from outside)" : `${d.schedule.kind} (not used when opened from outside)`;
+  return [`${d.team}: schedule ${schedule}`, "instances:", ...instances, "hand-offs:", ...hyperedges];
 }

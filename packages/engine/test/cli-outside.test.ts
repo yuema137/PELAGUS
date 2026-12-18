@@ -7,7 +7,7 @@ import { verifyRun } from "../src/verify/index.js";
 import { createValidator } from "../src/validate.js";
 import { numbers, readRun, removeTempDirs, tempDir, waitFor, writeFiles } from "./fixtures.js";
 import { killedUse } from "./outside-fixtures.js";
-import { cli, counting, exampleTeam, settled } from "./resume-fixtures.js";
+import { cli, counting, exampleTeam, SUMMARY, settled } from "./resume-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -199,5 +199,60 @@ describe("resume on a run driven from outside (real processes)", () => {
     expect(commands).toEqual([`fire ${run} keep-most-precise`, `status ${run}`, `end ${run} --failed "<why>"`]);
     const ran = commands.map((c) => spawnSync("/bin/sh", ["-c", `node ${cli} ${c}`], { cwd: tempDir("pelagus-elsewhere-"), encoding: "utf8", env: { ...process.env, PELAGUS_ACTOR: ACTOR } }).status);
     expect(ran).toEqual([0, 0, 1]);
+  });
+});
+
+describe("an agent that knows nothing of the team but what describe and status say (real processes)", () => {
+  it("drives best-of-three to a verified end, choosing every command from their JSON", () => {
+    const json = (...args: string[]) => {
+      const answer = pelagus(cwd, ...args, "--json");
+      return { status: answer.status, value: JSON.parse(answer.out) };
+    };
+    const described = json("describe", exampleTeam).value;
+    expect(validator.check(schemaOf("describe"), described)).toEqual({ ok: true, errors: [] });
+    expect(described.schedule).toEqual({ kind: "graph", used: false });
+    // Every schema it names can be read from what it printed.
+    const teamDir = described.manifest.slice(0, described.manifest.lastIndexOf("/"));
+    const schemaFiles = [described.boundary.input, described.boundary.output, ...Object.values(described.instances).flatMap((i: any) => [i.input, i.output])].map((s: any) => join(teamDir, s.schema));
+    expect(schemaFiles.every((f) => existsSync(f))).toBe(true);
+    expect(Object.values(described.instances).every((i: any) => existsSync(join(teamDir, i.manifest)))).toBe(true);
+    // The task's own data: a study the boundary's input schema requires.
+    const study = { samples: 400, truth: 5.0 };
+    expect(Object.keys(study).sort()).toEqual([...described.boundary.input.required].sort());
+    const fromInput = Object.entries(described.hyperedges).filter(([, h]: any) => h.from.includes("input")).map(([id]) => id);
+    const toOutput = Object.entries(described.hyperedges).filter(([, h]: any) => h.to.includes("output")).map(([id]) => id);
+    expect(described.hyperedges["hand-out"].definition.distribute.with["sim-b"]).toEqual({ seed: 2, resolution: 0.5, inject_fault: true });
+    writeFileSync(join(cwd, "agent-study.json"), JSON.stringify(study));
+
+    const run = json("open", exampleTeam, "--runs", join(cwd, "runs")).value.run as string;
+    const steps: string[] = [];
+    for (let step = 0; step < 20; step++) {
+      const status = json("status", run).value;
+      expect(validator.check(schemaOf("status"), status)).toEqual({ ok: true, errors: [] });
+      if (toOutput.some((id) => status.hyperedges[id].fired > 0)) break;
+      const args = status.pending.length > 0
+        ? ["invoke", run, status.pending[0].instance, "--delivery", String(status.pending[0].line)]
+        : status.ready.length > 0
+          ? ["fire", run, status.ready[0]]
+          : ["fire", run, fromInput.find((id) => status.hyperedges[id].fired === 0)!, "--input", "agent-study.json"];
+      const answer = json(...args);
+      expect([0, 1]).toContain(answer.status);
+      steps.push(args.filter((a) => a !== run).join(" "));
+    }
+    expect(steps).toEqual([
+      "fire hand-out --input agent-study.json",
+      "invoke sim-a --delivery 3",
+      "invoke sim-b --delivery 3",
+      "invoke sim-c --delivery 3",
+      "fire keep-most-precise",
+      "invoke summarize --delivery 10",
+      "fire hand-back",
+    ]);
+    expect(json("end", run).status).toBe(0);
+    const verified = json("verify", run).value;
+    expect(validator.check(schemaOf("verify"), verified)).toEqual({ ok: true, errors: [] });
+    expect([verified.findings, readRun(run).invocations.find((i) => i.path === "best-of-three")!.output]).toEqual([[], SUMMARY]);
+    const last = json("status", run).value.invocations.at(-1);
+    expect([last.by, last.actor]).toEqual(["person Ada", { format: "pelagus-actor/1", kind: "person", name: "Ada", stated: {} }]);
   });
 });

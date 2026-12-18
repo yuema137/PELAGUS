@@ -104,6 +104,8 @@ describe("the answers and documents callers read", () => {
     expect(check(CallResult, answer)).toEqual({ ok: true, errors: [] });
   });
 
+  const AGENT = { format: "pelagus-actor/1", kind: "agent", harness: "claude-code", session: "5f1e9c2a", stated: {} };
+
   it("a status, as the design shows it after line 6", () => {
     const status = {
       format: "pelagus-status/1",
@@ -111,8 +113,8 @@ describe("the answers and documents callers read", () => {
       state: "open",
       team: "best-of-three",
       invocations: [
-        { path: "best-of-three/sim-a", state: "succeeded", attempts: 1, line: 4, by: "agent claude-code session 5f1e9c2a" },
-        { path: "best-of-three/sim-b", state: "failed", attempts: 1, line: 6, failure: "output_invalid", by: "agent claude-code session 5f1e9c2a" },
+        { path: "best-of-three/sim-a", state: "succeeded", attempts: 1, line: 4, by: "agent claude-code session 5f1e9c2a", actor: AGENT },
+        { path: "best-of-three/sim-b", state: "failed", attempts: 1, line: 6, failure: "output_invalid", by: "agent claude-code session 5f1e9c2a", actor: AGENT },
       ],
       pending: [{ instance: "sim-c", firing: digest("6a1d"), line: 2 }],
       ready: [],
@@ -122,17 +124,18 @@ describe("the answers and documents callers read", () => {
     expect(check(Status, status)).toEqual({ ok: true, errors: [] });
   });
 
-  it("a description of a team, as the design shows two of its instances and two of its hand-offs", () => {
+  it("a description of a team: two of its instances and one of its hand-offs", () => {
     const side = (schema: string, required: string[]) => ({ schema, required });
     const description = {
       format: "pelagus-describe/1",
       team: "best-of-three",
-      manifest: "examples/best-of-three/team.yaml",
-      schedule: "graph (not used when opened from outside)",
-      boundary: { input: "schemas/study.json", output: "schemas/summary.json" },
+      manifest: "/work/study/examples/best-of-three/team.yaml",
+      schedule: { kind: "graph", used: false },
+      boundary: { input: side("schemas/study.json", ["samples", "truth"]), output: side("schemas/summary.json", ["estimate", "uncertainty", "seed", "resolution", "text"]) },
       instances: {
         "sim-a": {
           node: "simulate",
+          manifest: "nodes/simulate.yaml",
           description: "Draw toy events around a true value with a given resolution and estimate that value.",
           input: side("schemas/simulation-request.json", ["samples", "truth", "seed", "resolution"]),
           output: side("schemas/simulation-result.json", ["seed", "resolution", "estimate", "uncertainty"]),
@@ -142,6 +145,7 @@ describe("the answers and documents callers read", () => {
         },
         summarize: {
           node: "summarize",
+          manifest: "nodes/summarize.yaml",
           description: "Turn the chosen simulation result into a short summary.",
           input: side("schemas/simulation-result.json", ["seed", "resolution", "estimate", "uncertainty"]),
           output: side("schemas/summary.json", ["estimate", "uncertainty", "seed", "resolution", "text"]),
@@ -151,8 +155,21 @@ describe("the answers and documents callers read", () => {
         },
       },
       hyperedges: {
-        "hand-out": { from: ["input"], to: ["sim-a", "sim-b", "sim-c"], rule: "Gives the same value to each head, with that head's own additions." },
-        "keep-most-precise": { from: ["sim-a", "sim-b", "sim-c"], to: ["summarize"], rule: "Needs at least one source that succeeded; ranks by uncertainty, smaller first; keeps 1." },
+        "hand-out": {
+          from: ["input"],
+          to: ["sim-a", "sim-b", "sim-c"],
+          rule: "everything handed on as it was",
+          definition: {
+            id: "hand-out",
+            from: [{ instance: "input", optional: false }],
+            to: ["sim-a", "sim-b", "sim-c"].map((instance) => ({ instance, optional: false })),
+            when: { ready: "all" },
+            admit: { accepts: "none", predicates: [], validators: [], require: "all" },
+            combine: { kind: "pass" },
+            select: { kind: "all" },
+            distribute: { kind: "replicate", with: { "sim-a": { seed: 1, resolution: 2 }, "sim-b": { seed: 2, resolution: 0.5, inject_fault: true }, "sim-c": { seed: 3, resolution: 1 } } },
+          },
+        },
       },
     };
     expect(check(Describe, description)).toEqual({ ok: true, errors: [] });
