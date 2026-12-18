@@ -22,6 +22,10 @@
       "anyOf": [
         {
           "type": "string",
+          "const": "open"
+        },
+        {
+          "type": "string",
           "const": "running"
         },
         {
@@ -37,7 +41,7 @@
           "const": "interrupted"
         }
       ],
-      "description": "interrupted: stopped from outside before it reached its own conclusion; it keeps complete records. (halted is reserved for a run a node halts.)"
+      "description": "open: a run driven from outside that has not ended, with no command working on it and nothing left unfinished. running: an engine or a command holds it. interrupted: stopped from outside before it reached its own conclusion, or a command on it died; it keeps complete records. succeeded, failed: it ended. (halted is reserved for a run a node halts.)"
     },
     "startedAt": {
       "type": "string",

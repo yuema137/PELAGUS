@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "format",
+    "run",
+    "findings",
+    "information"
+  ],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "pelagus-verify/1"
+    },
+    "run": {
+      "type": "string",
+      "description": "The run directory, as an absolute path."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What does not hold; none for a run that verifies."
+    },
+    "information": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What a reader should know, which is not a finding."
+    }
+  },
+  "additionalProperties": false,
+  "description": "The offline check of a run."
+}

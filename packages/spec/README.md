@@ -79,6 +79,33 @@ A team is a node whose driver is its members and the hyperedges between them.
 It has succeeded when something reached its `output`. A member may be given
 more than one attempt (`attempts: 3`). Fields: [Team](REFERENCE.md#team).
 
+A team with `schedule: { kind: none }` is a set of capabilities you drive
+yourself: its nodes and hand-offs are declared and checked as in any team,
+and a person, a script or an agent decides each step (`pelagus open`, then
+`pelagus invoke` and `pelagus fire`, one use per command), every one recorded
+in the run's journal with who asked for it:
+
+```yaml
+driver:
+  kind: team
+  schedule: { kind: none }
+  nodes:
+    implement: { use: nodes/implement.yaml }
+    check: { use: nodes/check.yaml }
+  hyperedges:
+    first-try: { from: input, to: implement }
+    check-it: { from: implement, to: check }
+    repair:
+      from: [{ instance: implement, role: attempt }, { instance: check, role: verdict }]
+      to: implement
+      combine: { kind: map, fields: { previous: attempt, feedback: verdict } }
+```
+
+`implement` is fed by two hand-offs and the hand-offs form a cycle, which a
+scheduler of ours could not follow; driven from outside, each repair is a
+recorded firing of `repair` that cites the attempt and the verdict it was
+built from. The rules: [A run driven from outside](REFERENCE.md#a-run-driven-from-outside).
+
 ## Strictness is a choice
 
 | Setting | Written as | What the engine does |

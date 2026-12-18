@@ -5,7 +5,8 @@
  * new value in the spec fails the vocabulary's test until it has words.
  * Times are always an entry's own `at`, never "now" and never an estimate.
  */
-import type { Admission, Failure, FiringOutcome, HeadStatus, InterruptionDetails, InvocationState, RankOrder, SourceState } from "@pelagus/spec";
+import { basename } from "node:path";
+import type { Actor, Admission, Failure, FiringOutcome, HeadStatus, InterruptionDetails, InvocationState, RankOrder, SourceState } from "@pelagus/spec";
 import type { RunState } from "../../journal/model.js";
 import type { BadFinalLine } from "../../journal/reader.js";
 
@@ -191,6 +192,8 @@ export function headWords(status: HeadStatus): string {
 
 export function runStateWords(state: RunState): string {
   switch (state) {
+    case "open":
+      return "open: no command is working on it and it has not ended";
     case "running":
       return "in progress";
     case "interrupted":
@@ -202,6 +205,16 @@ export function runStateWords(state: RunState): string {
     default:
       return unknownValue("run state", state);
   }
+}
+
+/** A caller's reason, labelled as what it is: its own words, stated, never checked. */
+export function statedReason(reason: string): string {
+  return `stated reason: ${reason}`;
+}
+
+/** A run's state as a page's title says it: "best-of-three finished", "best-of-three is open". */
+export function runTitleWords(state: RunState): string {
+  return state === "open" ? "is open" : runStateWords(state);
 }
 
 export function orderWords(order: RankOrder): string {
@@ -251,6 +264,51 @@ export function everyName(list: string[]): string {
 
 /** How a tail that was the team's own input arrived. */
 export const GIVEN_TO_THE_TEAM = "given";
+
+/**
+ * Who asked, in a few words, as it stated itself: "person Ada", "agent
+ * claude-code session 5f1e9c2a", "script orchestrate.py"; "not stated" for
+ * a caller that said nothing, and "unknown" when its document is missing.
+ */
+export function actorWords(actor: Actor | undefined): string {
+  if (actor === undefined) return "unknown (its record is missing from the store)";
+  switch (actor.kind) {
+    case "person":
+      return `person ${actor.name}`;
+    case "agent":
+      return `agent ${actor.harness} session ${actor.session}${actor.model ? ` (model ${actor.model})` : ""}`;
+    case "program":
+      return `script ${basename(actor.program.path)}`;
+    case "unknown":
+      return "not stated";
+    default:
+      return unknownValue("actor kind", (actor as { kind: unknown }).kind);
+  }
+}
+
+/**
+ * Who asked, as a sentence names it after "by": as `actorWords`, but "a
+ * caller that did not state who it was" for a caller that said nothing and
+ * "a caller whose record is missing from the store" ("asked for by not
+ * stated" is no sentence).
+ */
+export function actorNamed(actor: Actor | undefined): string {
+  if (actor === undefined) return "a caller whose record is missing from the store";
+  return actor.kind === "unknown" ? "a caller that did not state who it was" : actorWords(actor);
+}
+
+/**
+ * Who asked, as a sentence names it, with what is stated said to be stated:
+ * "person Ada (stated)"; for a script, the digest the engine took of its file
+ * and that only the asking is stated; "a caller that did not state who it
+ * was"; "a caller whose record is missing from the store".
+ */
+export function actorStated(actor: Actor | undefined): string {
+  if (actor === undefined || actor.kind === "unknown") return actorNamed(actor);
+  if (actor.kind !== "program") return `${actorWords(actor)} (stated)`;
+  const hex = actor.program.digest.slice("sha256:".length);
+  return `${actorWords(actor)}, sha256:${hex.slice(0, 4)}…${hex.slice(-4)} (the engine hashed the file; that this script asked for it is stated)`;
+}
 
 /** An entry's recorded time: `2026-12-17 00:22:35.263 UTC`. */
 export function time(at: string): string {

@@ -899,9 +899,23 @@
                   },
                   "additionalProperties": false,
                   "description": "Fire the hyperedges in the listed order; each must be ready when its turn comes."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "none"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "No scheduler of ours: the team is driven from outside (pelagus open), one use of a node or a hyperedge at a time. It cannot be run with pelagus run, nor be a member of another team."
                 }
               ],
-              "description": "a scheduler kind: graph or sequence"
+              "description": "a scheduler kind: graph, sequence or none"
             }
           },
           "additionalProperties": false

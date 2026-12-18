@@ -1,12 +1,13 @@
 /**
- * Opening a run: computing the identity of what will run, creating the run
- * directory, storing every definition document, and committing `run_started`
- * with the identity lock, before any node runs. Also how a stopped run is
+ * Opening a run (by a scheduler of ours, or to be driven from outside):
+ * computing the identity of what will run, creating the run directory,
+ * storing every definition document, and committing `run_started` with the
+ * identity lock, before any node runs. Also how a stopped run is
  * recorded, and the differential check that compares the journal with the
  * engine's live state.
  */
 import { join } from "node:path";
-import { JOURNAL_FORMAT } from "@pelagus/spec";
+import { type Actor, JOURNAL_FORMAT } from "@pelagus/spec";
 import { ingestLogs } from "./content/ingest.js";
 import type { ContentStore } from "./content/store.js";
 import type { Engine, InvocationRequest, InvocationOutcome } from "./drivers/adapter.js";
@@ -14,12 +15,12 @@ import { failures } from "./failures.js";
 import { type Fault, Faults } from "./faults.js";
 import { identify, type Identity } from "./identity/documents.js";
 import { computeLock } from "./identity/lock.js";
-import type { StoppableRun } from "./interrupt.js";
+import type { StopState, StoppableRun } from "./interrupt.js";
 import { compareProjections, projectModel, type Projection } from "./journal/differential.js";
 import { interpret } from "./journal/model.js";
 import { readJournal } from "./journal/reader.js";
 import type { LoadedNode } from "./model.js";
-import { createProcessGroups, type GroupFate } from "./process.js";
+import { createProcessGroups, type GroupFate, type ProcessGroups } from "./process.js";
 import { RunDirectory } from "./run-dir.js";
 import { createValidator, type SchemaValidator } from "./validate.js";
 import { buildView } from "./view/index.js";
@@ -35,30 +36,43 @@ export interface OpenOptions {
   faults?: Fault[];
 }
 
+/** How a run driven from outside is opened: the supply policy it records, and who opened it. */
+export interface OutsideOpening {
+  supply: { fed: boolean };
+  actor: Actor;
+}
+
 /**
  * Opens a run of `node`; `invoke` runs an invocation through the engine.
  * `storeInput` puts content the run's input names into the store before
- * `run_started` is committed.
+ * `run_started` is committed. With `outside`, the run is opened to be driven
+ * from outside: `run_started` records that mode, the supply policy and who
+ * opened it.
  */
 export function openRun(
   node: LoadedNode,
   options: OpenOptions,
   invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>,
   storeInput: (store: ContentStore) => void = () => {},
+  outside?: OutsideOpening,
 ): Engine {
   const identity = identify(node);
   const faults = new Faults(options.faults);
   const engine = createEngine(RunDirectory.create(options.runsDir, { hooks: faults }), identity, faults, options, invoke);
   for (const document of identity.documents.values()) engine.run.store.putJson(document);
   storeInput(engine.run.store);
-  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock: computeLock(identity, node.path), definitions: identity.definitions });
+  const lock = computeLock(identity, node.path, outside ? "outside" : "serial");
+  const opened = outside ? { supply: outside.supply, by: engine.run.store.putJson(outside.actor).digest } : {};
+  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock, definitions: identity.definitions, ...opened });
   return engine;
 }
 
 /**
  * The engine for a run directory this process holds: its process groups, stop
  * state and live state, its fault points, and with `differential` the check
- * of the journal against the live state before every append.
+ * of the journal against the live state before every append. A command that
+ * attached its stop sources before it made its engine (`hold.ts`) gives the
+ * engine the stop state and process groups those sources act on.
  */
 export function createEngine(
   run: RunDirectory,
@@ -66,13 +80,14 @@ export function createEngine(
   faults: Faults,
   options: Omit<OpenOptions, "runsDir" | "faults">,
   invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>,
+  held: { stop: StopState; groups: ProcessGroups } = { stop: { reason: undefined }, groups: createProcessGroups() },
 ): Engine {
   run.store.onStored = () => faults.at("after-object");
   const engine: Engine = {
     run,
     identity,
-    groups: createProcessGroups(),
-    stop: { reason: undefined },
+    groups: held.groups,
+    stop: held.stop,
     running: new Map(),
     teams: new Map(),
     faults,

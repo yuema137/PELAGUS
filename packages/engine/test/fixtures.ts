@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import type { FiringEntry, InvocationEnded, InvocationStarted } from "@pelagus/spec";
 import { stringify } from "yaml";
 import { ContentStore } from "../src/content/store.js";
-import { lockHeld } from "../src/journal/lock.js";
+import { lockState } from "../src/journal/lock.js";
 import { interpret, type RunModel } from "../src/journal/model.js";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
@@ -110,7 +110,8 @@ export type FiringRead = FiringEntry & { digest: string };
 /** A run read back through the run model, the way every consumer reads it. */
 export function readRun(dir: string): { model: RunModel; store: ContentStore; invocations: AttemptRead[]; firings: FiringRead[] } {
   const store = new ContentStore(dir);
-  const model = interpret(readJournal(join(dir, "journal.jsonl"), createValidator()), store, lockHeld(dir));
+  const lock = lockState(dir);
+  const model = interpret(readJournal(join(dir, "journal.jsonl"), createValidator()), store, lock === "held", lock === "stale");
   const invocations = [...model.attempts.values()].map((a): AttemptRead => {
     const { kind: _k, seq: _s, prev: _p, at: _a, input: _i, input_stored: _is, ...started } = a.started.entry;
     const read: AttemptRead = { ...started, input: model.value(a.started.entry, "input"), started: a.started.digest };

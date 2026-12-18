@@ -20,6 +20,8 @@ export const failures = {
   inputInvalid: (message: string) => ({ ...failure("input_invalid", "environment", false, message), counts_as_attempt: false }),
   /** Content handed in by reference is missing or changed; the attempt was refused before anything ran. */
   referenceMismatch: (message: string): Failure => ({ ...failure("reference_mismatch", "infrastructure", false, message), counts_as_attempt: false }),
+  /** The caller that drove a run from outside ended it as failed, in its own words. */
+  stoppedByOrchestrator: (message: string) => failure("stopped_by_orchestrator", "environment", false, message),
   /** A team ended without a delivery to its output. */
   noOutput: (message: string, blame: Blame) => failure("no_output", blame, false, message),
   /** The engine stopped the attempt when the run was stopped from outside. Uses no attempt; the work may run again. */

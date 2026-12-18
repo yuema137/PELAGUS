@@ -1,8 +1,9 @@
 /**
  * Load problems. The loader collects every problem it finds and reports them
  * together, so an author (or a coding agent) can fix a manifest in one pass.
- * It also collects loose points and the sources of every command, which
- * `review` lists.
+ * It also collects loose points, information (what a team with no scheduler
+ * of ours may do that a scheduled team may not) and the sources of every
+ * command, which `review` lists.
  */
 
 export interface Problem {
@@ -16,12 +17,15 @@ export interface Problem {
   fix: string;
 }
 
-/** A point the author left loose on purpose (`any`, `admit: open`); `review` lists them. */
-export interface LoosePoint {
+/** Something `review` lists at a place without refusing it. */
+export interface Note {
   file: string;
   at: string;
   what: string;
 }
+
+/** A point the author left loose on purpose (`any`, `admit: open`). */
+export type LoosePoint = Note;
 
 /** The effective sources of one command (see `sources.ts`), so `review` can show them. */
 export interface CommandSources {
@@ -34,6 +38,8 @@ export interface CommandSources {
 export class Findings {
   readonly problems: Problem[] = [];
   readonly loose: LoosePoint[] = [];
+  /** What a team with no scheduler of ours does that would be a problem in a scheduled team. */
+  readonly information: Note[] = [];
   readonly sources: CommandSources[] = [];
 
   problem(file: string, at: string, message: string, fix: string): void {
@@ -42,6 +48,10 @@ export class Findings {
 
   loosePoint(file: string, at: string, what: string): void {
     this.loose.push({ file, at: at || "/", what });
+  }
+
+  inform(file: string, at: string, what: string): void {
+    this.information.push({ file, at: at || "/", what });
   }
 
   sourcesOf(file: string, at: string, sources: string[]): void {

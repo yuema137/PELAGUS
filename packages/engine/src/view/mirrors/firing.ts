@@ -1,12 +1,14 @@
 /**
  * The page of one firing of a hand-off: what it took from each tail, what it
- * decided and why, what each head received, and the rule it ran under. A
+ * decided and why, what each head received, and the rule it ran under; for
+ * one asked for from outside, by whom and why (as stated), and what the
+ * caller supplied or left out. A
  * firing a resume ran again says first that it no longer counts; one kept
  * under a definition the operator accepted says first what the rule was then
  * and is now.
  */
 import type { CanonicalHyperedge, FiringEntry } from "@pelagus/spec";
-import type { Line } from "../../journal/model.js";
+import { type Line, takersOf } from "../../journal/model.js";
 import { chose, chosenItems } from "../../provenance/relations.js";
 import { hyperedgeDefinition, nameIn } from "../../read-run.js";
 import { command, type PageContext } from "./context.js";
@@ -14,18 +16,21 @@ import { shownValue } from "./facts.js";
 import { headName, ruleClauses, ruleRows, tailName } from "./firing-sentences.js";
 import { acceptedRule, excludedWhy, leadingLimit, type Limit, shortfall } from "./limits.js";
 import { cell, heading, list, nextActions, page, paragraph, table } from "./page.js";
-import { absenceWords, admissionWords, everyName, GIVEN_TO_THE_TEAM, names, ordinal, outcomeWords, sourceStateWords, time } from "./vocabulary.js";
+import { absenceWords, actorNamed, actorStated, admissionWords, everyName, GIVEN_TO_THE_TEAM, names, ordinal, outcomeWords, sourceStateWords, time } from "./vocabulary.js";
+import { actorOf, askedFor, sameContentNotes } from "./outside.js";
 
 export function firingPage(ctx: PageContext, firing: Line<FiringEntry>): string {
   const definition = hyperedgeDefinition(ctx.model, firing.entry);
   const excluded = excludedWhy(ctx.model, firing.digest, "journal line");
+  const asked = firing.entry.by === undefined ? "" : `, ${askedFor(ctx.model, firing.entry)}`;
   return page([
     heading(title(ctx, firing, excluded !== undefined)),
-    paragraph(`\`${firing.entry.path}\`, a hand-off from ${ends(firing.entry, definition)}.`),
+    paragraph(`\`${firing.entry.path}\`, a hand-off from ${ends(firing.entry, definition)}${asked}.`),
     definition ? undefined : paragraph("Its definition is not in the run's store, so its rule cannot be shown."),
     leading(ctx, firing, definition, excluded),
     decision(firing.entry, definition, excluded !== undefined),
-    itemsTable(firing.entry, definition),
+    itemsTable(ctx, firing.entry, definition),
+    sameContent(ctx, firing),
     received(firing.entry, ctx),
     delivered(ctx, firing),
     definition ? `**Rule.**\n\n${table(["Stage", "Setting", "What it does"], ruleRows(definition).map((r) => r.map(cell)))}` : undefined,
@@ -86,8 +91,24 @@ function decision(f: FiringEntry, definition: CanonicalHyperedge | undefined, ex
   return paragraph(`**${label}** ${rule[0]!.toUpperCase()}${rule.slice(1)}. ${chosen.join("; ")}.`);
 }
 
+/** Supplied content of the team's input equal to content a node produced earlier, said for each file. */
+function sameContent(ctx: PageContext, firing: Line<FiringEntry>): string | undefined {
+  const input = firing.entry.items.find((i) => i.instance === "input" && i.record === undefined);
+  const value = input && ctx.model.resolved(input).value;
+  const notes = value === undefined ? [] : sameContentNotes(ctx.model, firing, value, actorNamed(actorOf(ctx.model, firing.entry.by)));
+  return notes.length > 0 ? paragraph(`**Same content.** ${notes.join(" ")}`) : undefined;
+}
+
+/** How an item arrived: from its source's end, or, with no record, as the team's input a caller supplied or a tail a caller left out. */
+function arrivedAs(ctx: PageContext, f: FiringEntry, item: FiringEntry["items"][number]): string {
+  if (item.record !== undefined || f.by === undefined) return item.instance === "input" ? GIVEN_TO_THE_TEAM : sourceStateWords(item.state, item.failure);
+  const who = actorOf(ctx.model, f.by);
+  if (item.instance !== "input") return `left out by ${actorNamed(who)}`;
+  return item.state === "succeeded" ? `supplied by ${actorStated(who)}` : `supplied by ${actorStated(who)}; ${sourceStateWords(item.state, item.failure)}`;
+}
+
 /** One row per tail: how it arrived, whether it was admitted, its rank, and whether it was chosen. */
-function itemsTable(f: FiringEntry, definition: CanonicalHyperedge | undefined): string {
+function itemsTable(ctx: PageContext, f: FiringEntry, definition: CanonicalHyperedge | undefined): string {
   const field = definition?.combine.kind === "rank" ? definition.combine.field : "value";
   const ranking = f.combine?.ranking;
   const narrows = chose(f);
@@ -98,7 +119,7 @@ function itemsTable(f: FiringEntry, definition: CanonicalHyperedge | undefined):
     const place = ranking?.findIndex((r) => r.item === item.index) ?? -1;
     const rank = place >= 0 ? `${ordinal(place + 1)} (${field} ${ranking![place]!.value})` : "not ranked";
     const from = item.instance === "input" ? "the team's input" : item.instance;
-    const arrived = item.instance === "input" ? GIVEN_TO_THE_TEAM : sourceStateWords(item.state, item.failure);
+    const arrived = arrivedAs(ctx, f, item);
     const admitted = admission ? [admissionWords(admission.admission, item.state, admission.reasons)] : f.admissions.length > 0 ? ["not admitted"] : [];
     return [from, arrived, ...admitted, ...(ranking ? [rank] : []), ...(narrows ? [chosen.has(item.index) ? "chosen" : "not chosen"] : [])].map(cell);
   });
@@ -143,7 +164,7 @@ function sentenceStart(text: string): string {
 
 /** The invocations a head of this firing took up (their paths), as the journal has them. */
 function headPaths(ctx: PageContext, firing: Line<FiringEntry>, head: string): { taken: string[] } {
-  const taken = [...ctx.model.attempts.values()].filter((a) => a.started.entry.firing === firing.entry.id && nameIn(ctx.model, a.started.entry) === head).map((a) => a.path);
+  const taken = takersOf(ctx.model, firing, head).map((a) => a.path);
   return { taken: [...new Set(taken)] };
 }
 

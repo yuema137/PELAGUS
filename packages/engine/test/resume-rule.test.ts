@@ -14,6 +14,8 @@ const N1 = `sha256:${"1".repeat(64)}`;
 const N2 = `sha256:${"2".repeat(64)}`;
 const N3 = `sha256:${"3".repeat(64)}`;
 const KEEP = "best-of-three/keep-most-precise";
+/** Where a refusal says a stored definition is: its store path in the run, written out from its digest. */
+const at = (digest: string) => `store/sha256/${digest.slice("sha256:".length)}`;
 
 function modelOf(j: { file: string; store: Parameters<typeof interpret>[1] }): RunModel {
   return interpret(readJournal(j.file, validator), j.store, false);
@@ -56,6 +58,7 @@ describe("the resume rule", () => {
         "resume refused: a definition changed that finished work depends on.",
         `  hyperedge ${KEEP}`,
         `    in force: ${d.hyperedge} (since journal line 1)`,
+        `    stored:   ${at(d.hyperedge)} in the run directory (pelagus-hyperedge/1)`,
         `    now:      ${N1}`,
         "    produced under it: journal line 10",
         "Restore the definition in force to continue this run, resume with --rerun-changed",
@@ -89,13 +92,16 @@ describe("the resume rule", () => {
     const refusal = decide(modelOf(j), (defs) => {
       for (const sim of ["sim-a", "sim-b", "sim-c"]) defs.nodes[`best-of-three/${sim}`] = N1;
     }, { acceptChanged: ["best-of-three/sim-a"] }).refusal!;
-    expect(refusal.split("\n").slice(1, 9)).toEqual([
+    // The leaf documents of these journals name an implementation the store does not hold, so no sources are named.
+    expect(refusal.split("\n").slice(1, 11)).toEqual([
       "  node best-of-three/sim-b",
       `    in force: ${d.leaf} (since journal line 1)`,
+      `    stored:   ${at(d.leaf)} in the run directory (pelagus-node/1)`,
       `    now:      ${N1}`,
       "    produced under it: journal line 6",
       "  node best-of-three/sim-c",
       `    in force: ${d.leaf} (since journal line 1)`,
+      `    stored:   ${at(d.leaf)} in the run directory (pelagus-node/1)`,
       `    now:      ${N1}`,
       "    produced under it: journal line 8",
     ]);
@@ -108,6 +114,7 @@ describe("the resume rule", () => {
     expect(decide(model, keep, { acceptChanged: [KEEP] })).toEqual({ ...nothing, changed: { [KEEP]: [d.hyperedge, N1] }, notes: [`--accept-changed was not needed for ${KEEP}: nothing finished was produced under its earlier definition`] });
     expect(decide(model, keep, { acceptChanged: ["best-of-three/sim-a"] }).refusal).toBe("resume refused: --accept-changed best-of-three/sim-a: best-of-three/sim-a did not change");
     expect(decide(model, keep, { acceptChanged: ["best-of-three#2/sim-a"] }).refusal).toBe("resume refused: --accept-changed best-of-three#2/sim-a: a definition path has no attempt or body segments");
+    expect(decide(model, keep, { acceptChanged: ["best-of-three/sim-a@2"] }).refusal).toBe("resume refused: --accept-changed best-of-three/sim-a@2: a definition path has no attempt or body segments");
     expect(decide(model, keep, { acceptChanged: ["best-of-three/sim-z"] }).refusal).toBe("resume refused: --accept-changed best-of-three/sim-z: there is no such definition path in this team");
   });
 
@@ -149,6 +156,7 @@ describe("the resume rule", () => {
         "resume refused: a definition changed that finished work depends on.",
         "  node best-of-three/sim-a",
         `    in force: ${leaf1} (since journal line 13)`,
+        `    stored:   ${at(leaf1)} in the run directory (pelagus-node/1)`,
         `    now:      ${N2}`,
         "    produced under it: journal line 14",
         "    kept under it: journal line 4",
@@ -169,6 +177,7 @@ describe("the resume rule", () => {
         "resume refused: a definition changed that finished work depends on.",
         "  node best-of-three/sim-c",
         `    in force: ${N1} (since journal line 13)`,
+        `    stored:   not in the run's store (it would be ${at(N1)})`,
         `    now:      ${N3}`,
         "    kept under it: journal line 8",
         "Restore the definition in force to continue this run, resume with --rerun-changed",
@@ -178,7 +187,7 @@ describe("the resume rule", () => {
     );
   });
 
-  it("refuses when a hyperedge and a node instance of the same path both changed", () => {
+  it("refuses when a hyperedge and a node instance of the same path both changed (a journal written before ids were unique)", () => {
     const { j, d } = beforeTheChoice();
     const model = modelOf(j);
     model.inForce.nodes[KEEP] = d.leaf;

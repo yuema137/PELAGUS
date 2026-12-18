@@ -6,7 +6,9 @@ import { canonicalJson, digestOfBytes, digestOfFile } from "../src/digest.js";
 import { releaseLock, takeLock } from "../src/journal/lock.js";
 import { runTeam } from "../src/run.js";
 import { verifyRun } from "../src/verify/index.js";
-import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
+import { numbers, programNode, readRun, removeTempDirs, teamNode, tempDir, writeFiles } from "./fixtures.js";
+import { FIXTURE, RESUMED } from "./inspect-fixtures.js";
+import { rechain } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -141,5 +143,80 @@ describe("verifying a run offline", () => {
     } finally {
       releaseLock(dir);
     }
+  });
+});
+
+/** A copy of a run whose journal `edit` changed, re-chained so that only the edit is left to find. */
+function tampered(run: string, edit: Parameters<typeof rechain>[1]): string {
+  const dir = copyOf(run);
+  rechain(join(dir, "journal.jsonl"), edit);
+  return dir;
+}
+
+describe("a hand-off's items, checked against the entries they cite", () => {
+  it("finds nothing in the frozen example, nor in a run resumed with --rerun-changed, whose excluded hand-off is checked like any entry", async () => {
+    expect(await findingsOf(copyOf(FIXTURE))).toEqual([]);
+    expect(await findingsOf(copyOf(RESUMED("rerun")))).toEqual([]);
+  });
+
+  it("finds an item whose value is not the output it cites, though its stages, its delivery and the next input were made to agree", async () => {
+    const dir = tampered(FIXTURE, (e) => {
+      // keep-most-precise (line 10): sim-c's item, its unit, its rank and the delivery say 0.03; summarize's input (line 11) too.
+      e[9]!.items[2].value.uncertainty = 0.03;
+      e[9]!.combine.units[0].value.uncertainty = 0.03;
+      e[9]!.combine.ranking[0].value = 0.03;
+      e[9]!.deliveries[0].value.uncertainty = 0.03;
+      e[10]!.input.uncertainty = 0.03;
+    });
+    expect(await findingsOf(dir)).toEqual(["journal.jsonl line 10: firing best-of-three/keep-most-precise: item 2 (sim-c) differs from line 9, the entry it cites: its value differs"]);
+  });
+
+  it("finds an item whose state is not the state of the entry it cites", async () => {
+    const dir = tampered(FIXTURE, (e) => {
+      e[9]!.items[1].state = "refused";
+      e[9]!.admissions[1].reasons = ["source refused"];
+    });
+    expect(await findingsOf(dir)).toEqual(["journal.jsonl line 10: firing best-of-three/keep-most-precise: item 1 (sim-b) differs from line 7, the entry it cites: its state differs"]);
+  });
+
+  it("finds an item that cites another instance's end", async () => {
+    const simC = readRun(FIXTURE).model.read.lines[8]!.digest;
+    const dir = tampered(FIXTURE, (e) => (e[9]!.items[0].record = simC));
+    expect(await findingsOf(dir)).toContain("journal.jsonl line 10: firing best-of-three/keep-most-precise: item 0 (sim-a) cites line 9, an entry of best-of-three/sim-c, not of sim-a in the team attempt the firing belongs to");
+  });
+
+  it("checks an excluded hand-off's items too", async () => {
+    const dir = tampered(RESUMED("rerun"), (e) => {
+      // The hand-off at line 10, excluded by the resume at line 11: sim-a's item, its unit and its rank say 0.09.
+      e[9]!.items[0].value.uncertainty = 0.09;
+      e[9]!.combine.units[1].value.uncertainty = 0.09;
+      e[9]!.combine.ranking[1].value = 0.09;
+    });
+    expect(await findingsOf(dir)).toEqual(["journal.jsonl line 10: firing best-of-three/keep-most-precise: item 0 (sim-a) differs from line 5, the entry it cites: its value differs"]);
+  });
+
+  it("checks an item of a field endpoint at the field", async () => {
+    const write = "import json,os\nopen(os.environ['PELAGUS_OUTPUT'],'w').write(json.dumps({'result': {'score': 3}, 'note': 1}))";
+    const echo = "import os,shutil\nshutil.copy(os.environ['PELAGUS_INPUT'], os.environ['PELAGUS_OUTPUT'])";
+    const scored = { type: "object", required: ["result"], properties: { result: { type: "object", properties: { score: { type: "number" } } } } };
+    const files = writeFiles({
+      "x.json": numbers("x"),
+      "score.json": scored,
+      "n.json": { type: "number" },
+      "a.yaml": programNode("a", "x.json", "score.json", ["python3", "-c", write]),
+      "b.yaml": programNode("b", "n.json", "n.json", ["python3", "-c", echo]),
+      "team.yaml": teamNode("t", "x.json", "n.json", { a: "a.yaml", b: "b.yaml" }, { in: { from: "input", to: "a" }, pick: { from: "a.result.score", to: "b" }, back: { from: "b", to: "output" } }),
+    });
+    const run = (await runTeam(join(files, "team.yaml"), { x: 1 }, { runsDir: tempDir("pelagus-runs-") })).dir;
+    expect(readRun(run).firings.find((f) => f.path === "t/pick")!.items[0]!.value).toBe(3);
+    expect(await findingsOf(run)).toEqual([]);
+    const dir = tampered(run, (e) => {
+      // pick (line 6): a's item, its unit and its delivery say 4; b's input (line 7) too.
+      e[5]!.items[0].value = 4;
+      e[5]!.combine.units[0].value = 4;
+      e[5]!.deliveries[0].value = 4;
+      e[6]!.input = 4;
+    });
+    expect(await findingsOf(dir)).toEqual(["journal.jsonl line 6: firing t/pick: item 0 (a) differs from line 5, the entry it cites: its value differs"]);
   });
 });

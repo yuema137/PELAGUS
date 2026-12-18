@@ -46,7 +46,10 @@ function loadInstances(driver: TeamDriver, owner: LoadedNode, ctx: LoadContext):
       continue;
     }
     const node = ctx.loadNode(resolve(owner.dir, instance.use), { file: owner.path, at: pointer(at, "use") });
-    if (node) instances[id] = { id, node, attempts: instance.attempts ?? 1 };
+    if (node?.team?.schedule.kind === "none") {
+      const why = `'${id}' uses the team ${node.definition.id}, which has no scheduler of ours (schedule: none), so it cannot be invoked as a node`;
+      ctx.findings.problem(owner.path, pointer(at, "use"), why, `give ${node.definition.id} a schedule ({ kind: graph }), or drive it from outside with pelagus open`);
+    } else if (node) instances[id] = { id, node, attempts: instance.attempts ?? 1 };
   }
   return instances;
 }

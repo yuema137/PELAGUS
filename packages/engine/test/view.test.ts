@@ -11,6 +11,7 @@ import { buildView } from "../src/view/index.js";
 import { renderView } from "../src/view/records.js";
 import { deadPid, readRun, removeTempDirs, tempDir } from "./fixtures.js";
 import { singleNode } from "./inspect-fixtures.js";
+import { openExample } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -151,5 +152,31 @@ describe("rebuilding a view", () => {
     const rendered = renderView(model, []).records.find((r) => r.id === "0005-invocation-best-of-three.sim-a")!;
     expect(rendered.record.produced_under_earlier_definition).toEqual(mark);
     expect(new ContentStore(exampleRun).has(ended.entry.files!.$content)).toBe(true);
+  });
+});
+
+describe("the view of a run driven from outside", () => {
+  const validator = createValidator();
+  const schemaOf = (file: string) => JSON.parse(readFileSync(join(repo, "packages/spec/schemas", `${file}.schema.json`), "utf8"));
+
+  it("writes records valid against the exported schemas, the root's with no input of its own and every one with who asked", () => {
+    const { dir } = openExample();
+    expect(buildView(dir, false)).toMatchObject({ run: { status: "succeeded" } });
+    for (const id of readdirSync(join(dir, "records"))) {
+      const schema = schemaOf(id.includes("-firing-") ? "firing-record" : "invocation-record");
+      expect([id, validator.check(schema, record(dir, id))]).toEqual([id, { ok: true, errors: [] }]);
+    }
+    expect(validator.check(schemaOf("run-record"), JSON.parse(readFileSync(join(dir, "run.json"), "utf8")))).toEqual({ ok: true, errors: [] });
+    const root = record(dir, "0014-invocation-best-of-three");
+    const handOut = record(dir, "0003-firing-best-of-three.hand-out");
+    expect(["input" in root, root.by]).toEqual([false, handOut.by]);
+    expect([handOut.by, handOut.stated_reason]).toEqual([{ format: "pelagus-actor/1", kind: "person", name: "Ada", stated: {} }, "one study at three resolutions"]);
+    expect(record(dir, "0005-invocation-best-of-three.sim-a").by).toEqual(handOut.by);
+  });
+
+  it("says an idle run is open, with no end", () => {
+    const { dir } = openExample(7);
+    const run = JSON.parse(JSON.stringify((buildView(dir, false) as { run: object }).run));
+    expect([run.status, "endedAt" in run, validator.check(schemaOf("run-record"), run).ok]).toEqual(["open", false, true]);
   });
 });

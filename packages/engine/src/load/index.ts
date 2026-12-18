@@ -7,15 +7,17 @@ import type { LoadedNode } from "../model.js";
 import { createValidator } from "../validate.js";
 import type { LoadContext } from "./context.js";
 import { loadNodeFile } from "./node.js";
-import { type CommandSources, Findings, formatProblem, type LoosePoint, type Problem } from "./problems.js";
+import { type CommandSources, Findings, formatProblem, type LoosePoint, type Note, type Problem } from "./problems.js";
 
-export { type CommandSources, formatProblem, type LoosePoint, type Problem } from "./problems.js";
+export { type CommandSources, formatProblem, type LoosePoint, type Note, type Problem } from "./problems.js";
 
 export interface LoadResult {
   /** Present only when there are no problems. */
   node?: LoadedNode;
   problems: Problem[];
   loose: LoosePoint[];
+  /** What a team with no scheduler of ours does that a scheduled team may not. */
+  information: Note[];
   /** The effective sources of every command in the manifest and the nodes it uses. */
   sources: CommandSources[];
 }
@@ -33,7 +35,7 @@ export function loadManifest(path: string): LoadResult {
   };
   const node = loadNodeFile(path, ctx);
   const ok = node !== undefined && findings.problems.length === 0;
-  return { ...(ok ? { node } : {}), problems: findings.problems, loose: findings.loose, sources: findings.sources };
+  return { ...(ok ? { node } : {}), problems: findings.problems, loose: findings.loose, information: findings.information, sources: findings.sources };
 }
 
 /** Loads a manifest, or throws one ConfigError listing every problem. */

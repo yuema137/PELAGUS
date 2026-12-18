@@ -2,8 +2,9 @@
  * The run's page and the page of a team attempt. Both lead with what limits
  * the result, then the result (the team attempt's output, when one was handed
  * back), the steps below it, and its state. The run page adds what resumes
- * did, a note on a bad final line, and, for a run that stopped, each step's
- * state. Built from every team attempt and invocation of the model, never
+ * did, a note on a bad final line, and, for a run that stopped or is open,
+ * each step's state; for a run driven from outside, who asked for each step
+ * (`outside.ts`). Built from every team attempt and invocation of the model, never
  * from an assumed order of work: a root attempt with no output or no end, or
  * members started in any order, read the same way.
  */
@@ -14,11 +15,12 @@ import { attemptOf, chose, chosenItems, deliveredBy, firingsUpstream, itemSource
 import { labelOf, nameIn, nodeSchemas } from "../../read-run.js";
 import { command, type PageContext, recordLink } from "./context.js";
 import { fieldsTable } from "./facts.js";
-import { description, identity } from "./invocation.js";
-import { acceptedNode, acceptedRule, AS_RECORDED, failedStep, finalFailures, firstCause, interruptedStep, leadingLimit, type Limit, NOT_RECORDED_RUN, verdictLimits } from "./limits.js";
+import { description, givenFrom, identity } from "./invocation.js";
+import { acceptedNode, acceptedRule, AS_RECORDED, failedStep, finalFailures, firstCause, interruptedStep, leadingLimit, type Limit, notRecordedOfRun, verdictLimits } from "./limits.js";
+import { actorOf, drivenFromOutside, openNext, rootGiven, whoActed } from "./outside.js";
 import { heading, nextActions, page, paragraph, table } from "./page.js";
 import { below, memberOf, nodeInvocations, stepOrder, stepsSentence, stepState } from "./steps.js";
-import { finalLineNote, runStateWords, span, time } from "./vocabulary.js";
+import { actorStated, finalLineNote, runStateWords, runTitleWords, span, time } from "./vocabulary.js";
 
 /** The page of the run: `run.md`. */
 export function runPage(ctx: PageContext): string {
@@ -28,16 +30,17 @@ export function runPage(ctx: PageContext): string {
   const ended = state === "succeeded" || state === "failed";
   const purpose = (labelOf(ctx.model, rootPath(ctx.model))?.description ?? "").replace(/\s+/g, " ").trim();
   return page([
-    heading(root ? teamTitle(ctx, root, runStateWords(state)) : `${rootPath(ctx.model)} ${runStateWords(state)}`),
+    heading(root ? teamTitle(ctx, root, runTitleWords(state)) : `${rootPath(ctx.model)} ${runStateWords(state)}`),
     purpose ? paragraph(purpose) : undefined,
     root ? leading(ctx, root, team) : undefined,
     root ? result(ctx, root, team) : undefined,
+    drivenFromOutside(ctx.model) && root ? whoActed(ctx) : undefined,
     ended && root && team ? paragraph(`**Steps.** ${stepsSentence(ctx, root.started.digest)}`) : undefined,
     ...ctx.model.controls.map((c) => paragraph(`**Resumed.** ${resumed(ctx, c.line)}`)),
     runState(ctx, team),
     ctx.finalLine ? paragraph(`**Note.** ${finalLineNote(ctx.finalLine, "page")}.${state === "running" ? " An engine may be writing it now." : ""}`) : undefined,
     state === "interrupted" && root ? stoppedLimits(ctx, root) : undefined,
-    paragraph(`**Not recorded.** ${NOT_RECORDED_RUN}`),
+    paragraph(`**Not recorded.** ${notRecordedOfRun(ctx.model)}`),
     nextActions(runNext(ctx, root, team)),
   ]);
 }
@@ -46,19 +49,26 @@ export function runPage(ctx: PageContext): string {
 export function teamPage(ctx: PageContext, attempt: AttemptLines): string {
   const team = ctx.model.teams.get(attempt.started.digest);
   const ended = attempt.ended?.entry;
-  const words = !ended ? "started; no result recorded" : ended.state === "succeeded" ? "finished" : "failed";
+  const opened = openRoot(ctx, attempt);
+  const words = !ended ? (opened ? "is open" : "started; no result recorded") : ended.state === "succeeded" ? "finished" : "failed";
   const fed = deliveredBy(ctx.model, attempt.started);
+  const by = opened ? `opened by ${actorStated(actorOf(ctx.model, attempt.started.entry.by))}` : undefined;
   return page([
     heading(teamTitle(ctx, attempt, words)),
-    paragraph(`${identity(ctx, attempt, "team")} ${description(ctx, attempt)}`.trim()),
+    paragraph(`${identity(ctx, attempt, "team", by)} ${description(ctx, attempt)}`.trim()),
     leading(ctx, attempt, team),
     result(ctx, attempt, team),
-    fed ? undefined : rootInput(ctx, attempt),
+    fed ? undefined : opened && team ? rootGiven(ctx, team) : teamInput(ctx, attempt),
     ended ? paragraph(`**Steps.** ${stepsSentence(ctx, attempt.started.digest)}`) : undefined,
     paragraph(`**State.** ${ended ? `${words}. ${span(attempt.started.entry.at, ended.at)}` : `started ${time(attempt.started.entry.at)}; no result recorded as of ${time(ctx.last.at)}.`}`),
-    paragraph(`**Not recorded.** ${NOT_RECORDED_RUN}`),
-    nextActions(teamNext(ctx, attempt, fed?.entry.id)),
+    paragraph(`**Not recorded.** ${notRecordedOfRun(ctx.model)}`),
+    nextActions(opened ? [`[The run](../../run.md)`, command(ctx, "trace", attempt.path)] : teamNext(ctx, attempt, fed?.entry.id)),
   ]);
+}
+
+/** Whether `attempt` is the root of a run driven from outside, which `pelagus open` started. */
+function openRoot(ctx: PageContext, attempt: AttemptLines): boolean {
+  return drivenFromOutside(ctx.model) && attempt.started.entry.parent === null;
 }
 
 /** The root's counting attempt: the run's own; none before the root started. */
@@ -67,12 +77,13 @@ function rootAttempt(ctx: PageContext): AttemptLines | undefined {
   return all.filter((a) => !ctx.model.excluded.has(a.started.digest)).at(-1) ?? all.at(-1);
 }
 
-/** "best-of-three finished, with 1 of 4 steps failed". */
+/** "best-of-three finished, with 1 of 4 steps failed"; the root of a run driven from outside says so: "best-of-three is open, driven from outside". */
 function teamTitle(ctx: PageContext, attempt: AttemptLines, words: string): string {
   const name = nameIn(ctx.model, attempt.started.entry);
   const failed = failuresBelow(ctx, attempt).length;
   const steps = nodeInvocations(ctx, attempt.started.digest).invocations.length;
-  return words === "finished" && failed > 0 ? `${name} finished, with ${failed} of ${steps} steps failed` : `${name} ${words}`;
+  const outside = openRoot(ctx, attempt) ? ", driven from outside" : "";
+  return words === "finished" && failed > 0 ? `${name} finished${outside}, with ${failed} of ${steps} steps failed` : `${name} ${words}${outside}`;
 }
 
 function failuresBelow(ctx: PageContext, attempt: AttemptLines): AttemptLines[] {
@@ -85,9 +96,10 @@ function leading(ctx: PageContext, attempt: AttemptLines, team: TeamAttempt | un
   const ended = attempt.ended?.entry;
   if (ended && ended.state !== "succeeded") return paragraph(`**Leading limit.** ${firstCause(ctx.model, attempt)}`);
   const output = outputOf(ctx, attempt, team);
-  if (!output) return undefined;
-  const upstream = team?.output ? acceptedUpstream(ctx, team) : [];
-  const limits: Limit[] = [...upstream, ...verdicts(ctx, attempt, output.value), ...failuresBelow(ctx, attempt).map((a) => failedStep(ctx.model, a))];
+  // An open run's root has no result yet; what failed so far limits what it can still give.
+  if (!output && !(openRoot(ctx, attempt) && !ended)) return undefined;
+  const upstream = output && team?.output ? acceptedUpstream(ctx, team) : [];
+  const limits: Limit[] = [...upstream, ...(output ? verdicts(ctx, attempt, output.value) : []), ...failuresBelow(ctx, attempt).map((a) => failedStep(ctx.model, a))];
   const text = leadingLimit(limits);
   return text ? paragraph(`**Leading limit.** ${text}`) : undefined;
 }
@@ -128,23 +140,27 @@ function result(ctx: PageContext, attempt: AttemptLines, team: TeamAttempt | und
   return [`**${output.label}**`, fieldsTable(output.value, schema, facts), ...(text ? [paragraph(AS_RECORDED)] : [])].join("\n\n");
 }
 
-function rootInput(ctx: PageContext, attempt: AttemptLines): string | undefined {
+/** What a team attempt no hand-off fed was given: the run's input, or (from outside) a value a caller supplied. */
+function teamInput(ctx: PageContext, attempt: AttemptLines): string | undefined {
   const input = ctx.model.value(attempt.started.entry, "input");
   if (input === undefined) return undefined;
   const facts = { model: ctx.model, validator: ctx.validator, reporter: nameIn(ctx.model, attempt.started.entry), linkValues: false };
-  return `**What it was given** (the run's input):\n\n${fieldsTable(input, nodeSchemas(ctx.model, attempt.started.entry.node).input, facts)}`;
+  return `${paragraph(`**What it was given** (${givenFrom(ctx, attempt, undefined)}):`)}\n\n${fieldsTable(input, nodeSchemas(ctx.model, attempt.started.entry.node).input, facts)}`;
 }
 
-/** "Resumed by the operator at <time> (journal line n), ..." for the control entry at `line`. */
+/** "Resumed by the operator at <time> (journal line n), ..." for the control entry at `line`; who took up a run driven from outside, as it stated. */
 function resumed(ctx: PageContext, line: number): string {
   const control = ctx.model.controls.find((c) => c.line === line)!.entry;
+  const outside = drivenFromOutside(ctx.model);
   const what = [
     ...(Object.keys(control.rerun ?? {}).length > 0 ? [`running again what depended on a changed definition: ${Object.keys(control.rerun!).join(", ")}`] : []),
     ...(Object.keys(control.accepted).length > 0 ? [`keeping work done under an earlier definition of ${Object.keys(control.accepted).join(", ")}`] : []),
     ...(Object.keys(control.changed).length > 0 ? [`taking changed definitions nothing finished depended on: ${Object.keys(control.changed).join(", ")}`] : []),
   ];
-  const head = `Resumed by the operator at ${time(control.at)} (journal line ${line})`;
-  return what.length > 0 ? `${head}, ${what.join("; ")}.` : `${head}; no definition had changed.`;
+  const who = control.by === undefined ? "the operator" : actorStated(actorOf(ctx.model, control.by));
+  const head = `Resumed by ${who} at ${time(control.at)} (journal line ${line})`;
+  if (what.length > 0) return `${head}, ${what.join("; ")}.`;
+  return outside ? `${head}, after a command stopped unexpectedly; no definition had changed.` : `${head}; no definition had changed.`;
 }
 
 /** The run's state: finished or failed with its times; in progress with what has happened; stopped, with each step's state. */
@@ -152,7 +168,10 @@ function runState(ctx: PageContext, team: TeamAttempt | undefined): string {
   const state = ctx.model.state;
   if (state === "succeeded" || state === "failed") return paragraph(`**State.** ${runStateWords(state)}. ${span(ctx.model.runStarted.at, ctx.last.at)}`);
   if (state === "running") return paragraph(`**State.** in progress; last record ${time(ctx.last.at)}.${team ? frontier(ctx, team) : ""}`);
-  const head = paragraph(`**State.** stopped before it finished; its records are complete up to ${time(ctx.last.at)}. No result was produced.`);
+  const head =
+    state === "open"
+      ? paragraph(`**State.** ${runStateWords(state)}. Its records are complete up to ${time(ctx.last.at)}.`)
+      : paragraph(`**State.** stopped before it finished; its records are complete up to ${time(ctx.last.at)}. No result was produced.`);
   if (!team) return head;
   const rows = stepOrder(ctx, team).map((step) => [step.id, stepState(ctx, team, step)]);
   return `${head}\n\n${table(["Step", "State"], rows)}`;
@@ -164,7 +183,7 @@ function frontier(ctx: PageContext, team: TeamAttempt): string {
     if (step.kind !== "instance") return [];
     const { attempts, waiting } = memberOf(ctx, team, step.id);
     const last = attempts.at(-1);
-    if (!last) return waiting ? [`${step.id} not started (its input was handed to it).`] : [];
+    if (!last) return waiting > 0 ? [`${step.id} not started (its input was handed to it).`] : [];
     if (!last.ended) return [`${step.id} started; no result recorded as of that time.`];
     return [`${step.id} ${last.ended.entry.state === "succeeded" ? "finished" : stepState(ctx, team, step)}.`];
   });
@@ -184,6 +203,8 @@ function stoppedLimits(ctx: PageContext, root: AttemptLines): string | undefined
 
 function runNext(ctx: PageContext, root: AttemptLines | undefined, team: TeamAttempt | undefined): string[] {
   const state = ctx.model.state;
+  if (state === "open" && team) return openNext(ctx, team);
+  if (state === "interrupted" && drivenFromOutside(ctx.model)) return [`${command(ctx, "resume")} recovers it after a command stopped unexpectedly; nothing finished runs again.`, command(ctx, "status")];
   if (state === "interrupted") return [`${command(ctx, "resume")} continues it from its journal; finished work is not run again.`];
   if (state === "running") {
     const done = root && below(ctx, root.started.digest).attempts.filter((a) => a.ended?.entry.state === "succeeded").at(-1);

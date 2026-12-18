@@ -298,6 +298,14 @@ describe("failures", () => {
     expect((error as ConfigError).problems.map((p) => p.at)).toEqual(["/driver/nodes/sim-a/use"]);
     expect(readdirSync(runs)).toEqual([]);
   });
+
+  it("refuses a team with no scheduler of ours before anything is created, saying how to drive it", async () => {
+    const team = exampleCopy((t) => (t.driver.schedule = { kind: "none" }));
+    const runs = tempDir("pelagus-runs-");
+    const error = await runTeam(team, input, { runsDir: runs }).catch((e: unknown) => e);
+    expect([error instanceof ConfigError, (error as Error).message]).toEqual([true, "best-of-three has no scheduler of ours (schedule: none); drive it with pelagus open, or give it schedule: { kind: graph }"]);
+    expect(readdirSync(runs)).toEqual([]);
+  });
 });
 
 describe("opening an existing run directory", () => {

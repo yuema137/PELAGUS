@@ -68,9 +68,17 @@
                   "description": "Digest of the bound context; null: this team binds none."
                 },
                 "schedule": {
-                  "type": "string",
-                  "const": "serial",
-                  "description": "Scheduling mode."
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "serial"
+                    },
+                    {
+                      "type": "string",
+                      "const": "outside"
+                    }
+                  ],
+                  "description": "Scheduling mode. serial: a scheduler of ours drives the run, one step at a time. outside: the run is driven from outside (pelagus open), one use at a time; the team's own schedule is recorded in its definitions and not used."
                 },
                 "seed": {
                   "type": "null",
@@ -211,6 +219,25 @@
           },
           "additionalProperties": false,
           "description": "Every definition digest, so a resume can tell which changed."
+        },
+        "supply": {
+          "type": "object",
+          "required": [
+            "fed"
+          ],
+          "properties": {
+            "fed": {
+              "type": "boolean",
+              "description": "Whether a whole input may be supplied to a node instance that a hyperedge feeds. false: such an instance takes its input only from a delivery (one field of which may be set by the caller)."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The supply policy of a run driven from outside, recorded when it is opened; every command, verify and the pages read it from here. Absent (every team run, and every journal written before this field): no supply policy applies, and verify makes no policy check."
+        },
+        "by": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The actor document (pelagus-actor/1, in the store) of whoever asked for this from outside, as it stated itself; never checked. Absent: not asked for from outside (sha256: followed by 64 lowercase hex digits)"
         }
       },
       "additionalProperties": false,
@@ -258,7 +285,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$"
+          "pattern": "^[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?(/[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?)*$"
         },
         "attempt": {
           "type": "integer",
@@ -334,6 +361,34 @@
           },
           "additionalProperties": false,
           "description": "A JSON value stored by digest."
+        },
+        "set": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$": {}
+          },
+          "description": "Fields of the delivery replaced by the caller when it was taken up (--set): dotted path to value. The input is the delivery with these fields replaced; every other field is the delivery's."
+        },
+        "by": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The actor document (pelagus-actor/1, in the store) of whoever asked for this from outside, as it stated itself; never checked. Absent: not asked for from outside (sha256: followed by 64 lowercase hex digits)"
+        },
+        "stated_reason": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "The reason the caller stated for asking (--reason), in its own words, at most 2048 characters; recorded, never checked. Not a firing's own reason for its outcome (reason)."
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The caller's own name for this use (--key): a later call with the same key and the same call is answered from the journal."
+        },
+        "call": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The call's identity (format pelagus-call-identity/1): the verb, the target and the arguments that decide what is used; two calls with one key have the same call (sha256: followed by 64 lowercase hex digits)"
         }
       },
       "additionalProperties": false,
@@ -381,7 +436,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$"
+          "pattern": "^[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?(/[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?)*$"
         },
         "attempt": {
           "type": "integer",
@@ -700,7 +755,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*(#[1-9][0-9]*)?(/[a-z][a-z0-9-]*(#[1-9][0-9]*)?)*$"
+          "pattern": "^[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?(/[a-z][a-z0-9-]*(@[2-9]|@[1-9][0-9]+)?(#[1-9][0-9]*)?(\\[[1-9][0-9]*\\])?)*$"
         },
         "hyperedge": {
           "type": "string",
@@ -1119,6 +1174,27 @@
         },
         "reason": {
           "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The actor document (pelagus-actor/1, in the store) of whoever asked for this from outside, as it stated itself; never checked. Absent: not asked for from outside (sha256: followed by 64 lowercase hex digits)"
+        },
+        "stated_reason": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "The reason the caller stated for asking (--reason), in its own words, at most 2048 characters; recorded, never checked. Not a firing's own reason for its outcome (reason)."
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The caller's own name for this use (--key): a later call with the same key and the same call is answered from the journal."
+        },
+        "call": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The call's identity (format pelagus-call-identity/1): the verb, the target and the arguments that decide what is used; two calls with one key have the same call (sha256: followed by 64 lowercase hex digits)"
         }
       },
       "additionalProperties": false,
@@ -1169,10 +1245,20 @@
               "const": "failed"
             }
           ]
+        },
+        "by": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The actor document (pelagus-actor/1, in the store) of whoever asked for this from outside, as it stated itself; never checked. Absent: not asked for from outside (sha256: followed by 64 lowercase hex digits)"
+        },
+        "stated_reason": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "The reason the caller stated for asking (--reason), in its own words, at most 2048 characters; recorded, never checked. Not a firing's own reason for its outcome (reason)."
         }
       },
       "additionalProperties": false,
-      "description": "The run reached its own conclusion. Never written for a run that was stopped from outside."
+      "description": "The run reached its own conclusion (for a run driven from outside, a caller ended it). Never written for a run that was stopped from outside."
     },
     {
       "type": "object",
@@ -1299,10 +1385,15 @@
         },
         "assume_stopped": {
           "type": "boolean"
+        },
+        "by": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The actor document (pelagus-actor/1, in the store) of whoever asked for this from outside, as it stated itself; never checked. Absent: not asked for from outside (sha256: followed by 64 lowercase hex digits)"
         }
       },
       "additionalProperties": false,
-      "description": "An operator request. Written by resume, one per resume; the run model applies it."
+      "description": "An operator request. Written by resume, one per resume, and by a command on a run driven from outside that first had to take the run up after a command died; the run model applies it."
     },
     {
       "type": "object",

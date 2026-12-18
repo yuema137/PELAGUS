@@ -14,18 +14,21 @@
  * - A changed definition that no counted entry was produced under proceeds,
  *   recorded in `changed`.
  * - One that some counted entry was produced under (the entry "cites" it)
- *   refuses, unless the operator names its path with `--accept-changed`
- *   (kept, recorded in `accepted`, every such entry marked) or resumes with
- *   `--rerun-changed` (recorded in `rerun`; what was produced under it, and
- *   what depends on that, runs again). Named paths are accepted; with both
- *   options every other cited path runs again.
+ *   refuses, naming where the definition in force is stored, unless the
+ *   operator names its path with `--accept-changed` (kept, recorded in
+ *   `accepted`, every such entry marked) or resumes with `--rerun-changed`
+ *   (recorded in `rerun`; what was produced under it, and what depends on
+ *   that, runs again). Named paths are accepted; with both options every
+ *   other cited path runs again.
  * - A changed label (`id`, `description`) is a note.
  */
 import { isDeepStrictEqual } from "node:util";
 import type { IdentityLock } from "@pelagus/spec";
+import { digestHex } from "../digest.js";
 import type { Definitions } from "../identity/documents.js";
-import { changedDefinitions, type DefinitionKind } from "../identity/lock.js";
+import { changedDefinitions, type DefinitionChanges, type DefinitionKind } from "../identity/lock.js";
 import type { RunModel } from "../journal/model.js";
+import { programSources, storedJson } from "../read-run.js";
 
 export interface ResumeOptions {
   /** Definition paths whose change the operator accepts without running again. */
@@ -61,10 +64,7 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
     return refuse(`resume refused: the run's compared settings changed (recorded ${JSON.stringify(model.runStarted.lock.compared)}, now ${JSON.stringify(current.lock.compared)}); start a new run.`);
   }
   const diff = changedDefinitions(model.inForce, current.definitions);
-  if (diff.topology.length > 0) {
-    const lines = diff.topology.map((t) => `  ${t.kind} ${t.path} ${t.change}`);
-    return refuse(["resume refused: the team's shape changed (an instance or a hyperedge was added or removed):", ...lines, "Restore the recorded team to continue this run, or start a new run."].join("\n"));
-  }
+  if (diff.topology.length > 0) return refuse(shapeRefusal(diff.topology, model.runStarted.lock.compared.schedule));
   const changes = diff.changed.filter((c) => !(c.kind === "node" && Object.hasOwn(current.definitions.teams, c.path)));
   const named = namedPathsProblem(options.acceptChanged, changes, current.definitions);
   if (named) return refuse(`resume refused: ${named}`);
@@ -85,10 +85,24 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
   return decision;
 }
 
+/**
+ * Why a run whose team gained or lost an instance or hyperedge cannot go on.
+ * A run driven from outside that only gained some says so in its own words:
+ * this version cannot add to an open run.
+ */
+function shapeRefusal(topology: DefinitionChanges["topology"], mode: IdentityLock["compared"]["schedule"]): string {
+  if (mode === "outside" && topology.every((t) => t.change === "added")) {
+    const added = topology.filter((t) => t.kind !== "team").map((t) => `${t.kind} ${t.path}`);
+    return `this version cannot add to an open run (added: ${added.join(", ")}); open a new run with the changed team, or remove the addition to continue this one`;
+  }
+  const lines = topology.map((t) => `  ${t.kind} ${t.path} ${t.change}`);
+  return ["resume refused: the team's shape changed (an instance or a hyperedge was added or removed):", ...lines, "Restore the recorded team to continue this run, or start a new run."].join("\n");
+}
+
 /** A named path must be a definition path of this team whose definition changed, at one kind only. */
 function namedPathsProblem(paths: string[], changes: Change[], current: Definitions): string | undefined {
   for (const path of paths) {
-    if (/[#[\]]/.test(path)) return `--accept-changed ${path}: a definition path has no attempt or body segments`;
+    if (/[@#[\]]/.test(path)) return `--accept-changed ${path}: a definition path has no attempt or body segments`;
     const known = [current.nodes, current.hyperedges, current.teams].some((map) => Object.hasOwn(map, path));
     if (!known) return `--accept-changed ${path}: there is no such definition path in this team`;
     if (!changes.some((c) => c.path === path)) return `--accept-changed ${path}: ${path} did not change`;
@@ -125,6 +139,7 @@ function citedRefusal(unresolved: { change: Change; citing: Citing }[], model: R
   const described = unresolved.flatMap(({ change, citing }) => [
     `  ${change.kind} ${change.path}`,
     `    in force: ${change.old} (since journal line ${model.inForceSince(change.kind, change.path)})`,
+    `    stored:   ${storedAs(model, change)}`,
     `    now:      ${change.new}`,
     ...linesLine("produced under it", citing.produced),
     ...linesLine("kept under it", citing.kept),
@@ -137,6 +152,20 @@ function citedRefusal(unresolved: { change: Change; citing: Citing }[], model: R
     `to run again everything that depends on it, or resume with ${accept}`,
     "to keep the finished work as it is.",
   ].join("\n");
+}
+
+/**
+ * Where the definition in force is kept in the run, so a person can read it
+ * and restore it: its document in the store, its format, and for a node the
+ * source files its program ran (their content is in the digest, not stored).
+ */
+function storedAs(model: RunModel, change: Change): string {
+  const place = `store/sha256/${digestHex(change.old)}`;
+  const document = storedJson(model, change.old) as { format?: unknown } | undefined;
+  if (!document) return `not in the run's store (it would be ${place})`;
+  const format = typeof document.format === "string" ? document.format : "a document of no known format";
+  const sources = change.kind === "node" ? programSources(model, change.old) : undefined;
+  return `${place} in the run directory (${format}${sources && sources.length > 0 ? `; its sources: ${sources.join(", ")}` : ""})`;
 }
 
 /** `    <what>: journal line(s) ...`, with at most a few lines named; nothing when there are none. */

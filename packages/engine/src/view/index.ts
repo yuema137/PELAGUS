@@ -16,7 +16,6 @@ import { mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import { dirname, join, relative } from "node:path";
 import type { RunRecord } from "@pelagus/spec";
 import type { ContentStore } from "../content/store.js";
-import { lockHeld } from "../journal/lock.js";
 import { readRunDirectory } from "../read-run.js";
 import { pageContext, renderPages, runName } from "./mirrors/index.js";
 import { finalLineNote } from "./mirrors/vocabulary.js";
@@ -33,7 +32,7 @@ export type BuiltView = { run: RunRecord } | { notStarted: string };
  * drives the run now; by default the writer lock is asked. The pages name
  * the run directory as seen from the current working directory.
  */
-export function buildView(runDir: string, driving: boolean = lockHeld(runDir)): BuiltView {
+export function buildView(runDir: string, driving?: boolean): BuiltView {
   const read = readRunDirectory(runDir, driving);
   if ("notStarted" in read) return { notStarted: read.notStarted };
   const { model, store } = read;

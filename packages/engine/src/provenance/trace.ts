@@ -28,7 +28,7 @@ export interface TraceStep {
 /** One relation followed, for agents (the JSON form). */
 export interface TraceRelation {
   from: string;
-  relation: "output-of" | "input-of" | "delivered-by" | "item" | "field" | "handed-back" | "defined-by" | "control";
+  relation: "output-of" | "input-of" | "delivered-by" | "item" | "field" | "handed-back" | "defined-by" | "control" | "supplied-by" | "set-by";
   to: { line?: number; entry?: string; path?: string; object?: string };
   evidence: "recorded" | "derived" | "unknown";
   rule?: string;
@@ -104,11 +104,11 @@ export class Walk {
     return { ...step, children: [{ label: "… (more with a greater --depth)", details: [], children: [] }] };
   }
 
-  relate(from: string, relation: TraceRelation["relation"], to: TraceRelation["to"], evidence: TraceRelation["evidence"], rule?: string): void {
+  relate(from: string, relation: TraceRelation["relation"], to: TraceRelation["to"], evidence: TraceRelation["evidence"], rule?: string, note?: string): void {
     const entry = to.entry;
     const excluded = entry ? this.model.excluded.get(entry) : undefined;
     const mark = entry ? this.model.earlierDefinitions.get(entry) : undefined;
-    this.relations.push({ from, relation, to, evidence, ...(rule ? { rule } : {}), ...(excluded ? { excluded } : {}), ...(mark ? { earlier_definition: mark } : {}) });
+    this.relations.push({ from, relation, to, evidence, ...(rule ? { rule } : {}), ...(note ? { note } : {}), ...(excluded ? { excluded } : {}), ...(mark ? { earlier_definition: mark } : {}) });
   }
 
   define(label: string, digest: string, kind: "node" | "hyperedge", path: string): void {

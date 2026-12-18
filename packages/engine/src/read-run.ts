@@ -7,10 +7,12 @@
  */
 import { join } from "node:path";
 import type { CanonicalHyperedge, FiringEntry, InvocationStarted, Label } from "@pelagus/spec";
+import { contentReferences } from "./content/references.js";
 import { ContentStore } from "./content/store.js";
+import type { TreeManifest } from "./content/tree.js";
 import { definitionOf, type HyperedgeDocument } from "./identity/documents.js";
-import { lockHeld } from "./journal/lock.js";
-import { definitionPath, interpret, notStarted, type RunModel } from "./journal/model.js";
+import { lockState } from "./journal/lock.js";
+import { definitionPath, interpret, notStarted, rootPath, type RunModel, type TeamAttempt } from "./journal/model.js";
 import { type BadFinalLine, type JournalLine, readJournal } from "./journal/reader.js";
 import { createValidator, type SchemaValidator } from "./validate.js";
 
@@ -23,14 +25,20 @@ export interface RunRead {
   finalLine?: BadFinalLine;
 }
 
-/** The run in `runDir`, or why there is nothing to read (as `view` says it). Throws JournalError for a history that cannot be read. */
-export function readRunDirectory(runDir: string, driving: boolean = lockHeld(runDir)): RunRead | { notStarted: string } {
+/**
+ * The run in `runDir`, or why there is nothing to read (as `view` says it).
+ * Throws JournalError for a history that cannot be read. `driving` says
+ * whether an engine drives the run now; by default the lock is asked.
+ */
+export function readRunDirectory(runDir: string, driving?: boolean): RunRead | { notStarted: string } {
   const validator = createValidator();
+  const lock = lockState(runDir);
+  const held = driving ?? lock === "held";
   const read = readJournal(join(runDir, "journal.jsonl"), validator);
-  const never = notStarted(read, driving);
+  const never = notStarted(read, held);
   if (never) return { notStarted: never };
   const store = new ContentStore(runDir);
-  return { model: interpret(read, store, driving), store, validator, driving, ...(read.finalLine ? { finalLine: read.finalLine } : {}) };
+  return { model: interpret(read, store, held, !held && lock === "stale"), store, validator, driving: held, ...(read.finalLine ? { finalLine: read.finalLine } : {}) };
 }
 
 /** A stored JSON object, or undefined when it is missing or has changed. */
@@ -46,6 +54,17 @@ export function storedJson(model: RunModel, digest: string): unknown {
 export function hyperedgeDefinition(model: RunModel, firing: FiringEntry): CanonicalHyperedge | undefined {
   const document = storedJson(model, firing.hyperedge) as HyperedgeDocument | undefined;
   return typeof document?.definition === "object" && document.definition !== null ? definitionOf(document) : undefined;
+}
+
+/** A team attempt's hyperedges as the definitions in force say, in declared order, each with its id; one whose document is not in the store is left out. */
+export function teamHyperedges(model: RunModel, team: TeamAttempt): { id: string; definition: CanonicalHyperedge }[] {
+  const own = team.own ? (storedJson(model, team.own) as { hyperedges?: string[] } | undefined) : undefined;
+  const path = definitionPath(team.started.entry.path);
+  return (own?.hyperedges ?? []).flatMap((id) => {
+    const digest = model.inForce.hyperedges[`${path}/${id}`];
+    const document = digest ? (storedJson(model, digest) as HyperedgeDocument | undefined) : undefined;
+    return document && typeof document.definition === "object" && document.definition !== null ? [{ id, definition: definitionOf(document) }] : [];
+  });
 }
 
 /** The input and output schemas of a node definition (leaf or team), each undefined when not in the store. */
@@ -86,6 +105,33 @@ export function labelOf(model: RunModel, path: string): Label | undefined {
 export function nameIn(model: RunModel, entry: Pick<InvocationStarted, "path" | "parent">): string {
   const team = entry.parent ? model.teams.get(entry.parent) : undefined;
   return team && entry.path.startsWith(`${team.members}/`) ? entry.path.slice(team.members.length + 1) : entry.path;
+}
+
+/** The run's own team attempt: the root path's last attempt that counts (or its last), when the root is a team that started. */
+export function rootTeam(model: RunModel): TeamAttempt | undefined {
+  const all = model.invocations.get(rootPath(model)) ?? [];
+  const root = all.filter((a) => !model.excluded.has(a.started.digest)).at(-1) ?? all.at(-1);
+  return root && model.teams.get(root.started.digest);
+}
+
+/**
+ * The earliest end of an attempt before journal line `before` that produced
+ * content `digest`: a file of its `files/`, or a reference in its output.
+ * What supplied content is the same as, when it is (equal bytes, not proof
+ * of a copy).
+ */
+export function producedEarlier(model: RunModel, digest: string, before: number): { what: string; line: number } | undefined {
+  for (const line of model.read.lines.slice(0, before - 1)) {
+    if (line.entry.kind !== "invocation_ended") continue;
+    const ended = line.entry;
+    const name = nameIn(model, model.attempts.get(ended.started)!.started.entry);
+    const files = ended.files ? (storedJson(model, ended.files.$content) as TreeManifest | undefined) : undefined;
+    const file = Object.entries(files?.entries ?? {}).find(([, e]) => e.type === "file" && e.digest === digest)?.[0];
+    if (file) return { what: `${name}'s ${file}`, line: line.line };
+    const outputs = contentReferences(model.value(ended, "output"));
+    if (outputs.ok && outputs.value.some((r) => r.reference.$content === digest)) return { what: `${name}'s output`, line: line.line };
+  }
+  return undefined;
 }
 
 /** The journal's last entry: its line and recorded time (what "as of" means on a page). */

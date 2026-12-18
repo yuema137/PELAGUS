@@ -16,8 +16,10 @@ by people.
 > hyperedges, checked before they start, and recorded in a journal that can be
 > checked afterwards; a run that stopped part way continues from its journal.
 > Each run gets plain pages for people, and `pelagus trace` says where a result
-> came from. Agent and human nodes, pages with an author's own text and the
-> dashboard are not built yet.
+> came from. A team's nodes and hand-offs can also be used one step at a time
+> from a shell, a Python script or an agent (`pelagus open`, `invoke`, `fire`),
+> each step recorded with who asked for it. Agent and human nodes, pages with
+> an author's own text and the dashboard are not built yet.
 
 ![PELAGUS at a glance](docs/figures/out/fig1-overview.svg)
 

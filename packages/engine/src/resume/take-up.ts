@@ -1,13 +1,16 @@
 /**
  * Taking up an existing run: everything a resume does before the run goes on,
- * so that a caller can then continue the root to its end (`resumeRun`), or
- * one day make single uses of a node on the open run.
+ * so that a caller can then continue the root to its end (`resumeRun`), or a
+ * command on a run driven from outside can make its use (`outside/use.ts`,
+ * through `takeUpHeld`, which starts with the lock held).
  *
  * Order (nothing is written before every refusal check has passed, and the
  * lock is let go on a refusal):
  * 1. Read the journal (a bad final line is tolerated): refuse a run that
  *    never started, one that ended, and one a newer engine wrote (the reader).
- * 2. Take the writer lock, or take it over from a dead holder.
+ * 2. Take the writer lock, or take it over from a dead holder, and attach the
+ *    stop sources at once (`hold.ts`): a signal before step 5 lets go of the
+ *    lock and writes nothing.
  * 3. Read the journal again under the lock, load the team's manifest (the
  *    recorded one, or `manifest`), and decide by the resume rule.
  * 4. Refuse on a host without /proc, unless the operator says the run's
@@ -20,6 +23,7 @@
  * Then the view is rebuilt.
  */
 import { existsSync } from "node:fs";
+import type { Actor } from "@pelagus/spec";
 import { join, resolve } from "node:path";
 import { ingestLogs } from "../content/ingest.js";
 import { ContentStore } from "../content/store.js";
@@ -28,8 +32,10 @@ import { adapterFor } from "../drivers/index.js";
 import { createEngine, now, type OpenOptions } from "../engine.js";
 import { failures } from "../failures.js";
 import { Faults } from "../faults.js";
+import { type Hold, holdRun } from "../hold.js";
 import { identify } from "../identity/documents.js";
 import { computeLock } from "../identity/lock.js";
+import type { StopSources } from "../interrupt.js";
 import { invoke } from "../invoke.js";
 import { releaseLock, takeOverLock } from "../journal/lock.js";
 import { interpret, notStarted, rootPath, type RunModel } from "../journal/model.js";
@@ -56,6 +62,8 @@ export interface TakeUpOptions extends Omit<OpenOptions, "runsDir"> {
   assumeStopped?: boolean;
   /** Replaces this host's /proc and the signal to a process group, for tests; both together, so a test never signals a real group it read from a made-up /proc. */
   host?: OrphanHost;
+  /** Who takes the run up, recorded on the control entry: a command on a run driven from outside (its actor document). */
+  by?: Actor;
 }
 
 /** A resume that was refused; nothing was written. */
@@ -74,19 +82,34 @@ export interface TakenUp {
 
 const NO_PROC = "cannot tell whether processes of this run are still running on this host (it has no /proc); stop them, then resume with --assume-stopped";
 
-export function takeUpRun(runDir: string, options: TakeUpOptions = {}): TakenUp {
+/**
+ * Takes up the run in `runDir` and hands it to `then`, which goes on with it
+ * (continues the root, say). The stop sources stay attached from the moment
+ * the lock is taken until `then` ends.
+ */
+export async function takeUpRun<T>(runDir: string, options: TakeUpOptions & StopSources, then: (taken: TakenUp) => Promise<T>): Promise<T> {
   const dir = resolve(runDir);
   const validator = createValidator();
+  const faults = new Faults(options.faults);
   readResumable(dir, validator);
-  takeOverLock(dir, { assumeStopped: options.assumeStopped ?? false, ...(options.host ? { proc: options.host.proc } : {}) });
+  const take = () => takeOverLock(dir, { assumeStopped: options.assumeStopped ?? false, ...(options.host ? { proc: options.host.proc } : {}) });
+  return holdRun(dir, take, { ...options, faults, point: "take-up-locked" }, (hold) => then(takeUpHeld(hold, validator, faults, options)));
+}
+
+/**
+ * Steps 3 to 7 for a run whose lock this process holds: the second entry
+ * point, for a command on a run driven from outside that must first recover
+ * the run. A refusal writes nothing and lets go of the lock before it throws.
+ */
+export function takeUpHeld(hold: Hold, validator: SchemaValidator, faults: Faults, options: TakeUpOptions): TakenUp {
   let checked: Checked;
   try {
-    checked = check(dir, validator, options);
+    checked = check(hold.dir, validator, options);
   } catch (err) {
-    releaseLock(dir);
+    releaseLock(hold.dir);
     throw err;
   }
-  return write(dir, validator, checked, options);
+  return write(hold, validator, faults, checked, options);
 }
 
 interface Checked {
@@ -115,7 +138,7 @@ function check(dir: string, validator: SchemaValidator, options: TakeUpOptions):
   if (!existsSync(manifest)) throw new ResumeRefused(`resume refused: the team's manifest ${manifest} does not exist; give it with --manifest <path>`);
   const node = loadManifestOrThrow(manifest);
   const identity = identify(node);
-  const current = { lock: computeLock(identity, manifest), definitions: identity.definitions };
+  const current = { lock: computeLock(identity, manifest, model.runStarted.lock.compared.schedule), definitions: identity.definitions };
   const decision = resumeDecision(model, current, { acceptChanged: options.acceptChanged ?? [], rerunChanged: options.rerunChanged ?? false });
   if (decision.refusal) throw new ResumeRefused(decision.refusal);
   if ((options.host?.proc ?? PROC).pids() === undefined && !options.assumeStopped) throw new ResumeRefused(`resume refused: ${NO_PROC}`);
@@ -123,18 +146,20 @@ function check(dir: string, validator: SchemaValidator, options: TakeUpOptions):
 }
 
 /** Steps 5 to 7, and the view. */
-function write(dir: string, validator: SchemaValidator, checked: Checked, options: TakeUpOptions): TakenUp {
+function write(hold: Hold, validator: SchemaValidator, faults: Faults, checked: Checked, options: TakeUpOptions): TakenUp {
   const { node, decision } = checked;
-  const faults = new Faults(options.faults);
+  const dir = hold.dir;
   const store = new ContentStore(dir);
   const repaired = checked.badFinalLine ? setAsideFinalLine(join(dir, "journal.jsonl"), store, validator) : undefined;
-  const engine = createEngine(RunDirectory.open(dir, checked.model.run, validator, { hooks: faults }), identify(node), faults, options, invoke);
+  const engine = createEngine(RunDirectory.open(dir, checked.model.run, validator, { hooks: faults }), identify(node), faults, options, invoke, hold);
+  hold.engine = engine;
   for (const document of engine.identity.documents.values()) engine.run.store.putJson(document);
   const reread = () => interpret(readJournal(engine.run.journalFile, validator), engine.run.store, true);
   engine.teams = frozenTeams(checked.model);
   if (repaired) engine.run.append({ kind: "journal_repaired", at: now(), ...repaired });
   const epoch = checked.model.epoch + 1;
-  engine.run.append({ kind: "control", at: now(), verb: "resume", epoch, ...recorded(decision), rerun_changed: Object.keys(decision.rerun).length > 0, assume_stopped: options.assumeStopped ?? false });
+  const by = options.by ? { by: engine.run.store.putJson(options.by).digest } : {};
+  engine.run.append({ kind: "control", at: now(), verb: "resume", epoch, ...recorded(decision), rerun_changed: Object.keys(decision.rerun).length > 0, assume_stopped: options.assumeStopped ?? false, ...by });
   engine.log(`resume: run ${engine.run.id}, epoch ${epoch}; ${summary(decision)}`);
   for (const note of decision.notes) engine.log(`note: ${note}`);
   let model = reread();

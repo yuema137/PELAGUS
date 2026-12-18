@@ -2,8 +2,9 @@
  * What each journal entry cites, and what cites it: entries (the attempt an
  * end closes, the firing that caused an attempt, the team attempt something
  * belongs to, the entries a firing's items came from) and objects (node and
- * hyperedge definitions, stored values, content references). Built by the
- * run model; read by verification and, later, by provenance queries.
+ * hyperedge definitions, stored values, content references, and for a run
+ * driven from outside the actor and call documents). Built by the run model;
+ * read by verification and by provenance queries.
  */
 import type { JournalEntry } from "@pelagus/spec";
 import { DIRECTORY_MEDIA_TYPE } from "../content/references.js";
@@ -74,7 +75,7 @@ function citationsOf(entry: JournalEntry, lookups: Lookups): [string, string, tr
       break;
     case "invocation_started":
       links.push(["/parent", entry.parent], ["/node", entry.node], ["/firing", entry.firing === null ? null : firingEntry(entry.firing)]);
-      links.push(...valueLinks(entry, "input", ""));
+      links.push(...valueLinks(entry, "input", ""), ["/call", entry.call]);
       break;
     case "invocation_ended":
       links.push(["/started", entry.started], ["/files", entry.files?.$content, true], ["/logs/stdout", entry.logs.stdout?.$content], ["/logs/stderr", entry.logs.stderr?.$content]);
@@ -86,11 +87,13 @@ function citationsOf(entry: JournalEntry, lookups: Lookups): [string, string, tr
       entry.combine?.units.forEach((unit, i) => links.push(...valueLinks(unit, "value", pointer("/combine/units", i))));
       entry.deliveries.forEach((d, i) => links.push(...valueLinks(d, "value", pointer("/deliveries", i))));
       entry.programs.forEach((p, i) => links.push(...valueLinks(p, "output", pointer("/programs", i))));
+      links.push(["/call", entry.call]);
       break;
     case "journal_repaired":
       links.push(["/dropped", entry.dropped]);
       break;
   }
+  if ("by" in entry) links.push(["/by", entry.by]);
   return links.filter((l): l is [string, string, true?] => typeof l[1] === "string");
 }
 

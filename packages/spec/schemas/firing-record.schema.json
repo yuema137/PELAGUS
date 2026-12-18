@@ -942,6 +942,13 @@
     "reason": {
       "type": "string"
     },
+    "by": {
+      "description": "Who asked for it from outside: the actor document (pelagus-actor/1), as it stated itself; null when that document is missing from the store."
+    },
+    "stated_reason": {
+      "type": "string",
+      "description": "The reason the caller stated, in its own words."
+    },
     "startedAt": {
       "type": "string",
       "format": "date-time"

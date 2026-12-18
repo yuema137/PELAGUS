@@ -1,12 +1,12 @@
 /** Running a node manifest: load and check it, open the run, invoke the node once on the given input, and record how the run ended. */
 import type { RunRecord } from "@pelagus/spec";
-import { checkLaunchFiles, storeLaunchFiles } from "./content/references.js";
+import { checkLaunchFiles, launchFiles, storing } from "./content/references.js";
 import { canonicalJson, EncodingError } from "./digest.js";
 import type { Engine, InvocationOutcome } from "./drivers/adapter.js";
 import { now, type OpenOptions, openRun, stoppable } from "./engine.js";
 import { type StopSources, throwIfStopping, withStopSources } from "./interrupt.js";
 import { invoke } from "./invoke.js";
-import { InputError } from "./errors.js";
+import { ConfigError, InputError } from "./errors.js";
 import { JournalError } from "./journal/reader.js";
 import { loadManifestOrThrow } from "./load/index.js";
 import { buildView } from "./view/index.js";
@@ -33,30 +33,37 @@ export interface RunResult {
  */
 export async function runTeam(manifestPath: string, given: unknown, options: RunOptions): Promise<RunResult> {
   const node = loadManifestOrThrow(manifestPath);
+  if (node.team?.schedule.kind === "none") {
+    const id = node.definition.id;
+    throw new ConfigError(`${id} has no scheduler of ours (schedule: none); drive it with pelagus open, or give it schedule: { kind: graph }`);
+  }
   checkInput(given, options.inputFiles);
   let input = given;
   const engine = openRun(node, options, invoke, (store) => {
-    if (options.inputFiles !== undefined) input = storeLaunchFiles(given, options.inputFiles, store);
+    if (options.inputFiles !== undefined) input = launchFiles(given, options.inputFiles, storing(store));
   });
   return driveToEnd(engine, options, () => invoke({ node, path: node.definition.id, input, attempts: 1, firing: null, parent: null }, engine));
+}
+
+/** Drives a new run to its end (`endRun`) with its stop sources attached. */
+export async function driveToEnd(engine: Engine, sources: StopSources, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
+  return withStopSources(stoppable(engine), sources, () => endRun(engine, root));
 }
 
 /**
  * Drives a run to its end: `root` invokes (or continues) the root node; its
  * outcome is recorded with `run_ended`, and the process lets go of the run,
- * whatever happens. A run stopped from outside records no end.
+ * whatever happens. A run stopped from outside records no end. The caller
+ * attaches the stop sources.
  */
-export async function driveToEnd(engine: Engine, sources: StopSources, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
+export async function endRun(engine: Engine, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
   let outcome: InvocationOutcome;
   try {
-    outcome = await withStopSources(stoppable(engine), sources, async () => {
-      const outcome = await root();
-      throwIfStopping(engine.stop);
-      engine.faults.at("before-run-ended");
-      engine.run.append({ kind: "run_ended", at: now(), state: outcome.state === "succeeded" ? "succeeded" : "failed" });
-      engine.checkJournal?.();
-      return outcome;
-    });
+    outcome = await root();
+    throwIfStopping(engine.stop);
+    engine.faults.at("before-run-ended");
+    engine.run.append({ kind: "run_ended", at: now(), state: outcome.state === "succeeded" ? "succeeded" : "failed" });
+    engine.checkJournal?.();
   } catch (err) {
     letGoAfterError(engine);
     throw err;

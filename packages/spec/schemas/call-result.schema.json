@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "format",
+    "verb",
+    "run",
+    "reused",
+    "entries",
+    "next"
+  ],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "pelagus-call/1"
+    },
+    "verb": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "type": "string",
+          "const": "invoke"
+        },
+        {
+          "type": "string",
+          "const": "fire"
+        },
+        {
+          "type": "string",
+          "const": "end"
+        }
+      ]
+    },
+    "run": {
+      "type": "string",
+      "description": "The run directory, as an absolute path."
+    },
+    "reused": {
+      "type": "boolean",
+      "description": "true: the same call with the same key was already made; it was answered from the journal and nothing was written."
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "description": "Journal lines this command wrote; empty when reused."
+    },
+    "state": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "type": "string",
+          "const": "succeeded"
+        },
+        {
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "type": "string",
+          "const": "interrupted"
+        }
+      ],
+      "description": "open: a run driven from outside that has not ended, with no command working on it and nothing left unfinished. running: an engine or a command holds it. interrupted: stopped from outside before it reached its own conclusion, or a command on it died; it keeps complete records. succeeded, failed: it ended. (halted is reserved for a run a node halts.)"
+    },
+    "page": {
+      "type": "string",
+      "description": "The run's page (run.md), as an absolute path."
+    },
+    "invocation": {
+      "type": "object",
+      "required": [
+        "path",
+        "attempts",
+        "state",
+        "input_from",
+        "by",
+        "record"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Invocation path, with @n from the second use of an instance."
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Attempts recorded for this use."
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "succeeded"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            },
+            {
+              "type": "string",
+              "const": "refused"
+            }
+          ]
+        },
+        "input_from": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "firing",
+                "line",
+                "set"
+              ],
+              "properties": {
+                "firing": {
+                  "type": "string",
+                  "description": "Path of the hand-off whose delivery it took up."
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Journal line of that firing."
+                },
+                "set": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^.*$": {}
+                  },
+                  "description": "Fields the caller set on the delivery (dotted path to value); empty when none."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "supplied"
+              ],
+              "properties": {
+                "supplied": {
+                  "type": "string",
+                  "description": "Who supplied the whole input, as it stated itself."
+                }
+              },
+              "additionalProperties": false
+            }
+          ],
+          "description": "a delivery { firing, line, set } or a supplied input { supplied }"
+        },
+        "by": {
+          "type": "string",
+          "description": "Who asked for it, as it stated itself, in words."
+        },
+        "output": {
+          "description": "The value, or { stored: <store path> } when its canonical encoding is over 1024 bytes."
+        },
+        "failure": {
+          "type": "object",
+          "required": [
+            "class",
+            "blame",
+            "retryable",
+            "counts_as_attempt",
+            "message"
+          ],
+          "properties": {
+            "class": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Owned by the node. Reserved: output_invalid, timeout, resource, driver_error, halt, no_output, loop_failed, input_invalid, interrupted, reference_mismatch."
+            },
+            "blame": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "node"
+                },
+                {
+                  "type": "string",
+                  "const": "environment"
+                },
+                {
+                  "type": "string",
+                  "const": "infrastructure"
+                }
+              ]
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "counts_as_attempt": {
+              "type": "boolean",
+              "description": "False when the failure was predicted before any cost."
+            },
+            "message": {
+              "type": "string"
+            },
+            "details": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": true,
+              "description": "Open structured details; for class interrupted, how it was interrupted."
+            }
+          },
+          "additionalProperties": false
+        },
+        "record": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The invocation_ended entry of its last attempt (sha256: followed by 64 lowercase hex digits)"
+        },
+        "files": {
+          "type": "string",
+          "description": "Store path of the attempt's files/ tree, relative to the run directory."
+        }
+      },
+      "additionalProperties": false
+    },
+    "firing": {
+      "type": "object",
+      "required": [
+        "path",
+        "id",
+        "outcome",
+        "deliveries"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Firing path, with @n from the second firing of a hand-off."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "The firing id (sha256: followed by 64 lowercase hex digits)"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "delivered"
+            },
+            {
+              "type": "string",
+              "const": "rejected"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            },
+            {
+              "type": "string",
+              "const": "not_fired"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it did not deliver (the firing's own reason)."
+        },
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "head",
+              "status"
+            ],
+            "properties": {
+              "head": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "delivered"
+                  },
+                  {
+                    "type": "string",
+                    "const": "skipped"
+                  },
+                  {
+                    "type": "string",
+                    "const": "blocked"
+                  }
+                ]
+              },
+              "value": {
+                "description": "The value, or { stored: <store path> } when its canonical encoding is over 1024 bytes."
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "next": {
+      "type": "object",
+      "required": [
+        "pending",
+        "ready"
+      ],
+      "properties": {
+        "pending": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "description": "Instances with a delivery waiting to be taken up."
+        },
+        "ready": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Lowercase identifier: letters, digits and hyphens, starting with a letter."
+          },
+          "description": "Hand-offs every tail of which has an ended use newer than their last firing."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "description": "What one command on a run driven from outside answers."
+}

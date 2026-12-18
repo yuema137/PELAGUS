@@ -98,6 +98,46 @@ edited `team.yaml` in a way that finished work depends on (say `order: min` to
 `order: max` after the choice was made), resume refuses and tells you how to
 go on.
 
+## Drive it yourself, one step at a time
+
+The same team can be used without its own schedule: you (or your script, or
+an agent) decide each step, and PELAGUS runs it, records it and checks it.
+
+```bash
+cd examples/best-of-three
+export PYTHONPATH="$(cd ../.. && pwd)/packages/sdk-python/src"
+export PELAGUS_ACTOR='{"kind": "person", "name": "Ada"}'   # who asks; optional
+RUN=$(pelagus open team.yaml --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["run"])')
+pelagus fire "$RUN" hand-out --input input.json --reason "one study at three resolutions"
+pelagus invoke "$RUN" sim-a
+pelagus invoke "$RUN" sim-b      # fails, as in the team run; exit 1
+pelagus invoke "$RUN" sim-c
+pelagus fire "$RUN" keep-most-precise --reason "two of three succeeded; keep the most precise"
+pelagus invoke "$RUN" summarize
+pelagus fire "$RUN" hand-back
+pelagus end "$RUN" --reason "summary delivered"
+pelagus verify "$RUN"
+```
+
+(`pelagus` is the engine's command; in a checkout without it on your `PATH`,
+use `node ../../packages/engine/dist/cli.js` in its place.) The summary is the
+one the team run gives, and the run's page lists who asked for each step and
+the reasons they gave. `summarize` takes its input only from
+`keep-most-precise`: a made-up input is refused, and one field of the delivery
+can be changed with `--set` (`pelagus invoke "$RUN" sim-a --set samples=800`),
+recorded with who set it.
+
+Two scripts do the same: `orchestrate.sh` and `orchestrate.py` (with the
+Python client `pelagus_sdk.orchestrate`). Set `PELAGUS_COMMAND` to the command
+that runs the engine if `pelagus` is not on your `PATH`:
+
+```bash
+PELAGUS_COMMAND="node $(cd ../.. && pwd)/packages/engine/dist/cli.js" python3 orchestrate.py
+```
+
+Kill the script part way and run it again with the run directory it printed
+(`python3 orchestrate.py runs/<run-id>`): what finished is not done again.
+
 ## Files
 
 | File | What it is |
@@ -107,6 +147,7 @@ go on.
 | `nodes/*.py` | The node programs, written with `pelagus_sdk` |
 | `schemas/*.json` | Input and output schemas |
 | `input.json` | Input for one run |
+| `orchestrate.sh`, `orchestrate.py` | The team driven step by step from a shell script and from Python |
 
 Things to try in `team.yaml`:
 

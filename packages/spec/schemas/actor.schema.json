@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "format",
+        "kind",
+        "name",
+        "stated"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "pelagus-actor/1"
+        },
+        "kind": {
+          "type": "string",
+          "const": "person"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stated": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true,
+          "description": "Anything else the caller says about itself: recorded, not interpreted."
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "format",
+        "kind",
+        "harness",
+        "session",
+        "stated"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "pelagus-actor/1"
+        },
+        "kind": {
+          "type": "string",
+          "const": "agent"
+        },
+        "harness": {
+          "type": "string",
+          "minLength": 1
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stated": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true,
+          "description": "Anything else the caller says about itself: recorded, not interpreted."
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "format",
+        "kind",
+        "program",
+        "stated"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "pelagus-actor/1"
+        },
+        "kind": {
+          "type": "string",
+          "const": "program"
+        },
+        "program": {
+          "type": "object",
+          "required": [
+            "path",
+            "digest"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Absolute path of the program's file."
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "The file's content when the command ran (sha256: followed by 64 lowercase hex digits)"
+            }
+          },
+          "additionalProperties": false
+        },
+        "stated": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true,
+          "description": "Anything else the caller says about itself: recorded, not interpreted."
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "format",
+        "kind",
+        "stated"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "pelagus-actor/1"
+        },
+        "kind": {
+          "type": "string",
+          "const": "unknown"
+        },
+        "stated": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true,
+          "description": "Anything else the caller says about itself: recorded, not interpreted."
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "description": "an actor document (pelagus-actor/1): person, agent, program or unknown"
+}

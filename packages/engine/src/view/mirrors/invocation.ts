@@ -10,11 +10,13 @@ import { annotatedValues } from "../../outcome.js";
 import { chose, deliveredBy, itemUse, takenBy } from "../../provenance/relations.js";
 import { labelOf, nameIn, nodeSchemas, programSources } from "../../read-run.js";
 import { command, type PageContext } from "./context.js";
-import { attachments, fieldsTable, type FactsContext } from "./facts.js";
+import { attachments, fieldsTable, type FactsContext, shownValue } from "./facts.js";
+import { actorOf, askedFor, instanceOf, sameContentNotes } from "./outside.js";
 import { headName } from "./firing-sentences.js";
 import { acceptedNode, excludedWhy, interruptedOwn, leadingLimit, type Limit, notRecordedOfProgram, verdictLimits } from "./limits.js";
 import { heading, list, nextActions, page, paragraph } from "./page.js";
-import { absenceWords, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, sizeWords, span, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
+import { absenceWords, actorNamed, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, sizeWords, span, statedReason, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
+import { valueAt } from "../../values.js";
 
 export function invocationPage(ctx: PageContext, attempt: AttemptLines): string {
   const all = ctx.model.invocations.get(attempt.path) ?? [attempt];
@@ -54,8 +56,8 @@ function title(ctx: PageContext, attempt: AttemptLines, last: boolean): string {
   return `${name} ${ended.state === "refused" ? "was not run" : "failed"} on attempt ${a} of ${n}: ${failureCause(failure)}`;
 }
 
-/** "`path`, node `id`, attempt a of n." with the budget sentence when an earlier attempt does not count. */
-export function identity(ctx: PageContext, attempt: AttemptLines, kind: "node" | "team"): string {
+/** "`path`, node `id`, attempt a of n." (with `by`, such as who opened it, before the period) and the budget sentence when an earlier attempt does not count. */
+export function identity(ctx: PageContext, attempt: AttemptLines, kind: "node" | "team", by?: string): string {
   const name = nameIn(ctx.model, attempt.started.entry);
   const all = ctx.model.invocations.get(attempt.path) ?? [attempt];
   const n = attemptsBudget(attempt, name, ctx.store);
@@ -65,12 +67,12 @@ export function identity(ctx: PageContext, attempt: AttemptLines, kind: "node" |
     return why ? [{ a: e.started.entry.attempt, why }] : [];
   });
   const head = `\`${attempt.path}\`, ${kind} \`${labelOf(ctx.model, attempt.path)?.id ?? name}\`, attempt ${a}`;
-  if (uncounted.length === 0) return `${head} of ${n}.`;
+  if (uncounted.length === 0) return `${head} of ${n}${by ? `, ${by}` : ""}.`;
   const reasons = [...new Set(uncounted.map((u) => u.why))].map((why) => {
     const numbers = uncounted.filter((u) => u.why === why).map((u) => String(u.a));
     return numbers.length === 1 ? `attempt ${numbers[0]} does not count, because it was ${why}` : `attempts ${everyName(numbers)} do not count, because they were ${why}`;
   });
-  return `${head}. It may use ${counted(n, "attempt")}; ${reasons.join("; ")}.`;
+  return `${head}${by ? `, ${by}` : ""}. It may use ${counted(n, "attempt")}; ${reasons.join("; ")}.`;
 }
 
 /** The node's own description, on one line. */
@@ -160,14 +162,50 @@ function useSentence(ctx: PageContext, f: FiringEntry, index: number): string {
 }
 
 function given(ctx: PageContext, attempt: AttemptLines): string | undefined {
-  const input = ctx.model.value(attempt.started.entry, "input");
+  const started = attempt.started.entry;
+  const input = ctx.model.value(started, "input");
   if (input === undefined) return undefined;
   const fed = deliveredBy(ctx.model, attempt.started);
-  const by = fed ? `by the hand-off ${nameIn(ctx.model, fed.entry)}` : "the run's input";
-  if (typeof input === "object" && input !== null && !Array.isArray(input) && Object.keys(input).length === 0) return `**What it was given** (${by}): an empty object.`;
-  const schema = nodeSchemas(ctx.model, attempt.started.entry.node).input;
+  const from = givenFrom(ctx, attempt, fed?.entry);
+  if (typeof input === "object" && input !== null && !Array.isArray(input) && Object.keys(input).length === 0) return paragraph(`**What it was given** (${from}): an empty object.`);
+  const schema = nodeSchemas(ctx.model, started.node).input;
   const unavailable = schema ? "" : `\n\n${paragraph("Field descriptions are unavailable: the input schema is not in the run's store.")}`;
-  return `**What it was given** (${by}):\n\n${fieldsTable(input, schema, facts(ctx, attempt, false))}${unavailable}`;
+  const notes = fed && started.set ? setNotes(ctx, fed.entry, attempt) : undefined;
+  const same = fed ? [] : sameContentNotes(ctx.model, attempt.started, input, actorNamed(actorOf(ctx.model, started.by)));
+  const sameText = same.length > 0 ? `\n\n${paragraph(`**Same content.** ${same.join(" ")}`)}` : "";
+  return `${paragraph(`**What it was given** (${from}):`)}\n\n${fieldsTable(input, schema, { ...facts(ctx, attempt, false), ...(notes ? { notes } : {}) })}${unavailable}${sameText}`;
+}
+
+/**
+ * Where an attempt's input came from, as its page says it: a hand-off (with
+ * the fields a caller set on its delivery), a caller who supplied it, or the
+ * run's input; with the reason the caller stated.
+ */
+export function givenFrom(ctx: PageContext, attempt: AttemptLines, fed: FiringEntry | undefined): string {
+  const started = attempt.started.entry;
+  const reason = started.stated_reason === undefined ? "" : `; ${statedReason(started.stated_reason)}`;
+  const set = started.set ? `, with ${everyName(Object.keys(started.set))} set by ${actorNamed(actorOf(ctx.model, started.by))}` : "";
+  if (fed) return `by the hand-off ${nameIn(ctx.model, fed)}${set}${reason}`;
+  if (started.parent === null) return "the run's input";
+  return `${askedFor(ctx.model, started).replace(/^asked for by/, "supplied by")}; no hand-off delivered it`;
+}
+
+/** For each field a caller set on a delivery, what the table says beside its value: who set it, and what the hand-off gave. */
+function setNotes(ctx: PageContext, fed: FiringEntry, attempt: AttemptLines): Record<string, string> {
+  const started = attempt.started.entry;
+  const head = instanceOf(ctx.model, started);
+  const delivery = fed.deliveries.find((d) => d.head === head && d.status === "delivered");
+  const delivered = delivery && ctx.model.value(delivery, "value");
+  const who = actorNamed(actorOf(ctx.model, started.by));
+  const shown = facts(ctx, attempt, false);
+  return Object.fromEntries(
+    Object.keys(started.set ?? {}).map((path) => {
+      const gave = valueAt(delivered, path);
+      const top = path.split(".")[0]!;
+      const named = path === top ? "" : `${path} `;
+      return [top, `${named}set by ${who}; the hand-off gave ${gave.found ? shownValue(gave.value, "", shown) : "none"}`];
+    }),
+  );
 }
 
 function facts(ctx: PageContext, attempt: AttemptLines, linkValues: boolean): FactsContext {

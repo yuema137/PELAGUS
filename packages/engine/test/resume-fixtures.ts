@@ -5,7 +5,7 @@
  * per start of a node program, so a program run again without a journal
  * entry shows as an extra line.
  */
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
@@ -44,6 +44,20 @@ export function killed(faults: object[], counter: string, run: { manifest?: stri
   const ended = spawnSync("node", [fixture, ...args], { env: { ...process.env, PYTHONPATH, PELAGUS_TEST_COUNTER: counter }, encoding: "utf8" });
   expect([ended.signal, ended.stderr]).toEqual(["SIGKILL", ""]);
   return "resume" in run ? run.resume : join(runs, readdirSync(runs)[0]!);
+}
+
+/**
+ * Starts the fault fixture resuming `dir` with a wait point named by `fault`;
+ * resolves once it says it is waiting there, with the child (to signal by its
+ * own pid) and its exit code to come.
+ */
+export async function waitingAt(fault: object, dir: string, options: object = {}): Promise<{ child: ChildProcess; exited: Promise<number | null> }> {
+  const child = spawn("node", [fixture, "resume", dir, JSON.stringify([fault]), JSON.stringify(options)], { env: { ...process.env, PYTHONPATH }, stdio: ["ignore", "ignore", "pipe"] });
+  const exited = new Promise<number | null>((done) => child.once("exit", (code) => done(code)));
+  let said = "";
+  child.stderr!.on("data", (d) => (said += d));
+  await waitFor(() => said.startsWith("waiting at "), 25_000);
+  return { child, exited };
 }
 
 /** The live members of the process groups the run's attempts recorded. */

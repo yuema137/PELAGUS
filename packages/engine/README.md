@@ -54,7 +54,8 @@ npm run pelagus -- verify runs/<run-id>   # check the run offline, running nothi
 `verify` checks that the journal's lines chain, that every stored object still
 has its digest's content, that each firing's choice follows from its inputs
 (its built-in stages are recomputed, and a validator's or stage program's
-recorded output is used instead of running it), and that each node's input
+recorded output is used instead of running it), that what each firing took
+from a node is what that node's record says, and that each node's input
 and output match what was delivered and what its schemas allow. It exits 0
 with no finding and 1 with findings.
 
@@ -278,7 +279,9 @@ run 2026-12-17T03-18-46-419Z-0c7d: succeeded
 
 `sim-a` is not run again, `hand-out` is not fired again, and the summary is
 the one an uninterrupted run gives. Each resume adds a `control` entry to the
-journal; `epoch` counts the engine processes that drove the run.
+journal; `epoch` counts the engine processes that drove the run. A resume
+stopped (Ctrl-C, SIGTERM) before it wrote anything lets go of the run and
+leaves the journal as it was; once it has written, it stops like a run.
 
 ### After an edit
 
@@ -287,12 +290,15 @@ resume compares what it would run now with the definitions in force for the
 run: the ones it started with, as earlier resumes changed them. A change that
 nothing finished depends on is taken, and recorded. A change that finished
 work depends on refuses the resume and says what changed, since which journal
-line the definition is in force, and which journal lines depend on it:
+line the definition is in force, where that definition is kept in the run (a
+JSON document you can read to restore it), and which journal lines depend on
+it:
 
 ```text
 resume refused: a definition changed that finished work depends on.
   hyperedge best-of-three/keep-most-precise
     in force: sha256:80ec9150… (since journal line 1)
+    stored:   store/sha256/80ec9150… in the run directory (pelagus-hyperedge/1)
     now:      sha256:e4023d66…
     produced under it: journal line 10
 Restore the definition in force to continue this run, resume with --rerun-changed
@@ -328,6 +334,129 @@ Resume writes nothing when it refuses, and exits 2:
 A damaged last line, as a crash in the middle of a write leaves, is set aside
 in the store and recorded (`journal_repaired`), and the run goes on.
 
+## Using a team step by step
+
+A team's nodes and hand-offs can also be used one at a time, by a person, a
+script or an agent, instead of by the team's own schedule. Each command is
+one short process over the run directory; the engine runs the step, records
+it in the same journal, and checks it as it checks a team run. With the
+example:
+
+```text
+$ export PELAGUS_ACTOR='{"kind": "person", "name": "Ada"}'
+$ pelagus open examples/best-of-three/team.yaml
+opened /work/study/runs/2026-12-18T04-41-19-388Z-941c over best-of-three (its own schedule is not used)
+page: /work/study/runs/2026-12-18T04-41-19-388Z-941c/run.md
+$ RUN=/work/study/runs/2026-12-18T04-41-19-388Z-941c
+$ pelagus fire $RUN hand-out --input examples/best-of-three/input.json --reason "one study at three resolutions"
+delivered best-of-three/hand-out: to sim-a, sim-b, sim-c
+$ pelagus invoke $RUN sim-a
+ok    best-of-three/sim-a
+$ pelagus invoke $RUN sim-b
+FAIL  best-of-three/sim-b: output_invalid: output does not satisfy the output schema: /: must have required property 'uncertainty'
+$ pelagus status $RUN
+state: open
+best-of-three/sim-a  succeeded  journal line 5, asked for by person Ada
+best-of-three/sim-b  failed (output_invalid)  journal line 7, asked for by person Ada
+waiting: a delivery to sim-c (journal line 3)
+$ pelagus invoke $RUN sim-c
+ok    best-of-three/sim-c
+$ pelagus fire $RUN keep-most-precise --reason "two of three succeeded; keep the most precise"
+delivered best-of-three/keep-most-precise: to summarize
+$ pelagus invoke $RUN summarize
+ok    best-of-three/summarize
+$ pelagus fire $RUN hand-back
+delivered best-of-three/hand-back: to output
+$ pelagus end $RUN --reason "summary delivered"
+run 2026-12-18T04-41-19-388Z-941c: succeeded
+page: /work/study/runs/2026-12-18T04-41-19-388Z-941c/run.md
+```
+
+The summary is the one the team run gives, `pelagus verify $RUN` finds
+nothing, and `show` and `trace` work as for any run. `pelagus describe
+<team or run>` lists the instances and hand-offs and what feeds each.
+
+**Exit codes.** 0: done (or answered); 1: done and recorded, and the step did
+not succeed (`sim-b` above); 2: refused, with the reason and what to do:
+nothing of the step asked for was written (if the command first had to
+recover the run after another command died, it says so on the line before,
+and that recovery stands); 75: another command holds the run. Every command
+takes `--json` and then prints one JSON object (the forms `call-result`,
+`status`, `describe`, `verify` and, for a refusal, `refusal` in
+[`@pelagus/spec`](../spec)), which names the entries it wrote, the page, and
+what is waiting or ready next. An agent that knows nothing of a team can
+work from `describe --json` (each node's schemas as files it can read, each
+hand-off's stages as data) and `status --json` (what waits, what is ready)
+alone.
+
+**What you may give.** A node a hand-off feeds takes its input from that
+hand-off's delivery; a made-up whole input is refused:
+
+```text
+$ pelagus invoke $RUN summarize --input made-up.json
+refused: summarize is fed by the hand-off keep-most-precise, so its input comes from a delivery.
+Fix: fire keep-most-precise (choose tails with --tail, or leave one out with --without), then
+invoke summarize; to change one field of that delivery, use --set <field>=<json>. This run does not
+allow a whole input to be supplied to a step a hand-off feeds (recorded when it was opened).
+```
+
+`--set samples=800` changes one field of the delivery, and the record and
+the page say who set it and what the hand-off gave. A value the node's input
+schema does not allow is refused before anything is written, and the
+delivery still waits. A node no hand-off feeds
+takes `--input`; so does a hand-off from the team's input. A supplied value
+may carry `{ "$file": <path> }` (stored by the command), but not a
+`$content` reference to something already in the run: files reach a node
+from another node only through a hand-off. `fire` uses each tail's latest
+use that is over; `--tail <instance>=<path or line>` names another one,
+`--without <instance>` leaves one out.
+
+**Who asks, and why.** `PELAGUS_ACTOR` (JSON: `{ "kind": "person", "name":
+... }`, `{ "kind": "agent", "harness": ..., "session": ... }`, `{ "kind":
+"program", "program": <path> }`) or `--by <file>` says who asks; for a
+program the engine adds the digest of its file. Nothing stated is recorded
+as such. `--reason` is kept with the step. Both are recorded as stated, never
+checked, and the pages say so.
+
+**Keys, and running a script again.** `--key <name>` names a use: the same
+key with the same call is answered from the journal (nothing runs again), the
+same key with another call is refused. This holds after `end` too: a keyed
+call made before is answered, and `end` with the same `--failed` (or none)
+is answered as done; any other use of an ended run is refused. So a script
+that gives every use a key can be killed at any point, even after its end,
+and run again over the same run directory. Keys belong to the run, not to
+whoever asks: everyone using a run shares them, so callers working on one
+run should give keys that cannot collide (a prefix of their own, say).
+
+**One command at a time.** A writing command holds the run from its first
+check to its last entry, including while a node runs, so a long node holds
+the run's writes for as long as it runs; another writing command meanwhile
+exits 75 at once, or waits with `--wait`. `status`, `describe`, `show`,
+`trace` and `verify` answer at any time.
+
+**When a command dies.** If a command is killed while its node runs, the next
+command on the run recovers it first: it stops what is left of the node,
+closes that attempt as interrupted, adds a `control` entry naming who
+recovered it, and prints `recovered the run first: a command had stopped
+unexpectedly (journal line <n>)`. Invoking the instance again runs it as its
+next attempt. `pelagus resume` on such a run only recovers it.
+
+**The page.** `run.md` of such a run says it was driven from outside, lists
+who asked for each step with their reasons, says which hand-off delivered to
+which node, what was set and supplied and by whom, and what is waiting next
+while it is open.
+
+**What this version does not do.** It cannot add a node or a hand-off to an
+open run: after such an edit every command refuses with "this version cannot
+add to an open run (added: ...); open a new run with the changed team, or
+remove the addition to continue this one". Other edits follow the rules of
+resume above. A team with `schedule: { kind: none }` has no scheduler of
+ours: it can only be opened this way, not run with `pelagus run`.
+
+From Python, [`pelagus_sdk.orchestrate`](../sdk-python) runs these commands
+for you; [`examples/best-of-three`](../../examples/best-of-three) has the
+session as a shell script and as a Python script.
+
 ## Requirements and options
 
 The engine runs on Linux with `/proc` and `/bin/sh`. Library callers use
@@ -339,8 +468,13 @@ relative to), and `resumeRun(runDir, options)` with `log`, `signal`,
 `assumeStopped`; a refusal rejects with `ResumeRefused` (or the lock's or the
 journal's error). `takeUpRun(runDir, options)` does everything a resume does
 before the run goes on (lock, checks, the `control` entry, closing what was
-left open) and returns the engine. `differential` and `faults` exist for
-tests.
+left open) and returns the engine. The step-by-step commands are
+`openOutside(manifest, { runsDir, actor })`, `invokeIn(runDir, instance,
+options)`, `fireIn(runDir, hyperedge, options)`, `endOutside(runDir,
+options)` and `statusOf(runDir)`; each writing one resolves to the
+`call-result` form and rejects with `UseRefused` when it refuses (or the
+lock's error, with `busy` set, when another process holds the run).
+`differential` and `faults` exist for tests.
 
 While an engine drives a run, `runs/<run-id>/lock` holds its process id, its
 start time and its host.
