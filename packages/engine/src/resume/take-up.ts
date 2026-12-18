@@ -130,7 +130,7 @@ function check(dir: string, validator: SchemaValidator, options: TakeUpOptions):
   if (!existsSync(manifest)) throw new ResumeRefused(`resume refused: the team's manifest ${manifest} does not exist; give it with --manifest <path>`);
   const node = loadManifestOrThrow(manifest);
   const identity = identify(node);
-  const current = { lock: computeLock(identity, manifest), definitions: identity.definitions };
+  const current = { lock: computeLock(identity, manifest, model.runStarted.lock.compared.schedule), definitions: identity.definitions };
   const decision = resumeDecision(model, current, { acceptChanged: options.acceptChanged ?? [], rerunChanged: options.rerunChanged ?? false });
   if (decision.refusal) throw new ResumeRefused(decision.refusal);
   if ((options.host?.proc ?? PROC).pids() === undefined && !options.assumeStopped) throw new ResumeRefused(`resume refused: ${NO_PROC}`);

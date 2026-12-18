@@ -51,7 +51,7 @@ export function openRun(
   const engine = createEngine(RunDirectory.create(options.runsDir, { hooks: faults }), identity, faults, options, invoke);
   for (const document of identity.documents.values()) engine.run.store.putJson(document);
   storeInput(engine.run.store);
-  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock: computeLock(identity, node.path), definitions: identity.definitions });
+  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock: computeLock(identity, node.path, "serial"), definitions: identity.definitions });
   return engine;
 }
 

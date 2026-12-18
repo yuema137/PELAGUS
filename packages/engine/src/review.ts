@@ -13,6 +13,10 @@ export function review(manifest: string, print: (line: string) => void): number 
     print(`loose points (accepted and recorded, listed so they are a visible choice):`);
     for (const l of result.loose) print(`  ${l.file}: ${l.at}: ${l.what}`);
   }
+  if (result.information.length > 0) {
+    print(`information (allowed in a team with no scheduler of ours, which is driven from outside):`);
+    for (const i of result.information) print(`  ${i.file}: ${i.at}: ${i.what}`);
+  }
   if (result.sources.length > 0) {
     print(`sources (files whose content is part of a definition's digest):`);
     for (const s of result.sources) print(`  ${s.file}: ${s.at}: ${s.sources.length > 0 ? s.sources.join(", ") : "none"}`);

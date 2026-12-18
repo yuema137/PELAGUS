@@ -22,11 +22,19 @@ export interface TeamGraph {
 const INPUT = BOUNDARY.input;
 const OUTPUT = BOUNDARY.output;
 
+/**
+ * Every check of the hypergraph. Two belong to a scheduler of ours, which
+ * invokes every delivery: one hyperedge per head, and no cycle. A team with
+ * no scheduler of ours (`schedule: none`) is driven from outside, where the
+ * same rule holds as it runs (each invocation takes at most one delivery,
+ * each delivery is taken at most once), so for it those two are information.
+ */
 export function checkGraph(graph: TeamGraph, findings: Findings): void {
+  const relaxed = graph.schedule.kind === "none";
   checkUniqueIds(graph, findings);
   for (const edge of graph.edges) checkEndpoints(edge, graph, findings);
-  checkOneDeliveryPerHead(graph, findings);
-  checkAcyclic(graph, findings);
+  checkOneDeliveryPerHead(graph, findings, relaxed);
+  checkAcyclic(graph, findings, relaxed);
   if (graph.schedule.kind === "sequence") checkSequence(graph, graph.schedule.order, findings);
 }
 
@@ -61,9 +69,9 @@ function checkEndpoints(edge: GraphEdge, graph: TeamGraph, findings: Findings): 
  * Static form of "one invocation is caused by one delivery" for a
  * team without loops or routes: every node instance and the team `output` is
  * the head of exactly one hyperedge. When loops arrive this check is relaxed
- * here, and only here; the dynamic rule stays.
+ * here, and only here; the dynamic rule stays. `relaxed`: information only.
  */
-function checkOneDeliveryPerHead(graph: TeamGraph, findings: Findings): void {
+function checkOneDeliveryPerHead(graph: TeamGraph, findings: Findings, relaxed: boolean): void {
   const incoming = new Map<string, string[]>();
   for (const edge of graph.edges) {
     for (const head of new Set(edge.to.map((e) => e.instance))) incoming.set(head, [...(incoming.get(head) ?? []), edge.id]);
@@ -71,16 +79,21 @@ function checkOneDeliveryPerHead(graph: TeamGraph, findings: Findings): void {
   for (const head of [...graph.instances, OUTPUT]) {
     const edges = incoming.get(head) ?? [];
     if (edges.length === 1) continue;
-    const message =
-      edges.length === 0
-        ? `'${head}' is the head of no hyperedge, so it would never be invoked`
-        : `'${head}' is the head of ${edges.length} hyperedges (${edges.join(", ")}); in a team without loops each head has exactly one`;
-    const fix = edges.length === 0 ? `add a hyperedge to '${head}', or remove it` : "merge them into one hyperedge with several tails";
-    findings.problem(graph.file, head === OUTPUT ? "/driver/hyperedges" : pointer("/driver/nodes", head), message, fix);
+    const at = head === OUTPUT ? "/driver/hyperedges" : pointer("/driver/nodes", head);
+    if (relaxed) findings.inform(graph.file, at, headInformation(head, edges));
+    else if (edges.length === 0) findings.problem(graph.file, at, `'${head}' is the head of no hyperedge, so it would never be invoked`, `add a hyperedge to '${head}', or remove it`);
+    else findings.problem(graph.file, at, `'${head}' is the head of ${edges.length} hyperedges (${edges.join(", ")}); in a team without loops each head has exactly one`, "merge them into one hyperedge with several tails");
   }
 }
 
-function checkAcyclic(graph: TeamGraph, findings: Findings): void {
+/** What a head of no hyperedge, or of several, means in a team driven from outside. */
+function headInformation(head: string, edges: string[]): string {
+  if (edges.length > 0) return `'${head}' is the head of ${edges.length} hyperedges (${edges.join(", ")}): a scheduled team would need a loop to use them all`;
+  if (head === OUTPUT) return "'output' is the head of no hyperedge: nothing can be handed to the team's output, so a run of it can only end failed";
+  return `'${head}' is the head of no hyperedge: it takes an input supplied from outside`;
+}
+
+function checkAcyclic(graph: TeamGraph, findings: Findings, relaxed: boolean): void {
   const next = new Map<string, Set<string>>();
   for (const edge of graph.edges) {
     for (const tail of edge.from) {
@@ -90,9 +103,9 @@ function checkAcyclic(graph: TeamGraph, findings: Findings): void {
     }
   }
   const cycle = findCycle(graph.instances, next);
-  if (cycle) {
-    findings.problem(graph.file, "/driver/hyperedges", `the hyperedges form a cycle: ${cycle.join(" -> ")}`, "remove one hand-off of the cycle; loops are not supported yet");
-  }
+  if (!cycle) return;
+  if (relaxed) findings.inform(graph.file, "/driver/hyperedges", `the hyperedges form a cycle: ${cycle.join(" -> ")}: a scheduled team would need a loop to follow it`);
+  else findings.problem(graph.file, "/driver/hyperedges", `the hyperedges form a cycle: ${cycle.join(" -> ")}`, "remove one hand-off of the cycle; loops are not supported yet");
 }
 
 /** Depth-first search; returns one cycle as a path whose first and last element are equal. */

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { compat, propertySchema, subSchema } from "../src/load/compat.js";
@@ -310,6 +310,71 @@ describe("load checks", () => {
       "/driver/hyperedges/back/combine: missing required field 'order'",
       "/id: must match pattern \"^[a-z][a-z0-9-]*$\" (got \"A\")",
     ]);
+  });
+});
+
+describe("a team with no scheduler of ours (schedule: none)", () => {
+  const none = (hyperedges: object, nodes: Record<string, string> = { a1: "a.yaml" }) => ({ ...(chain(hyperedges, nodes) as { driver: object }), driver: { ...(chain(hyperedges, nodes) as { driver: object }).driver, schedule: { kind: "none" } } });
+  const information = (team: object) => loadManifest(world(team)).information.map((i) => `${i.at}: ${i.what}`);
+
+  it("loads the example as an open team, with nothing to say", () => {
+    const dir = writeFiles({});
+    cpSync(join(repo, "examples/best-of-three"), dir, { recursive: true });
+    const team = join(dir, "team.yaml");
+    writeFileSync(team, readFileSync(team, "utf8").replace("  kind: team\n", "  kind: team\n  schedule: { kind: none }\n"));
+    const loaded = loadManifest(team);
+    expect([loaded.problems, loaded.information, loaded.node?.team?.schedule]).toEqual([[], [], { kind: "none" }]);
+  });
+
+  it("takes a second hand-off into one node, a node no hand-off feeds, and a cycle as information; a scheduled team is refused them with today's messages", () => {
+    // The repair loop of the design: implement is fed by first-try and by repair, which takes implement's attempt and check's verdict.
+    const repair = {
+      "first-try": { from: "input", to: "a1" },
+      "check-it": { from: "a1", to: "a2" },
+      repair: { from: [{ instance: "a1", role: "attempt" }, { instance: "a2", role: "verdict" }], to: "a1", combine: { kind: "map", fields: { x: "attempt.x" } } },
+      back: { from: "a1", to: "output" },
+    };
+    const nodes = { a1: "a.yaml", a2: "a.yaml", p: "p.yaml" };
+    expect(problems(none(repair, nodes))).toEqual([]);
+    expect(information(none(repair, nodes))).toEqual([
+      "/driver/nodes/a1: 'a1' is the head of 2 hyperedges (first-try, repair): a scheduled team would need a loop to use them all",
+      "/driver/nodes/p: 'p' is the head of no hyperedge: it takes an input supplied from outside",
+      "/driver/hyperedges: the hyperedges form a cycle: a1 -> a2 -> a1: a scheduled team would need a loop to follow it",
+    ]);
+    expect(problems(chain(repair, nodes))).toEqual([
+      "/driver/nodes/a1: 'a1' is the head of 2 hyperedges (first-try, repair); in a team without loops each head has exactly one",
+      "/driver/nodes/p: 'p' is the head of no hyperedge, so it would never be invoked",
+      "/driver/hyperedges: the hyperedges form a cycle: a1 -> a2 -> a1",
+    ]);
+    expect(information(chain(repair, nodes))).toEqual([]);
+  });
+
+  it("says that nothing can reach the output of a team without a hand-off to it", () => {
+    expect(information(none({ in: { from: "input", to: "a1" } }))).toEqual(["/driver/hyperedges: 'output' is the head of no hyperedge: nothing can be handed to the team's output, so a run of it can only end failed"]);
+  });
+
+  it("cannot be a member of another team, and takes no order", () => {
+    const open = none({ in: { from: "input", to: "a1" }, back: { from: "a1", to: "output" } });
+    const found = loadManifest(world(chain({ in: { from: "input", to: "sub" }, back: { from: "sub", to: "output" } }, { sub: "open.yaml" }), { "open.yaml": open })).problems;
+    expect(found.map((p) => [p.at, p.message, p.fix])).toEqual([
+      ["/driver/nodes/sub/use", "'sub' uses the team t, which has no scheduler of ours (schedule: none), so it cannot be invoked as a node", "give t a schedule ({ kind: graph }), or drive it from outside with pelagus open"],
+    ]);
+    const ordered = { ...open, driver: { ...open.driver, schedule: { kind: "none", order: ["in"] } } };
+    expect(problems(ordered)).toEqual([expect.stringMatching(/^\/driver\/schedule.*order/)]);
+  });
+
+  it("is listed by review as information", () => {
+    const lines: string[] = [];
+    expect(review(world(none({ in: { from: "input", to: "a1" } })), (l) => lines.push(l))).toBe(0);
+    const header = "information (allowed in a team with no scheduler of ours, which is driven from outside):";
+    expect(lines.slice(lines.indexOf(header), lines.indexOf(header) + 2)).toEqual([
+      header,
+      expect.stringMatching(/team\.yaml: \/driver\/hyperedges: 'output' is the head of no hyperedge: nothing can be handed to the team's output, so a run of it can only end failed$/),
+    ]);
+  });
+
+  it("is not information in a scheduled team: the example", () => {
+    expect(loadManifest(join(repo, "examples/best-of-three/team.yaml")).information).toEqual([]);
   });
 });
 

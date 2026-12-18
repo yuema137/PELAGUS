@@ -14,9 +14,12 @@ import type { Definitions, Identity } from "./documents.js";
 
 const ENGINE_VERSION: string = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 
-export function computeLock(identity: Identity, manifest: string): IdentityLock {
+/** How a run is scheduled: by a scheduler of ours (`serial`), or from outside, one use at a time (`outside`). A property of the run, not of its team. */
+export type ScheduleMode = IdentityLock["compared"]["schedule"];
+
+export function computeLock(identity: Identity, manifest: string, mode: ScheduleMode): IdentityLock {
   return {
-    compared: { context: null, schedule: "serial", seed: null, retention: {} },
+    compared: { context: null, schedule: mode, seed: null, retention: {} },
     definitions: { team: identity.root.structure, implementations: identity.root.implementations },
     recorded: { engine: ENGINE_VERSION, host: hostname(), manifest, node: process.version, platform: `${process.platform}-${process.arch}` },
   };

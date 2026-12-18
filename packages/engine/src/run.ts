@@ -6,7 +6,7 @@ import type { Engine, InvocationOutcome } from "./drivers/adapter.js";
 import { now, type OpenOptions, openRun, stoppable } from "./engine.js";
 import { type StopSources, throwIfStopping, withStopSources } from "./interrupt.js";
 import { invoke } from "./invoke.js";
-import { InputError } from "./errors.js";
+import { ConfigError, InputError } from "./errors.js";
 import { JournalError } from "./journal/reader.js";
 import { loadManifestOrThrow } from "./load/index.js";
 import { buildView } from "./view/index.js";
@@ -33,6 +33,10 @@ export interface RunResult {
  */
 export async function runTeam(manifestPath: string, given: unknown, options: RunOptions): Promise<RunResult> {
   const node = loadManifestOrThrow(manifestPath);
+  if (node.team?.schedule.kind === "none") {
+    const id = node.definition.id;
+    throw new ConfigError(`${id} has no scheduler of ours (schedule: none); drive it with pelagus open, or give it schedule: { kind: graph }`);
+  }
   checkInput(given, options.inputFiles);
   let input = given;
   const engine = openRun(node, options, invoke, (store) => {

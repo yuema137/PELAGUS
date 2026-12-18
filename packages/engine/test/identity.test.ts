@@ -83,6 +83,19 @@ describe("what changes a digest, on copies of the example", () => {
     for (const copy of [longForm, exampleCopy(), spaced]) expect(identityOf(copy).definitions).toEqual(original.definitions);
   });
 
+  it("is the schedule, for the team only: with schedule none every node and hyperedge keeps its digest, and the structure is the graph's with that schedule", () => {
+    const open = identityOf(exampleCopy((t) => (t.driver.schedule = { kind: "none" })));
+    const leaves = (d: Definitions) => Object.fromEntries(Object.entries(d.nodes).filter(([path]) => path !== "best-of-three"));
+    expect([leaves(open.definitions), open.definitions.hyperedges]).toEqual([leaves(original.definitions), original.definitions.hyperedges]);
+    expect(changedDefinitions(original.definitions, open.definitions).changed.map((c) => `${c.kind} ${c.path}`)).toEqual(["node best-of-three", "team best-of-three"]);
+    // The graph team's structure document with its schedule replaced, hashed by Python (sorted keys, no spaces: canonical for these strings and integers).
+    const graph = original.documents.get(original.root.structure) as Record<string, unknown>;
+    const hash = "import hashlib,json,sys; print('sha256:' + hashlib.sha256(json.dumps(json.load(sys.stdin), sort_keys=True, separators=(',', ':')).encode()).hexdigest())";
+    const expected = execFileSync("python3", ["-c", hash], { input: JSON.stringify({ ...graph, schedule: { kind: "none" } }), encoding: "utf8" }).trim();
+    expect(open.root.structure).toBe(expected);
+    expect(open.root.structure).not.toBe(original.root.structure);
+  });
+
   it("is not a label: a description or an id is a note", () => {
     const described = exampleCopy((t) => (t.description = "Another description."));
     expect(identityOf(described).root).toEqual(original.root);
