@@ -44,7 +44,7 @@ export function listUnannotatedVerdicts(schema: object, file: string, at: string
 
 function checkForm(annotation: unknown, place: string, file: string, findings: Findings, validator: SchemaValidator): void {
   if (!validator.check(OUTCOME_FORM, annotation).ok) {
-    findings.problem(file, place, `${OUTCOME_KEYWORD} must be ${FORMS}`, `write one of the two forms; see the annotation in packages/spec/README.md`);
+    findings.problem(file, place, `${OUTCOME_KEYWORD} must be ${FORMS}`, `write one of the two forms; see the annotation in packages/spec/REFERENCE.md`);
     return;
   }
   const verdict = annotation as OutcomeAnnotation;

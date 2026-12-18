@@ -565,7 +565,7 @@ describe("the outcome annotation", () => {
   const withOutput = (schema: object) => loadManifest(world(chain(ok), { "s/xs.json": schema }));
   const scoreField = (annotation: unknown) => ({ type: "object", required: ["x"], properties: { x: { type: "number" }, health: { enum: ["valid", "invalid", "unknown"], [X]: annotation } } });
   const placed = (result: ReturnType<typeof loadManifest>) => result.problems.map((p) => `${p.at}: ${p.message}. Fix: ${p.fix}`);
-  const FORMS = "x-pelagus-outcome must be { kind: verdict, pass: [values], fail: [values] } or { kind: score, metric: <name>, standing: validated | unvalidated }. Fix: write one of the two forms; see the annotation in packages/spec/README.md";
+  const FORMS = "x-pelagus-outcome must be { kind: verdict, pass: [values], fail: [values] } or { kind: score, metric: <name>, standing: validated | unvalidated }. Fix: write one of the two forms; see the annotation in packages/spec/REFERENCE.md";
 
   it("is a known keyword: the example's summary with an annotation loads with no loose point for it", () => {
     const summary = JSON.parse(readFileSync(join(repo, "examples/best-of-three/schemas/summary.json"), "utf8"));
