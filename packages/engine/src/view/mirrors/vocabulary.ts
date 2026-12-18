@@ -208,6 +208,14 @@ export function names(list: string[]): string {
   return list.length <= 2 ? list.join(", ") : `${list.slice(0, 2).join(", ")} and ${list.length - 2} more`;
 }
 
+/** Every name, joined: "a", "a and b", "a, b and c". */
+export function everyName(list: string[]): string {
+  return list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+}
+
+/** How a tail that was the team's own input arrived. */
+export const GIVEN_TO_THE_TEAM = "given";
+
 /** An entry's recorded time: `2026-12-17 00:22:35.263 UTC`. */
 export function time(at: string): string {
   return `${at.slice(0, 10)} ${at.slice(11, 23)} UTC`;

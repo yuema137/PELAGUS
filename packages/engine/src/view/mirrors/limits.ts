@@ -8,10 +8,12 @@
  * states that first, before the result. When there are several, the first is
  * said in full and the others in one sentence each.
  */
-import type { CanonicalHyperedge, FiringEntry, InterruptionDetails } from "@pelagus/spec";
+import type { CanonicalHyperedge, Control, EarlierDefinition, FiringEntry, InterruptionDetails } from "@pelagus/spec";
+import { definitionOf, type HyperedgeDocument } from "../../identity/documents.js";
 import type { AttemptLines, Line, RunModel } from "../../journal/model.js";
 import { judged, type AnnotatedValue } from "../../outcome.js";
-import { hyperedgeDefinition, nameIn } from "../../read-run.js";
+import { hyperedgeDefinition, nameIn, storedJson } from "../../read-run.js";
+import { ruleRows, ruleSummary } from "./firing-sentences.js";
 import { absenceWords, blameWords, failureCause, failureWords, names, sourceStateWords } from "./vocabulary.js";
 
 /** What every run, team and trace says is not recorded (today the same for every program node). */
@@ -136,4 +138,61 @@ export function firstCause(model: RunModel, root: AttemptLines): string {
   if (!first) return ended?.failure ? `${head} The engine's note: "${ended.failure.message}".` : head;
   const failure = first.ended!.entry.failure!;
   return `${head} The first cause: ${nameIn(model, first.started.entry)} ${failureWords(failure, first.ended!.entry.state as "failed" | "refused")} (${blameWords(failure.blame)}).`;
+}
+
+/**
+ * A hand-off kept under a definition the operator accepted when resuming:
+ * the rule it ran under and the rule now, from the two stored documents the
+ * mark names. `subject` says whether a run page (the result was chosen by it)
+ * or its own page tells it.
+ */
+export function acceptedRule(model: RunModel, firing: Line<FiringEntry>, mark: EarlierDefinition, subject: "result" | "own"): Limit {
+  const name = nameIn(model, firing.entry);
+  const control = model.entry(mark.control)?.line;
+  const then = ruleOf(model, mark.old);
+  const now = ruleOf(model, mark.new);
+  const rules = then && now && then.summary !== now.summary ? `under the rule in force then: ${then.summary}. The definition now says: ${now.summary}.` : `under an earlier definition${differs(then, now)}.`;
+  const kept = `When resuming at journal line ${control}, the operator accepted keeping ${subject === "result" ? "that" : "its"} choice.`;
+  const lead = subject === "result" ? `The result was chosen by ${name} (journal line ${firing.line}) ${rules}` : `It ran ${rules}`;
+  return { full: `${lead} ${kept}`, short: `${subject === "result" ? `The result was chosen by ${name} (journal line ${firing.line})` : "It ran"} under an earlier definition, kept by the operator at journal line ${control}.` };
+}
+
+function ruleOf(model: RunModel, digest: string): { summary: string; rows: string[][] } | undefined {
+  const document = storedJson(model, digest) as HyperedgeDocument | undefined;
+  if (!document) return undefined;
+  const definition = definitionOf(document);
+  return { summary: ruleSummary(definition), rows: ruleRows(definition) };
+}
+
+/** Which stages of a hand-off's rule differ between two definitions, when both are known. */
+function differs(then: { rows: string[][] } | undefined, now: { rows: string[][] } | undefined): string {
+  if (!then || !now) return "";
+  const changed = now.rows.filter((row, i) => row[1] !== then.rows[i]?.[1]).map((row) => `${row[0]} is now ${row[1]}`);
+  return changed.length > 0 ? ` (${changed.join("; ")})` : " (its tails, heads or schemas changed)";
+}
+
+/**
+ * Why an entry no longer counts: excluded when the operator resumed and ran
+ * again a changed definition it was produced under, or work it was built on;
+ * and where the same work was made again, if it was. `line` is how a line is
+ * named ("line" in a trace, "journal line" on a page).
+ */
+export function excludedWhy(model: RunModel, digest: string, line: "line" | "journal line"): string | undefined {
+  const by = model.excluded.get(digest);
+  const control = by ? (model.entry(by) as Line<Control> | undefined) : undefined;
+  if (!control) return undefined;
+  const use = model.producedUnder.get(digest);
+  const pair = use ? control.entry.rerun?.[use.path] : undefined;
+  const because = pair && pair[0] === use?.digest ? "because its definition had changed" : "because work it was built on was run again";
+  const again = madeAgain(model, digest, control.line);
+  return `excluded when the operator resumed at ${line} ${control.line} and ran it again, ${because}${again ? `; it was made again at ${line} ${again}` : ""}`;
+}
+
+/** The first counting entry of the same kind at the same path after the control entry at `after`. */
+function madeAgain(model: RunModel, digest: string, after: number): number | undefined {
+  const entry = model.entry(digest);
+  if (!entry || !("path" in entry.entry)) return undefined;
+  const path = entry.entry.path;
+  const later = entry.entry.kind === "firing" ? model.firings.filter((f) => f.entry.path === path).map((f) => ({ digest: f.digest, line: f.line })) : (model.invocations.get(path) ?? []).map((a) => ({ digest: a.started.digest, line: a.started.line }));
+  return later.find((e) => e.line > after && !model.excluded.has(e.digest))?.line;
 }
