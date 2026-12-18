@@ -8,7 +8,8 @@
 import { JournalError } from "../journal/reader.js";
 import { traceJson, traceText } from "../provenance/format.js";
 import { resolveTarget, type Subject, TargetError, type TargetOptions } from "../provenance/targets.js";
-import { traceBack, traceForward } from "../provenance/trace.js";
+import { traceBack } from "../provenance/backward.js";
+import { traceForward } from "../provenance/forward.js";
 import { readRunDirectory, type RunRead } from "../read-run.js";
 import { attemptPage, firingPage, pageContext, runName, runPage } from "../view/mirrors/index.js";
 

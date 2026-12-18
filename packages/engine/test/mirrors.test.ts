@@ -15,7 +15,7 @@ import { firingPage, pageContext, renderPages } from "../src/view/mirrors/index.
 import { stepsSentence } from "../src/view/mirrors/steps.js";
 import { traceText } from "../src/provenance/format.js";
 import { resolveTarget } from "../src/provenance/targets.js";
-import { traceForward } from "../src/provenance/trace.js";
+import { traceForward } from "../src/provenance/forward.js";
 import { COMBINE, DISTRIBUTE, ruleRows, SELECT } from "../src/view/mirrors/firing-sentences.js";
 import type { CanonicalHyperedge } from "@pelagus/spec";
 import type { Unplaced } from "../src/journal/writer.js";
