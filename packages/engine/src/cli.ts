@@ -8,15 +8,22 @@
  *   pelagus resume <run directory> [--manifest <path>] [--rerun-changed] [--accept-changed <path>]... [--assume-stopped]
  *   pelagus show <run directory> [<target>] [--attempt <n> | --line <n>]
  *   pelagus trace <run directory> <target> [--attempt <n> | --line <n>] [--forward] [--depth <n>] [--json]
+ * and the commands of a run driven from outside (see `commands/outside.ts`):
+ *   pelagus open <team> [--runs <dir>]
+ *   pelagus invoke <run> <instance> [--delivery <line or id>] [--set <field>=<json>]... [--input <file or ->]
+ *   pelagus fire <run> <hyperedge> [--input <file or ->] [--tail <instance>=<path or line>]... [--without <instance>]...
+ *   pelagus end <run> [--failed <message>]
+ *   pelagus status <run>
+ *   pelagus describe <team or run>
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { inspect } from "./commands/inspect.js";
-import { ConfigError, InputError } from "./errors.js";
-import { LockError } from "./journal/lock.js";
+import { isOpenRun, OUTSIDE_VERBS, outside, resumeOutside } from "./commands/outside.js";
+import { refused } from "./commands/refusal.js";
 import { JournalError } from "./journal/reader.js";
-import { type ResumeOptions, ResumeRefused, resumeRun } from "./resume/index.js";
+import { type ResumeOptions, resumeRun } from "./resume/index.js";
 import { review } from "./review.js";
 import { type RunResult, runTeam } from "./run.js";
 import { verifyRun } from "./verify/index.js";
@@ -33,6 +40,14 @@ const USAGE = [
   "  <target>      an invocation path, a hand-off path, run, or a digest, as the journal writes it",
   "  --attempt <n> attempt n of an invocation path (default: its last)",
   "  --line <n>    the entry at journal line n (any kind)",
+  "a run driven from outside, one use per command:",
+  "       pelagus open <team.yaml> [--runs <dir>]",
+  "       pelagus invoke <run> <instance> [--delivery <line or id>] [--set <field>=<json>]... [--input <file or ->]",
+  "       pelagus fire <run> <hyperedge> [--input <file or ->] [--tail <instance>=<path or line>]... [--without <instance>]...",
+  "       pelagus end <run> [--failed <message>]",
+  "       pelagus status <run>        pelagus describe <team.yaml or run>",
+  "  writing commands also take --reason <text>, --key <key>, --by <actor.json> (or PELAGUS_ACTOR), --wait, --assume-stopped;",
+  "  every command takes --json; exit codes: 0 done, 1 done and did not succeed, 2 refused (nothing written), 75 busy",
 ].join("\n");
 
 async function main(argv: string[]): Promise<number> {
@@ -52,6 +67,15 @@ async function main(argv: string[]): Promise<number> {
       depth: { type: "string" },
       json: { type: "boolean" },
       help: { type: "boolean" },
+      by: { type: "string" },
+      reason: { type: "string" },
+      key: { type: "string" },
+      set: { type: "string", multiple: true },
+      delivery: { type: "string" },
+      tail: { type: "string", multiple: true },
+      without: { type: "string", multiple: true },
+      failed: { type: "string" },
+      wait: { type: "boolean" },
     },
   });
   const [command, target, what] = positionals;
@@ -63,7 +87,10 @@ async function main(argv: string[]): Promise<number> {
   if (target && command === "view") return view(target);
   if (target && command === "verify") return verify(target);
   if (target && command === "run") return run(target, values.input, values.runs!);
-  if (target && (command === "show" || command === "trace")) return inspect(command, target, what, values, { out: (text) => process.stdout.write(text), err: (line) => console.error(line), usage: USAGE });
+  const print = { out: (text: string) => process.stdout.write(text), err: (line: string) => console.error(line) };
+  if (target && (command === "show" || command === "trace")) return inspect(command, target, what, values, { ...print, usage: USAGE });
+  if (target && OUTSIDE_VERBS.includes(command as (typeof OUTSIDE_VERBS)[number])) return outside(command as (typeof OUTSIDE_VERBS)[number], target, what, values, print);
+  if (target && command === "resume" && isOpenRun(target)) return resumeOutside(target, values, print);
   if (target && command === "resume") {
     const flags = { acceptChanged: values["accept-changed"] ?? [], rerunChanged: values["rerun-changed"] ?? false, assumeStopped: values["assume-stopped"] ?? false };
     return resume(target, { ...flags, ...(values.manifest ? { manifest: values.manifest } : {}) });
@@ -105,17 +132,7 @@ function reportRun(result: RunResult): number {
 
 /** The errors a person can act on, in one line each with exit 2; anything else is a defect and is thrown. */
 function reportError(err: unknown): number {
-  const kinds: [new (...args: never[]) => Error, string][] = [
-    [ConfigError, "configuration error"],
-    [InputError, "input error"],
-    [JournalError, "journal error"],
-    [LockError, "lock error"],
-  ];
-  const kind = kinds.find(([type]) => err instanceof type);
-  if (err instanceof ResumeRefused) console.error(err.message);
-  else if (kind) console.error(`${kind[1]}: ${(err as Error).message}`);
-  else throw err;
-  return 2;
+  return refused(err, { err: (line) => console.error(line) }, false);
 }
 
 /** Rebuilds a run's records/ and run.json from its journal; a run with no entry has nothing to show. */

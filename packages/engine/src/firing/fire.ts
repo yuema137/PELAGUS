@@ -101,9 +101,14 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
     ...request.asked,
   });
   engine.faults.at("after-firing-commit");
-  engine.log(`${conclusion.outcome.padEnd(9)} ${request.path}${conclusion.reason ? `: ${conclusion.reason}` : ""}`);
+  engine.log(firingLine(request.path, conclusion));
   if (unexpected !== undefined) throw unexpected;
   return { ...conclusion, id };
+}
+
+/** How a firing is said in one line: `delivered <path>`, `not_fired <path>: <reason>`. */
+export function firingLine(path: string, conclusion: Pick<Conclusion, "outcome" | "reason">): string {
+  return `${conclusion.outcome.padEnd(9)} ${path}${conclusion.reason ? `: ${conclusion.reason}` : ""}`;
 }
 
 /** The firing's identity: the run, its path, the hyperedge's digest, and each tail's state and the entry its item came from. */

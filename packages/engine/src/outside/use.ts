@@ -67,6 +67,10 @@ export interface UseOptions extends StopSources {
   faults?: Fault[];
   /** Replaces this host's /proc and the signal to a process group (for tests). */
   host?: OrphanHost;
+  /** For a recovery by `pelagus resume`: changed definitions whose finished work is kept, as resume takes them. */
+  acceptChanged?: string[];
+  /** For a recovery by `pelagus resume`: run again what was produced under a changed definition. */
+  rerunChanged?: boolean;
 }
 
 /** A run this command holds, as its use sees it. */
@@ -142,7 +146,7 @@ function prepare(hold: Hold, ctx: Context): HeldRun {
   const root = openRoot(model);
   if (root.ended) closeRun(hold, ctx, model, root.ended.entry.state === "succeeded" ? "succeeded" : "failed");
   const node = loadTeam(model);
-  if (mustTakeUp(hold, read, model, node)) {
+  if (mustTakeUp(hold, read, model, node, ctx.options)) {
     // The engine's identity is of the team as the take-up loaded it; the use works with that same team.
     const taken = takeUpHeld(hold, ctx.validator, ctx.faults, { ...ctx.options, by: ctx.actor });
     return held(hold, ctx, taken.model, taken.node, read.lines.length);
@@ -172,13 +176,13 @@ function loadTeam(model: RunModel): LoadedNode {
 }
 
 /** Whether the run must be taken up first: a command died with work unfinished, or a definition changed (refused there when finished work depends on it). */
-function mustTakeUp(hold: Hold, read: JournalRead, model: RunModel, node: LoadedNode): boolean {
+function mustTakeUp(hold: Hold, read: JournalRead, model: RunModel, node: LoadedNode, options: UseOptions): boolean {
   if (hold.previous || read.finalLine || model.open.some((a) => !model.teams.has(a.started.digest))) return true;
   const identity = identify(node);
   const current = { lock: computeLock(identity, node.path, "outside"), definitions: identity.definitions };
-  const decision = resumeDecision(model, current, { acceptChanged: [], rerunChanged: false });
+  const decision = resumeDecision(model, current, { acceptChanged: options.acceptChanged ?? [], rerunChanged: options.rerunChanged ?? false });
   if (decision.refusal) throw new UseRefused(decision.refusal);
-  return Object.keys(decision.changed).length > 0 || decision.notes.length > 0;
+  return [decision.changed, decision.accepted, decision.rerun].some((d) => Object.keys(d).length > 0) || decision.notes.length > 0;
 }
 
 function held(hold: Hold, ctx: Context, model: RunModel, node: LoadedNode, before: number): HeldRun {
@@ -219,4 +223,14 @@ function makeEngine(hold: Hold, ctx: Context, model: RunModel, node: LoadedNode)
 export function isOver(held: HeldRun, path: string, instance: string): boolean {
   const prior = recordedInvocation(held.model, path);
   return !prior.open && prior.history.length > 0 && nextAttempt(prior.history, held.node.team!.instances[instance]!.attempts).done;
+}
+
+/** `pelagus resume` on a run driven from outside: recovers it when a command left it unfinished (one `control` entry), and does nothing else; nothing is written when there is nothing to recover. */
+export async function recoverRun(runDir: string, options: UseOptions): Promise<void> {
+  try {
+    await useRun(runDir, options, async () => {});
+  } catch (err) {
+    // A root that had ended without its closing entry: adding that entry was the recovery.
+    if (!(err instanceof UseRefused && err.closedAt !== undefined)) throw err;
+  }
 }

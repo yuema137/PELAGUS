@@ -205,7 +205,12 @@ export function endAttempt(path: string, attempt: number, started: string, decis
     files: ingested.files,
     logs: ingested.logs,
   }).digest;
-  const status = decision.state === "succeeded" ? "ok   " : decision.state === "refused" ? "REF  " : "FAIL ";
-  engine.log(`${status} ${path}${decision.failure ? `: ${decision.failure.class}: ${decision.failure.message}` : ""}`);
+  engine.log(attemptLine(path, decision));
   return { ...decision, record };
+}
+
+/** How an attempt's end is said in one line: `ok    <path>`, `FAIL  <path>: <class>: <message>`, `REF   ...`. */
+export function attemptLine(path: string, ended: Pick<Decision, "state" | "failure">): string {
+  const status = ended.state === "succeeded" ? "ok   " : ended.state === "refused" ? "REF  " : "FAIL ";
+  return `${status} ${path}${ended.failure ? `: ${ended.failure.class}: ${ended.failure.message}` : ""}`;
 }
