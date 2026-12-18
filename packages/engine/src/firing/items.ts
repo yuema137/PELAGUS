@@ -1,23 +1,25 @@
 /** Items: what each tail contributes to a firing, and whether enough of them are present. */
-import type { CanonicalHyperedge, Item } from "@pelagus/spec";
+import type { CanonicalEndpoint, CanonicalHyperedge, Item } from "@pelagus/spec";
 import { valueAt } from "../values.js";
 import type { Cause, Source } from "./types.js";
 
-/** One item per tail, in declared order. A field endpoint contributes that field of the source's output. */
+/** One item per tail, in declared order. */
 export function buildItems(hyperedge: CanonicalHyperedge, sourceOf: (instance: string) => Source): Item[] {
-  return hyperedge.from.map((tail, index) => {
-    const source = sourceOf(tail.instance);
-    const item: Item = { index, instance: tail.instance, optional: tail.optional, state: source.state };
-    if (tail.field) item.field = tail.field;
-    if (tail.role) item.role = tail.role;
-    if (source.record) item.record = source.record;
-    if (source.failure) item.failure = source.failure;
-    if (source.state === "succeeded") {
-      const lookup = tail.field ? valueAt(source.value, tail.field) : { found: true as const, value: source.value };
-      if (lookup.found) item.value = lookup.value;
-    }
-    return item;
-  });
+  return hyperedge.from.map((tail, index) => buildItem(tail, index, sourceOf(tail.instance)));
+}
+
+/** What the tail at `index` contributes from its source. A field endpoint contributes that field of the source's output. */
+export function buildItem(tail: CanonicalEndpoint, index: number, source: Source): Item {
+  const item: Item = { index, instance: tail.instance, optional: tail.optional, state: source.state };
+  if (tail.field) item.field = tail.field;
+  if (tail.role) item.role = tail.role;
+  if (source.record) item.record = source.record;
+  if (source.failure) item.failure = source.failure;
+  if (source.state === "succeeded") {
+    const lookup = tail.field ? valueAt(source.value, tail.field) : { found: true as const, value: source.value };
+    if (lookup.found) item.value = lookup.value;
+  }
+  return item;
 }
 
 export type RequireCheck = { met: true } | { met: false; reason: string; heads: "blocked" | "skipped"; cause?: Cause };

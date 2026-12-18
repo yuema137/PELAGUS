@@ -2,10 +2,13 @@
  * Hand-built journals for tests of the reader and the run model. These build
  * test inputs; every expected value in the tests is written by hand.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Failure, InvocationEnded, InvocationStarted } from "@pelagus/spec";
+import type { Failure, InvocationEnded, InvocationStarted, Item } from "@pelagus/spec";
 import { ContentStore } from "../src/content/store.js";
+import { canonicalJson, digestOfBytes } from "../src/digest.js";
+import { firingId } from "../src/firing/fire.js";
+import { idempotencyKey } from "../src/invoke.js";
 import { JournalWriter, type Unplaced } from "../src/journal/writer.js";
 import { tempDir } from "./fixtures.js";
 
@@ -132,3 +135,42 @@ export function throughSummarize() {
   return e;
 }
 
+
+/**
+ * Rewrites the journal `file` after `edit` changed some of its entries, so
+ * that nothing but the edit is left for verify to find: every line written
+ * canonically again and chained to the one before, each firing's id
+ * recomputed from its tails, each attempt's idempotency key from its firing,
+ * and every later mention of a digest or a firing id that changed made to
+ * follow it. Values must be inline (none stored).
+ */
+export function rechain(file: string, edit: (entries: Record<string, any>[]) => void): void {
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  const entries = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+  edit(entries);
+  const renamed = new Map<string, string>();
+  let prev: string | null = null;
+  const out = entries.map((original, n) => {
+    const entry = renamedIn(original, renamed) as Record<string, unknown>;
+    entry.prev = prev;
+    if (entry.kind === "firing") {
+      const id = firingId(entries[0]!.run as string, entry.path as string, entry.hyperedge as string, entry.items as Item[]);
+      if (id !== entry.id) renamed.set(entry.id as string, id);
+      entry.id = id;
+    }
+    if (entry.kind === "invocation_started") entry.idempotency_key = idempotencyKey(entry.firing as string | null, entry.path as string, entry.node as string);
+    const text = canonicalJson(entry);
+    prev = digestOfBytes(text);
+    if (prev !== digestOfBytes(lines[n]!)) renamed.set(digestOfBytes(lines[n]!), prev);
+    return text;
+  });
+  writeFileSync(file, `${out.join("\n")}\n`);
+}
+
+/** A copy of a JSON value with every string that `renamed` maps replaced. */
+function renamedIn(value: unknown, renamed: Map<string, string>): unknown {
+  if (typeof value === "string") return renamed.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((v) => renamedIn(v, renamed));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamedIn(v, renamed)]));
+}

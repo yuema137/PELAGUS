@@ -9,7 +9,8 @@
  *   attachments, logs and every file of a stored tree.
  * - Each firing recomputes (see `recompute.ts`): its id from its tails, its
  *   stages from its items, its hyperedge document and its recorded program
- *   outputs.
+ *   outputs; and each item that cites an entry is what that entry recorded
+ *   (see `items.ts`).
  * - Each attempt's input is what the firing it cites delivered to it, its
  *   idempotency key follows from its own firing, path and node digest, and
  *   each output satisfies its node's output schema.
@@ -29,6 +30,7 @@ import { lockHeld } from "../journal/lock.js";
 import { interpret, isKind, type Line, notStarted, type RunModel } from "../journal/model.js";
 import { type BadFinalLine, JournalError, type JournalLine, type JournalRead, readJournal } from "../journal/reader.js";
 import { createValidator, type SchemaValidator } from "../validate.js";
+import { checkItems } from "./items.js";
 import { recomputeFiring, type Report } from "./recompute.js";
 
 export type Verification = Report;
@@ -152,8 +154,10 @@ function documentsNamed(document: unknown): string[] {
 async function checkEntry(line: JournalLine, model: RunModel, validator: SchemaValidator, report: Verification): Promise<void> {
   if (isKind(line, "invocation_started")) checkStarted(line, model, report);
   else if (isKind(line, "invocation_ended")) checkOutput(line, model, validator, report);
-  else if (isKind(line, "firing")) await recomputeFiring(line, model, validator, report);
-  else if (isKind(line, "control")) {
+  else if (isKind(line, "firing")) {
+    await recomputeFiring(line, model, validator, report);
+    checkItems(line, model, report);
+  } else if (isKind(line, "control")) {
     for (const [path, change] of Object.entries(line.entry.accepted)) report.information.push(`journal.jsonl line ${line.line}: the change of ${path} from ${change.old} to ${change.new} was accepted (${change.note})`);
   }
 }

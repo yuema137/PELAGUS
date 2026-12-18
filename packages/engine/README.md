@@ -54,7 +54,8 @@ npm run pelagus -- verify runs/<run-id>   # check the run offline, running nothi
 `verify` checks that the journal's lines chain, that every stored object still
 has its digest's content, that each firing's choice follows from its inputs
 (its built-in stages are recomputed, and a validator's or stage program's
-recorded output is used instead of running it), and that each node's input
+recorded output is used instead of running it), that what each firing took
+from a node is what that node's record says, and that each node's input
 and output match what was delivered and what its schemas allow. It exits 0
 with no finding and 1 with findings.
 
