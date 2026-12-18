@@ -9,7 +9,7 @@ import type { InvocationOutcome } from "../drivers/adapter.js";
 import type { StopSources } from "../interrupt.js";
 import { nextAttempt } from "../journal/attempts.js";
 import { countedAttempts, rootPath, type RunModel } from "../journal/model.js";
-import { driveToEnd, type RunResult } from "../run.js";
+import { endRun, type RunResult } from "../run.js";
 import { recordedInvocation } from "./start.js";
 import { type TakeUpOptions, takeUpRun } from "./take-up.js";
 
@@ -19,13 +19,14 @@ export { ResumeRefused } from "./take-up.js";
 
 /** Resumes the run in `runDir`. Refusals throw `ResumeRefused` (or the lock's or the manifest's error) with nothing written. */
 export async function resumeRun(runDir: string, options: ResumeOptions = {}): Promise<RunResult> {
-  const { engine, model, node } = takeUpRun(runDir, options);
-  const path = rootPath(model);
-  const prior = recordedInvocation(model, path);
-  const first = model.invocations.get(path)![0]!.started.entry;
-  const request = { node, path, input: model.value(first, "input"), attempts: 1, firing: null, parent: null, prior };
-  const over = !prior.open && prior.history.length > 0 && nextAttempt(prior.history, request.attempts).done;
-  return driveToEnd(engine, options, over ? async () => recordedOutcome(model, path) : () => engine.invoke(request));
+  return takeUpRun(runDir, options, ({ engine, model, node }) => {
+    const path = rootPath(model);
+    const prior = recordedInvocation(model, path);
+    const first = model.invocations.get(path)![0]!.started.entry;
+    const request = { node, path, input: model.value(first, "input"), attempts: 1, firing: null, parent: null, prior };
+    const over = !prior.open && prior.history.length > 0 && nextAttempt(prior.history, request.attempts).done;
+    return endRun(engine, over ? async () => recordedOutcome(model, path) : () => engine.invoke(request));
+  });
 }
 
 /** The root's last counted attempt, as recorded: its end is what the run ended with. */

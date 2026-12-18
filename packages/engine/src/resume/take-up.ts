@@ -7,7 +7,9 @@
  * lock is let go on a refusal):
  * 1. Read the journal (a bad final line is tolerated): refuse a run that
  *    never started, one that ended, and one a newer engine wrote (the reader).
- * 2. Take the writer lock, or take it over from a dead holder.
+ * 2. Take the writer lock, or take it over from a dead holder, and attach the
+ *    stop sources at once (`hold.ts`): a signal before step 5 lets go of the
+ *    lock and writes nothing.
  * 3. Read the journal again under the lock, load the team's manifest (the
  *    recorded one, or `manifest`), and decide by the resume rule.
  * 4. Refuse on a host without /proc, unless the operator says the run's
@@ -28,8 +30,10 @@ import { adapterFor } from "../drivers/index.js";
 import { createEngine, now, type OpenOptions } from "../engine.js";
 import { failures } from "../failures.js";
 import { Faults } from "../faults.js";
+import { type Hold, holdRun } from "../hold.js";
 import { identify } from "../identity/documents.js";
 import { computeLock } from "../identity/lock.js";
+import type { StopSources } from "../interrupt.js";
 import { invoke } from "../invoke.js";
 import { releaseLock, takeOverLock } from "../journal/lock.js";
 import { interpret, notStarted, rootPath, type RunModel } from "../journal/model.js";
@@ -74,19 +78,30 @@ export interface TakenUp {
 
 const NO_PROC = "cannot tell whether processes of this run are still running on this host (it has no /proc); stop them, then resume with --assume-stopped";
 
-export function takeUpRun(runDir: string, options: TakeUpOptions = {}): TakenUp {
+/**
+ * Takes up the run in `runDir` and hands it to `then`, which goes on with it
+ * (continues the root, say). The stop sources stay attached from the moment
+ * the lock is taken until `then` ends.
+ */
+export async function takeUpRun<T>(runDir: string, options: TakeUpOptions & StopSources, then: (taken: TakenUp) => Promise<T>): Promise<T> {
   const dir = resolve(runDir);
   const validator = createValidator();
+  const faults = new Faults(options.faults);
   readResumable(dir, validator);
-  takeOverLock(dir, { assumeStopped: options.assumeStopped ?? false, ...(options.host ? { proc: options.host.proc } : {}) });
+  const take = () => takeOverLock(dir, { assumeStopped: options.assumeStopped ?? false, ...(options.host ? { proc: options.host.proc } : {}) });
+  return holdRun(dir, take, { ...options, faults, point: "take-up-locked" }, (hold) => then(takeUpHeld(hold, validator, faults, options)));
+}
+
+/** Steps 3 to 7 for a run whose lock this process holds. A refusal writes nothing and lets go of the lock before it throws. */
+function takeUpHeld(hold: Hold, validator: SchemaValidator, faults: Faults, options: TakeUpOptions): TakenUp {
   let checked: Checked;
   try {
-    checked = check(dir, validator, options);
+    checked = check(hold.dir, validator, options);
   } catch (err) {
-    releaseLock(dir);
+    releaseLock(hold.dir);
     throw err;
   }
-  return write(dir, validator, checked, options);
+  return write(hold, validator, faults, checked, options);
 }
 
 interface Checked {
@@ -123,12 +138,13 @@ function check(dir: string, validator: SchemaValidator, options: TakeUpOptions):
 }
 
 /** Steps 5 to 7, and the view. */
-function write(dir: string, validator: SchemaValidator, checked: Checked, options: TakeUpOptions): TakenUp {
+function write(hold: Hold, validator: SchemaValidator, faults: Faults, checked: Checked, options: TakeUpOptions): TakenUp {
   const { node, decision } = checked;
-  const faults = new Faults(options.faults);
+  const dir = hold.dir;
   const store = new ContentStore(dir);
   const repaired = checked.badFinalLine ? setAsideFinalLine(join(dir, "journal.jsonl"), store, validator) : undefined;
-  const engine = createEngine(RunDirectory.open(dir, checked.model.run, validator, { hooks: faults }), identify(node), faults, options, invoke);
+  const engine = createEngine(RunDirectory.open(dir, checked.model.run, validator, { hooks: faults }), identify(node), faults, options, invoke, hold);
+  hold.engine = engine;
   for (const document of engine.identity.documents.values()) engine.run.store.putJson(document);
   const reread = () => interpret(readJournal(engine.run.journalFile, validator), engine.run.store, true);
   engine.teams = frozenTeams(checked.model);

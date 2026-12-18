@@ -55,7 +55,7 @@ describe("resuming after an edit that finished work depends on (real processes)"
     await settled(dir);
     copy.edit("nodes/simulate.py", "\n", "\n# a comment\n");
     const before = readFileSync(join(dir, "journal.jsonl"));
-    await expect(resumeRun(dir)).rejects.toThrow(/ {2}node best-of-three\/sim-a\n.*\n.*\n {4}produced under it: journal line 4\n {2}node best-of-three\/sim-b\n.*\n.*\n {4}produced under it: journal line 6\n/);
+    await expect(resumeRun(dir)).rejects.toThrow(/ {2}node best-of-three\/sim-a\n.*\n.*\n.*\n {4}produced under it: journal line 4\n {2}node best-of-three\/sim-b\n.*\n.*\n.*\n {4}produced under it: journal line 6\n/);
     await expect(resumeRun(dir, { acceptChanged: ["best-of-three/sim-a"] })).rejects.toThrow(/^resume refused: a definition changed that finished work depends on\.\n {2}node best-of-three\/sim-b\n/);
     expect(readFileSync(join(dir, "journal.jsonl")).equals(before)).toBe(true);
     const { result, model } = await resumed(dir, { acceptChanged: ["best-of-three/sim-a", "best-of-three/sim-b"] });
@@ -109,15 +109,18 @@ describe("resuming after an edit that finished work depends on (real processes)"
     copy.edit("nodes/simulate.py", "# first comment", "# second comment");
     const refusal = await resumeRun(dir).then(() => "it was not refused", (err: Error) => err.message);
     // sim-b's second start (line 9) ran under n1, in force since the first resume's control (line 7); its first start (line 6) ran under o and was kept.
-    expect(refusal.split("\n").slice(1, 7)).toEqual([
+    const stored = `    stored:   store/sha256/${n1.slice("sha256:".length)} in the run directory (pelagus-node/1; its sources: simulate.py)`;
+    expect(refusal.split("\n").slice(1, 9)).toEqual([
       "  node best-of-three/sim-a",
       `    in force: ${n1} (since journal line 7)`,
+      stored,
       expect.stringMatching(/^ {4}now: {6}sha256:[0-9a-f]{64}$/),
       "    kept under it: journal line 4",
       "  node best-of-three/sim-b",
       `    in force: ${n1} (since journal line 7)`,
+      stored,
     ]);
-    expect(refusal.split("\n").slice(8, 10)).toEqual(["    produced under it: journal line 9", "    kept under it: journal line 6"]);
+    expect(refusal.split("\n").slice(10, 12)).toEqual(["    produced under it: journal line 9", "    kept under it: journal line 6"]);
     const { result, model } = await resumed(dir, { acceptChanged: sims.slice(0, 2) });
     expect(result.outcome.output).toEqual(SUMMARY);
     const markOf = (line: number) => model.earlierDefinitions.get(model.read.lines[line - 1]!.digest);
@@ -131,7 +134,7 @@ describe("resuming after an edit that finished work depends on (real processes)"
     const copy = exampleCopy();
     const dir = killed([{ point: "before-firing-commit", n: 2 }], counter, { manifest: copy.team });
     copy.edit("team.yaml", "sim-b: { use: nodes/simulate.yaml }", "sim-b: { use: nodes/simulate.yaml, attempts: 3 }");
-    await expect(resumeRun(dir)).rejects.toThrow(/ {2}team best-of-three\n {4}in force: .* \(since journal line 1\)\n.*\n {4}produced under it: journal line 2\n/);
+    await expect(resumeRun(dir)).rejects.toThrow(/ {2}team best-of-three\n {4}in force: .* \(since journal line 1\)\n {4}stored: {3}store\/sha256\/[0-9a-f]{64} in the run directory \(pelagus-team-own\/1\)\n.*\n {4}produced under it: journal line 2\n/);
     const { result, model } = await resumed(dir, { acceptChanged: ["best-of-three", "best-of-three"] });
     expect(result.outcome.output).toEqual(SUMMARY);
     expect(attemptsAt(model, "best-of-three/sim-b").map((a) => a[2])).toEqual(["output_invalid"]);
@@ -152,7 +155,7 @@ describe("resuming after an edit that finished work depends on (real processes)"
     const backLine = lineOf(model, "firing", "best-of-three/hand-back").line;
     copy.edit("team.yaml", "require: any }", 'require: any, admit: { validators: [{ id: v, command: [python3, -c, "import pelagus_sdk; pelagus_sdk.accept()"] }] } }');
     const changedAt = model.read.lines.find((l) => l.entry.kind === "control")!.line;
-    await expect(resumeRun(dir)).rejects.toThrow(new RegExp(`hyperedge best-of-three/hand-back\\n {4}in force: ${n1} \\(since journal line ${changedAt}\\)\\n.*\\n {4}produced under it: journal line ${backLine}\\n`));
+    await expect(resumeRun(dir)).rejects.toThrow(new RegExp(`hyperedge best-of-three/hand-back\\n {4}in force: ${n1} \\(since journal line ${changedAt}\\)\\n {4}stored: {3}store/sha256/${n1.slice("sha256:".length)} in the run directory \\(pelagus-hyperedge/1\\)\\n.*\\n {4}produced under it: journal line ${backLine}\\n`));
     const accepted = await resumed(dir, { acceptChanged: ["best-of-three/hand-back"] });
     model = accepted.model;
     const mark = model.earlierDefinitions.get(lineOf(model, "firing", "best-of-three/hand-back").digest)!;

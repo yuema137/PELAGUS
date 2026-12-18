@@ -157,7 +157,9 @@ listed above as not supported yet (its name leaves that list).
 
 ### Checks when the team loads
 
-The loader reports every problem at once, each with its place and a fix:
+The loader reports every problem at once, each with its place and a fix: an
+id that names both a node instance and a hyperedge of one team (ids in one
+team are unique, so a definition path names one definition);
 unknown endpoints; a node instance or `output` that is not the head of exactly
 one hyperedge (teams have no loops yet); a cycle; a sequence out of order;
 combine or distribute that must be stated; a number of units that cannot fit

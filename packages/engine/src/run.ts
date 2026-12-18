@@ -41,22 +41,25 @@ export async function runTeam(manifestPath: string, given: unknown, options: Run
   return driveToEnd(engine, options, () => invoke({ node, path: node.definition.id, input, attempts: 1, firing: null, parent: null }, engine));
 }
 
+/** Drives a new run to its end (`endRun`) with its stop sources attached. */
+export async function driveToEnd(engine: Engine, sources: StopSources, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
+  return withStopSources(stoppable(engine), sources, () => endRun(engine, root));
+}
+
 /**
  * Drives a run to its end: `root` invokes (or continues) the root node; its
  * outcome is recorded with `run_ended`, and the process lets go of the run,
- * whatever happens. A run stopped from outside records no end.
+ * whatever happens. A run stopped from outside records no end. The caller
+ * attaches the stop sources.
  */
-export async function driveToEnd(engine: Engine, sources: StopSources, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
+export async function endRun(engine: Engine, root: () => Promise<InvocationOutcome>): Promise<RunResult> {
   let outcome: InvocationOutcome;
   try {
-    outcome = await withStopSources(stoppable(engine), sources, async () => {
-      const outcome = await root();
-      throwIfStopping(engine.stop);
-      engine.faults.at("before-run-ended");
-      engine.run.append({ kind: "run_ended", at: now(), state: outcome.state === "succeeded" ? "succeeded" : "failed" });
-      engine.checkJournal?.();
-      return outcome;
-    });
+    outcome = await root();
+    throwIfStopping(engine.stop);
+    engine.faults.at("before-run-ended");
+    engine.run.append({ kind: "run_ended", at: now(), state: outcome.state === "succeeded" ? "succeeded" : "failed" });
+    engine.checkJournal?.();
   } catch (err) {
     letGoAfterError(engine);
     throw err;

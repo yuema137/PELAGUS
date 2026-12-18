@@ -1,4 +1,4 @@
-/** Checks on the hypergraph of a team: endpoints, deliveries per head, cycles, and the schedule. */
+/** Checks on the hypergraph of a team: unique ids, endpoints, deliveries per head, cycles, and the schedule. */
 import type { CanonicalEndpoint, Schedule } from "@pelagus/spec";
 import { BOUNDARY } from "../model.js";
 import { pointer } from "../json-pointer.js";
@@ -23,10 +23,19 @@ const INPUT = BOUNDARY.input;
 const OUTPUT = BOUNDARY.output;
 
 export function checkGraph(graph: TeamGraph, findings: Findings): void {
+  checkUniqueIds(graph, findings);
   for (const edge of graph.edges) checkEndpoints(edge, graph, findings);
   checkOneDeliveryPerHead(graph, findings);
   checkAcyclic(graph, findings);
   if (graph.schedule.kind === "sequence") checkSequence(graph, graph.schedule.order, findings);
+}
+
+/** A definition path names one definition: an instance and a hyperedge of one team never share an id. */
+function checkUniqueIds(graph: TeamGraph, findings: Findings): void {
+  const instances = new Set(graph.instances);
+  for (const edge of graph.edges.filter((e) => instances.has(e.id))) {
+    findings.problem(graph.file, edge.at, `'${edge.id}' names both a node instance and a hyperedge; ids in one team are unique`, "rename one");
+  }
 }
 
 function checkEndpoints(edge: GraphEdge, graph: TeamGraph, findings: Findings): void {

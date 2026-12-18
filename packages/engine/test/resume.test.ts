@@ -163,12 +163,15 @@ describe("resuming the example (real processes)", () => {
     const team = join(copy, "team.yaml");
     writeFileSync(team, readFileSync(team, "utf8").replace("order: min", "order: max"));
     const before = readFileSync(join(dir, "journal.jsonl"));
+    const inForce = readRun(dir).model.inForce.hyperedges["best-of-three/keep-most-precise"]!;
+    const stored = `store/sha256/${inForce.slice("sha256:".length)}`;
     const refused = spawnSync("node", [cli, "resume", dir], { encoding: "utf8" });
     expect(refused.status).toBe(2);
-    expect(refused.stderr.split("\n").slice(0, 8)).toEqual([
+    expect(refused.stderr.split("\n").slice(0, 9)).toEqual([
       "resume refused: a definition changed that finished work depends on.",
       "  hyperedge best-of-three/keep-most-precise",
-      expect.stringMatching(/^ {4}in force: sha256:[0-9a-f]{64} \(since journal line 1\)$/),
+      `    in force: ${inForce} (since journal line 1)`,
+      `    stored:   ${stored} in the run directory (pelagus-hyperedge/1)`,
       expect.stringMatching(/^ {4}now: {6}sha256:[0-9a-f]{64}$/),
       "    produced under it: journal line 10",
       "Restore the definition in force to continue this run, resume with --rerun-changed",
@@ -177,6 +180,7 @@ describe("resuming the example (real processes)", () => {
     ]);
     expect(readFileSync(join(dir, "journal.jsonl")).equals(before)).toBe(true);
     expect(existsSync(join(dir, "lock"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(dir, stored), "utf8")).format).toBe("pelagus-hyperedge/1");
   });
 });
 

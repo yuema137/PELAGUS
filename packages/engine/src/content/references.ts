@@ -55,7 +55,7 @@ export interface FoundReference {
   reference: ContentReference;
 }
 
-/** The attempt's `files/` directory as stored (`tree`, absent when it was empty), or why it could not be stored (`problem`). */
+/** The attempt's `files/` directory as stored (`tree`, absent when it was empty), or why it could not be stored (`problem`, naming the entry: a symbolic link or a special file). */
 export interface StoredFiles {
   tree?: Tree;
   problem?: string;

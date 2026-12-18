@@ -8,10 +8,12 @@
  *
  * A resume takes the lock over when its holder is dead (no process with that
  * pid and start time). It does so under `lock.takeover/`, a directory made
- * atomically, holding the taker's own `holder` line: of two resumes, the one
- * that makes the directory proceeds. A takeover directory left by a taker
- * that died (its holder is dead, or it has no holder and is older than 30 s)
- * is moved aside and removed, and the takeover tried once more. A holder on
+ * atomically, holding the taker's own `holder` line (written under another
+ * name and renamed into place, so it is never seen half written): of two
+ * resumes, the one that makes the directory proceeds. A takeover directory
+ * left by a taker that died (its holder is dead, or it has no readable holder
+ * and is older than 30 s) is moved aside and removed, and the takeover tried
+ * once more. A holder on
  * another host, or any holder on a host without `/proc`, cannot be checked:
  * the lock is then taken over only when the operator says the holder has
  * stopped (`assumeStopped`).
@@ -104,7 +106,9 @@ function claimTakeover(runDir: string, proc: ProcFs): boolean {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw err;
   }
-  writeFileSync(join(takeoverDir(runDir), "holder"), line(me(proc)));
+  const temporary = join(takeoverDir(runDir), `holder.tmp-${process.pid}`);
+  writeFileSync(temporary, line(me(proc)));
+  renameSync(temporary, join(takeoverDir(runDir), "holder"));
   return true;
 }
 
@@ -118,7 +122,7 @@ function clearStaleTakeover(runDir: string, proc: ProcFs): void {
   const age = statSync(dir, { throwIfNoEntry: false });
   if (!age) return;
   const text = readIfThere(join(dir, "holder"));
-  const taker = text === undefined ? undefined : parseHolder(text);
+  const taker = text === undefined ? undefined : readableHolder(text);
   const stale = taker ? taker.host === hostname() && !isAlive(taker, proc) : Date.now() - age.mtimeMs > TAKEOVER_STALE_MS;
   if (!stale) throw new LockError(`another resume is taking over the run ${runDir}; try again`);
   const aside = `${dir}.stale-${randomBytes(4).toString("hex")}`;
@@ -163,6 +167,12 @@ function readLock(runDir: string): LockHolder | undefined {
 function parseHolder(text: string): LockHolder {
   const [pid, startTime, host] = text.trim().split(" ");
   return { pid: Number(pid), startTime: startTime ?? "unknown", host: host ?? hostname() };
+}
+
+/** A holder line as `line` writes it, or undefined when it is empty or not one. */
+function readableHolder(text: string): LockHolder | undefined {
+  const holder = parseHolder(text);
+  return Number.isInteger(holder.pid) && holder.pid > 0 ? holder : undefined;
 }
 
 function me(proc: ProcFs): LockHolder {

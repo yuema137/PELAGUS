@@ -267,6 +267,25 @@ describe("the writer lock", () => {
     expect(lockOf(young)).toBe(`${before}\n`);
   });
 
+  it("reads an empty or unreadable takeover holder as none: a taker still writing it is waited for, one gone for over 30 s is cleared", () => {
+    for (const holder of ["", "not a holder line\n"]) {
+      const takeover = (secondsAgo: number) => {
+        const dir = lockedBy(`${deadPid()} 123 ${host}`);
+        mkdirSync(join(dir, "lock.takeover"));
+        writeFileSync(join(dir, "lock.takeover", "holder"), holder);
+        const then = new Date(Date.now() - secondsAgo * 1000);
+        utimesSync(join(dir, "lock.takeover"), then, then);
+        return dir;
+      };
+      const young = takeover(1);
+      expect(() => takeOverLock(young, { assumeStopped: false })).toThrow(`another resume is taking over the run ${young}; try again`);
+      expect(readdirSync(young).sort()).toEqual(["lock", "lock.takeover"]);
+      const old = takeover(31);
+      takeOverLock(old, { assumeStopped: false });
+      expect([lockOf(old), readdirSync(old)]).toEqual([mine(), ["lock"]]);
+    }
+  });
+
   it("is taken over by exactly one of two resumes that try at the same moment (real processes)", async () => {
     const script = join(import.meta.dirname, "fixtures/take-over-lock.mjs");
     for (let round = 0; round < 5; round++) {

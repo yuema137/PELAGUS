@@ -182,6 +182,11 @@ describe("load checks", () => {
     ]);
   });
 
+  it("reports an id that names both an instance and a hyperedge, with its fix", () => {
+    const found = loadManifest(world(chain({ in: { from: "input", to: "check" }, check: { from: "check", to: "output" } }, { check: "a.yaml" }))).problems;
+    expect(found.map((p) => [p.at, p.message, p.fix])).toEqual([["/driver/hyperedges/check", "'check' names both a node instance and a hyperedge; ids in one team are unique", "rename one"]]);
+  });
+
   it("reports a cycle", () => {
     const team = chain(
       { in: { from: ["input", "a2"], to: "a1", combine: { kind: "map", fields: { x: "input.x" } } }, mid: { from: "a1", to: "a2" }, back: { from: "a1", to: "output" } },

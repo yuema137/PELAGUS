@@ -8,18 +8,15 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ContentReference } from "@pelagus/spec";
-import { DIRECTORY_MEDIA_TYPE } from "./references.js";
+import { DIRECTORY_MEDIA_TYPE, type StoredFiles } from "./references.js";
 import type { ContentStore } from "./store.js";
-import { listTree, type Tree, TreeError } from "./tree.js";
+import { listTree, TreeError } from "./tree.js";
 
-export interface Ingested {
-  /** The `files/` tree; undefined when it is empty or could not be stored. */
-  tree?: Tree;
+/** The attempt's `files/` as stored (`tree` and `problem`, see `StoredFiles`), its reference, and its logs. */
+export type Ingested = StoredFiles & {
   files: ContentReference | null;
   logs: { stdout: ContentReference | null; stderr: ContentReference | null };
-  /** Why `files/` could not be stored (a symbolic link or a special file in it), naming the entry. */
-  problem?: string;
-}
+};
 
 export type Logs = Ingested["logs"];
 

@@ -279,7 +279,9 @@ run 2026-12-17T03-18-46-419Z-0c7d: succeeded
 
 `sim-a` is not run again, `hand-out` is not fired again, and the summary is
 the one an uninterrupted run gives. Each resume adds a `control` entry to the
-journal; `epoch` counts the engine processes that drove the run.
+journal; `epoch` counts the engine processes that drove the run. A resume
+stopped (Ctrl-C, SIGTERM) before it wrote anything lets go of the run and
+leaves the journal as it was; once it has written, it stops like a run.
 
 ### After an edit
 
@@ -288,12 +290,15 @@ resume compares what it would run now with the definitions in force for the
 run: the ones it started with, as earlier resumes changed them. A change that
 nothing finished depends on is taken, and recorded. A change that finished
 work depends on refuses the resume and says what changed, since which journal
-line the definition is in force, and which journal lines depend on it:
+line the definition is in force, where that definition is kept in the run (a
+JSON document you can read to restore it), and which journal lines depend on
+it:
 
 ```text
 resume refused: a definition changed that finished work depends on.
   hyperedge best-of-three/keep-most-precise
     in force: sha256:80ec9150… (since journal line 1)
+    stored:   store/sha256/80ec9150… in the run directory (pelagus-hyperedge/1)
     now:      sha256:e4023d66…
     produced under it: journal line 10
 Restore the definition in force to continue this run, resume with --rerun-changed

@@ -14,18 +14,21 @@
  * - A changed definition that no counted entry was produced under proceeds,
  *   recorded in `changed`.
  * - One that some counted entry was produced under (the entry "cites" it)
- *   refuses, unless the operator names its path with `--accept-changed`
- *   (kept, recorded in `accepted`, every such entry marked) or resumes with
- *   `--rerun-changed` (recorded in `rerun`; what was produced under it, and
- *   what depends on that, runs again). Named paths are accepted; with both
- *   options every other cited path runs again.
+ *   refuses, naming where the definition in force is stored, unless the
+ *   operator names its path with `--accept-changed` (kept, recorded in
+ *   `accepted`, every such entry marked) or resumes with `--rerun-changed`
+ *   (recorded in `rerun`; what was produced under it, and what depends on
+ *   that, runs again). Named paths are accepted; with both options every
+ *   other cited path runs again.
  * - A changed label (`id`, `description`) is a note.
  */
 import { isDeepStrictEqual } from "node:util";
 import type { IdentityLock } from "@pelagus/spec";
+import { digestHex } from "../digest.js";
 import type { Definitions } from "../identity/documents.js";
 import { changedDefinitions, type DefinitionKind } from "../identity/lock.js";
 import type { RunModel } from "../journal/model.js";
+import { programSources, storedJson } from "../read-run.js";
 
 export interface ResumeOptions {
   /** Definition paths whose change the operator accepts without running again. */
@@ -125,6 +128,7 @@ function citedRefusal(unresolved: { change: Change; citing: Citing }[], model: R
   const described = unresolved.flatMap(({ change, citing }) => [
     `  ${change.kind} ${change.path}`,
     `    in force: ${change.old} (since journal line ${model.inForceSince(change.kind, change.path)})`,
+    `    stored:   ${storedAs(model, change)}`,
     `    now:      ${change.new}`,
     ...linesLine("produced under it", citing.produced),
     ...linesLine("kept under it", citing.kept),
@@ -137,6 +141,20 @@ function citedRefusal(unresolved: { change: Change; citing: Citing }[], model: R
     `to run again everything that depends on it, or resume with ${accept}`,
     "to keep the finished work as it is.",
   ].join("\n");
+}
+
+/**
+ * Where the definition in force is kept in the run, so a person can read it
+ * and restore it: its document in the store, its format, and for a node the
+ * source files its program ran (their content is in the digest, not stored).
+ */
+function storedAs(model: RunModel, change: Change): string {
+  const place = `store/sha256/${digestHex(change.old)}`;
+  const document = storedJson(model, change.old) as { format?: unknown } | undefined;
+  if (!document) return `not in the run's store (it would be ${place})`;
+  const format = typeof document.format === "string" ? document.format : "a document of no known format";
+  const sources = change.kind === "node" ? programSources(model, change.old) : undefined;
+  return `${place} in the run directory (${format}${sources && sources.length > 0 ? `; its sources: ${sources.join(", ")}` : ""})`;
 }
 
 /** `    <what>: journal line(s) ...`, with at most a few lines named; nothing when there are none. */
