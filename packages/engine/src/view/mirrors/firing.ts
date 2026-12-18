@@ -16,7 +16,7 @@ import { shownValue } from "./facts.js";
 import { headName, ruleClauses, ruleRows, tailName } from "./firing-sentences.js";
 import { acceptedRule, excludedWhy, leadingLimit, type Limit, shortfall } from "./limits.js";
 import { cell, heading, list, nextActions, page, paragraph, table } from "./page.js";
-import { absenceWords, actorStated, actorWords, admissionWords, everyName, GIVEN_TO_THE_TEAM, names, ordinal, outcomeWords, sourceStateWords, time } from "./vocabulary.js";
+import { absenceWords, actorNamed, actorStated, admissionWords, everyName, GIVEN_TO_THE_TEAM, names, ordinal, outcomeWords, sourceStateWords, time } from "./vocabulary.js";
 import { actorOf, askedFor, sameContentNotes } from "./outside.js";
 
 export function firingPage(ctx: PageContext, firing: Line<FiringEntry>): string {
@@ -95,7 +95,7 @@ function decision(f: FiringEntry, definition: CanonicalHyperedge | undefined, ex
 function sameContent(ctx: PageContext, firing: Line<FiringEntry>): string | undefined {
   const input = firing.entry.items.find((i) => i.instance === "input" && i.record === undefined);
   const value = input && ctx.model.resolved(input).value;
-  const notes = value === undefined ? [] : sameContentNotes(ctx.model, firing, value, actorWords(actorOf(ctx.model, firing.entry.by)));
+  const notes = value === undefined ? [] : sameContentNotes(ctx.model, firing, value, actorNamed(actorOf(ctx.model, firing.entry.by)));
   return notes.length > 0 ? paragraph(`**Same content.** ${notes.join(" ")}`) : undefined;
 }
 
@@ -103,7 +103,7 @@ function sameContent(ctx: PageContext, firing: Line<FiringEntry>): string | unde
 function arrivedAs(ctx: PageContext, f: FiringEntry, item: FiringEntry["items"][number]): string {
   if (item.record !== undefined || f.by === undefined) return item.instance === "input" ? GIVEN_TO_THE_TEAM : sourceStateWords(item.state, item.failure);
   const who = actorOf(ctx.model, f.by);
-  if (item.instance !== "input") return `left out by ${actorWords(who)}`;
+  if (item.instance !== "input") return `left out by ${actorNamed(who)}`;
   return item.state === "succeeded" ? `supplied by ${actorStated(who)}` : `supplied by ${actorStated(who)}; ${sourceStateWords(item.state, item.failure)}`;
 }
 

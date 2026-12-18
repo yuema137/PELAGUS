@@ -12,7 +12,7 @@ import { hyperedgeDefinition, isTeamDefinition, labelOf, nameIn, programSources 
 import { ruleSummary } from "../view/mirrors/firing-sentences.js";
 import { acceptedRule, NOT_RECORDED_TRACE } from "../view/mirrors/limits.js";
 import { actorOf, instanceOf } from "../view/mirrors/outside.js";
-import { absenceWords, actorWords, ordinal, outcomeWords } from "../view/mirrors/vocabulary.js";
+import { absenceWords, actorNamed, ordinal, outcomeWords } from "../view/mirrors/vocabulary.js";
 import { derivationOf } from "./fields.js";
 import { attemptOf, chose, chosenItems, deliveredBy, itemSource, itemUse } from "./relations.js";
 import type { Subject } from "./targets.js";
@@ -62,14 +62,14 @@ function input(w: Walk, attempt: AttemptLines, level: number): TraceStep {
 /** A value a caller supplied: recorded where it was given, who gave it stated. */
 function supplied(w: Walk, from: string, line: number, entry: string, by: string | undefined, what: string): TraceStep {
   w.relate(from, "supplied-by", { entry, line }, "recorded", undefined, "who: stated");
-  return { label: `${what}, supplied by ${actorWords(actorOf(w.model, by))}`, evidence: `recorded (line ${line}); who: stated`, details: [], children: [] };
+  return { label: `${what}, supplied by ${actorNamed(actorOf(w.model, by))}`, evidence: `recorded (line ${line}); who: stated`, details: [], children: [] };
 }
 
 /** A field a caller set on a delivery: its value recorded, who set it stated; the other fields follow the delivery. */
 function setField(w: Walk, attempt: AttemptLines, path: string, value: unknown): { text: string; evidence: string } {
   const started = attempt.started;
   w.relate(attempt.path, "set-by", { entry: started.digest, line: started.line }, "recorded", undefined, `/${path.replaceAll(".", "/")}; who: stated`);
-  return { text: `/${path.replaceAll(".", "/")} = ${JSON.stringify(value)}, set by ${actorWords(actorOf(w.model, started.entry.by))}`, evidence: `recorded (line ${started.line}); who: stated` };
+  return { text: `/${path.replaceAll(".", "/")} = ${JSON.stringify(value)}, set by ${actorNamed(actorOf(w.model, started.entry.by))}`, evidence: `recorded (line ${started.line}); who: stated` };
 }
 
 function definedBy(w: Walk, attempt: AttemptLines): TraceStep {
@@ -160,7 +160,7 @@ function sourceStep(w: Walk, firing: Line<FiringEntry>, index: number, level: nu
 /** An item a caller gave a firing from outside with no source entry: the team's input it supplied, or a tail it left out. */
 function unrecorded(w: Walk, firing: Line<FiringEntry>, instance: string): TraceStep {
   if (instance === "input") return supplied(w, firing.entry.path, firing.line, firing.digest, firing.entry.by, "the team's input");
-  const who = actorWords(actorOf(w.model, firing.entry.by));
+  const who = actorNamed(actorOf(w.model, firing.entry.by));
   return { label: `${instance}, left out by ${who}`, evidence: `recorded (line ${firing.line}); who: stated`, details: [], children: [] };
 }
 

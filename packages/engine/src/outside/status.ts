@@ -9,7 +9,7 @@ import type { Actor, Status } from "@pelagus/spec";
 import { UseRefused } from "../errors.js";
 import { type AttemptLines, countedAttempts, ownId, readiness, rootPath, type RunModel, type TeamAttempt } from "../journal/model.js";
 import { readRunDirectory, rootTeam, storedJson, teamHyperedges } from "../read-run.js";
-import { actorWords } from "../view/mirrors/vocabulary.js";
+import { actorNamed } from "../view/mirrors/vocabulary.js";
 
 /** What the run offers next: instances with a delivery waiting, hand-offs ready, and each hand-off's firings and the tails it waits for. */
 export interface Progress {
@@ -72,7 +72,7 @@ function invocationStatus(model: RunModel, path: string, all: AttemptLines[]): S
 /** Who asked for an attempt, in words: its own `by`, or for a member of a team instance that instance's caller. */
 export function askedBy(model: RunModel, attempt: AttemptLines): string {
   for (let a: AttemptLines | undefined = attempt; a; a = a.started.entry.parent ? model.attempts.get(a.started.entry.parent) : undefined) {
-    if (a.started.entry.by) return actorWords(storedJson(model, a.started.entry.by) as Actor | undefined);
+    if (a.started.entry.by) return actorNamed(storedJson(model, a.started.entry.by) as Actor | undefined);
   }
-  return actorWords({ format: "pelagus-actor/1", kind: "unknown", stated: {} });
+  return actorNamed({ format: "pelagus-actor/1", kind: "unknown", stated: {} });
 }

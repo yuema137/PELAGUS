@@ -287,14 +287,24 @@ export function actorWords(actor: Actor | undefined): string {
 }
 
 /**
+ * Who asked, as a sentence names it after "by": as `actorWords`, but "a
+ * caller that did not state who it was" for a caller that said nothing and
+ * "a caller whose record is missing from the store" ("asked for by not
+ * stated" is no sentence).
+ */
+export function actorNamed(actor: Actor | undefined): string {
+  if (actor === undefined) return "a caller whose record is missing from the store";
+  return actor.kind === "unknown" ? "a caller that did not state who it was" : actorWords(actor);
+}
+
+/**
  * Who asked, as a sentence names it, with what is stated said to be stated:
  * "person Yue (stated)"; for a script, the digest the engine took of its file
  * and that only the asking is stated; "a caller that did not state who it
  * was"; "a caller whose record is missing from the store".
  */
 export function actorStated(actor: Actor | undefined): string {
-  if (actor === undefined) return "a caller whose record is missing from the store";
-  if (actor.kind === "unknown") return "a caller that did not state who it was";
+  if (actor === undefined || actor.kind === "unknown") return actorNamed(actor);
   if (actor.kind !== "program") return `${actorWords(actor)} (stated)`;
   const hex = actor.program.digest.slice("sha256:".length);
   return `${actorWords(actor)}, sha256:${hex.slice(0, 4)}…${hex.slice(-4)} (the engine hashed the file; that this script asked for it is stated)`;

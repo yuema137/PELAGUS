@@ -15,7 +15,7 @@ import { actorOf, askedFor, instanceOf, sameContentNotes } from "./outside.js";
 import { headName } from "./firing-sentences.js";
 import { acceptedNode, excludedWhy, interruptedOwn, leadingLimit, type Limit, notRecordedOfProgram, verdictLimits } from "./limits.js";
 import { heading, list, nextActions, page, paragraph } from "./page.js";
-import { absenceWords, actorWords, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, sizeWords, span, statedReason, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
+import { absenceWords, actorNamed, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, sizeWords, span, statedReason, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
 import { valueAt } from "../../values.js";
 
 export function invocationPage(ctx: PageContext, attempt: AttemptLines): string {
@@ -171,7 +171,7 @@ function given(ctx: PageContext, attempt: AttemptLines): string | undefined {
   const schema = nodeSchemas(ctx.model, started.node).input;
   const unavailable = schema ? "" : `\n\n${paragraph("Field descriptions are unavailable: the input schema is not in the run's store.")}`;
   const notes = fed && started.set ? setNotes(ctx, fed.entry, attempt) : undefined;
-  const same = fed ? [] : sameContentNotes(ctx.model, attempt.started, input, actorWords(actorOf(ctx.model, started.by)));
+  const same = fed ? [] : sameContentNotes(ctx.model, attempt.started, input, actorNamed(actorOf(ctx.model, started.by)));
   const sameText = same.length > 0 ? `\n\n${paragraph(`**Same content.** ${same.join(" ")}`)}` : "";
   return `${paragraph(`**What it was given** (${from}):`)}\n\n${fieldsTable(input, schema, { ...facts(ctx, attempt, false), ...(notes ? { notes } : {}) })}${unavailable}${sameText}`;
 }
@@ -184,7 +184,7 @@ function given(ctx: PageContext, attempt: AttemptLines): string | undefined {
 export function givenFrom(ctx: PageContext, attempt: AttemptLines, fed: FiringEntry | undefined): string {
   const started = attempt.started.entry;
   const reason = started.stated_reason === undefined ? "" : `; ${statedReason(started.stated_reason)}`;
-  const set = started.set ? `, with ${everyName(Object.keys(started.set))} set by ${actorWords(actorOf(ctx.model, started.by))}` : "";
+  const set = started.set ? `, with ${everyName(Object.keys(started.set))} set by ${actorNamed(actorOf(ctx.model, started.by))}` : "";
   if (fed) return `by the hand-off ${nameIn(ctx.model, fed)}${set}${reason}`;
   if (started.parent === null) return "the run's input";
   return `${askedFor(ctx.model, started).replace(/^asked for by/, "supplied by")}; no hand-off delivered it`;
@@ -196,7 +196,7 @@ function setNotes(ctx: PageContext, fed: FiringEntry, attempt: AttemptLines): Re
   const head = instanceOf(ctx.model, started);
   const delivery = fed.deliveries.find((d) => d.head === head && d.status === "delivered");
   const delivered = delivery && ctx.model.value(delivery, "value");
-  const who = actorWords(actorOf(ctx.model, started.by));
+  const who = actorNamed(actorOf(ctx.model, started.by));
   const shown = facts(ctx, attempt, false);
   return Object.fromEntries(
     Object.keys(started.set ?? {}).map((path) => {

@@ -111,12 +111,31 @@ describe("the example's orchestrators", () => {
     expect((await verifyRun(run)).findings).toEqual([]);
   });
 
-  it("states nobody when the client runs under python3 -c", () => {
+  it("states nobody when the client runs under python3 -c, and status and pages say so in sentences", () => {
     const example = exampleCopy();
-    const code = "from pelagus_sdk.orchestrate import Run; print(Run.open('team.yaml').path)";
-    const ran = spawnSync("python3", ["-c", code], { cwd: example.dir, env: orchestratorEnv(), encoding: "utf8" });
+    const code = [
+      "from pelagus_sdk.orchestrate import Run",
+      "run = Run.open('team.yaml')",
+      "run.fire('hand-out', input={'samples': 400, 'truth': 5.0})",
+      "run.invoke('sim-a', set={'samples': 800})",
+      "print(run.path)",
+    ].join("\n");
+    const env = orchestratorEnv();
+    const ran = spawnSync("python3", ["-c", code], { cwd: example.dir, env, encoding: "utf8" });
     expect([ran.status, ran.stderr]).toEqual([0, ""]);
-    expect(actorOf(ran.stdout.trim())).toEqual({ format: "pelagus-actor/1", kind: "unknown", stated: {} });
+    const run = ran.stdout.trim();
+    expect(actorOf(run)).toEqual({ format: "pelagus-actor/1", kind: "unknown", stated: {} });
+    expect(spawnSync("node", [cli, "status", run], { env, encoding: "utf8" }).stdout).toBe(
+      [
+        "state: open",
+        "best-of-three/sim-a  succeeded  journal line 5, asked for by a caller that did not state who it was",
+        "waiting: a delivery to sim-b (journal line 3)",
+        "waiting: a delivery to sim-c (journal line 3)",
+        "",
+      ].join("\n"),
+    );
+    const page = spawnSync("node", [cli, "show", run, "best-of-three/sim-a"], { env, encoding: "utf8" }).stdout;
+    expect(page).toContain("| samples | 800 (set by a caller that did not state who it was; the hand-off gave 400) | |");
   });
 
   it("raises Refused on exit 2, Busy on exit 75, and names the command it could not run", () => {
