@@ -29,7 +29,7 @@ export const teamDriver: DriverAdapter = {
     const team = attempt.node.team;
     if (!team) throw new Error(`team driver given a ${attempt.node.definition.driver.kind} node`);
     const ids = Object.keys(team.instances);
-    const states = attempt.resume ? TeamStates.fromModel(attempt.resume.team, attempt.resume.model, ids) : new TeamStates(attempt.input, attempt.started, ids);
+    const states = attempt.resume ? TeamStates.fromModel(attempt.resume.team, attempt.resume.model, ids) : new TeamStates({ value: attempt.input }, attempt.started, ids);
     engine.teams.set(attempt.started, states);
     const recorded = attempt.resume ? (path: string) => recordedInvocation(attempt.resume!.model, path) : undefined;
     const scope: TeamScope = { team, members: membersPath(attempt.path, attempt.attempt), parent: attempt.started, validator: attempt.node.validator, states, ...(recorded ? { recorded } : {}) };

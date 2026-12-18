@@ -23,9 +23,14 @@ export class TeamStates {
   private delivered: { value: unknown } | undefined;
   private outputCause: Cause | undefined;
 
-  /** `started` is the digest of the team attempt's invocation_started entry, which holds the input. */
-  constructor(input: unknown, started: string, instances: string[]) {
-    this.sources.set(BOUNDARY.input, { state: "succeeded", value: input, record: started });
+  /**
+   * `started` is the digest of the team attempt's invocation_started entry,
+   * which holds the input. An attempt given no input of its own (the root of
+   * a run driven from outside) has no `input` source: each value at its
+   * boundary arrives with the firing that takes it.
+   */
+  constructor(input: { value: unknown } | undefined, started: string, instances: string[]) {
+    if (input) this.sources.set(BOUNDARY.input, { state: "succeeded", value: input.value, record: started });
     for (const id of instances) this.sources.set(id, "pending");
   }
 
@@ -37,11 +42,12 @@ export class TeamStates {
    * other firing that did not deliver, its own outcome and reason.
    */
   static fromModel(attempt: TeamAttempt, model: RunModel, instances: string[]): TeamStates {
-    const states = new TeamStates(model.value(attempt.started.entry, "input"), attempt.started.digest, instances);
+    const input = model.value(attempt.started.entry, "input");
+    const states = new TeamStates(input === undefined ? undefined : { value: input }, attempt.started.digest, instances);
     for (const id of attempt.firings.keys()) states.fired.add(id);
-    for (const [id, outcome] of attempt.instances) states.sources.set(id, sourceFrom(id, outcome, attempt, model));
+    for (const [id, outcome] of attempt.instances) states.sources.set(id, sourceFrom(outcome, attempt, model));
     if (attempt.output) states.deliverOutput(attempt.output.value);
-    states.outputCause = outputCause(attempt, model);
+    if (attempt.notDelivered) states.outputCause = firingCause(attempt.notDelivered.entry, attempt, model);
     return states;
   }
 
@@ -102,27 +108,19 @@ export class TeamStates {
 }
 
 /** A settled instance as a source: its last attempt's end, or the firing that did not deliver to it. */
-function sourceFrom(id: string, outcome: InstanceOutcome, attempt: TeamAttempt, model: RunModel): Source {
+function sourceFrom(outcome: InstanceOutcome, attempt: TeamAttempt, model: RunModel): Source {
   const end = outcome.ended;
-  if (!end) {
-    const firing = [...attempt.firings.values()].find((f) => f.entry.deliveries.some((d) => d.head === id && d.status !== "delivered"));
-    return { state: outcome.state, ...(firing ? { cause: firingCause(firing.entry, attempt, model) } : {}) };
-  }
+  if (!end) return { state: outcome.state, ...(outcome.firing ? { cause: firingCause(outcome.firing.entry, attempt, model) } : {}) };
   const source: Source = { state: outcome.state, record: end.digest };
   if (outcome.output !== undefined) source.value = outcome.output;
   const failure = end.entry.failure;
   if (failure) {
     source.failure = failure;
     const nested = model.teams.get(end.entry.started);
-    source.cause = (nested && outputCause(nested, model)) ?? { path: end.entry.path, message: `${end.entry.path} ${outcome.state}: ${failure.class}: ${failure.message}`, blame: failure.blame };
+    const inner = nested?.notDelivered && firingCause(nested.notDelivered.entry, nested, model);
+    source.cause = inner ?? { path: end.entry.path, message: `${end.entry.path} ${outcome.state}: ${failure.class}: ${failure.message}`, blame: failure.blame };
   }
   return source;
-}
-
-/** Why nothing reached a team attempt's output: the cause of the firing to the output that did not deliver, if one fired. */
-function outputCause(attempt: TeamAttempt, model: RunModel): Cause | undefined {
-  const notOut = [...attempt.firings.values()].find((f) => f.entry.deliveries.some((d) => d.head === BOUNDARY.output && d.status !== "delivered"));
-  return notOut && firingCause(notOut.entry, attempt, model);
 }
 
 /** The cause a firing that did not deliver carries: for one that did not fire, its first missing source's (as `checkRequire` picks it); else its own outcome and reason. */
@@ -132,5 +130,5 @@ function firingCause(firing: FiringEntry, attempt: TeamAttempt, model: RunModel)
   const missing = firing.items.filter((i) => !i.optional && i.state !== "succeeded");
   const first = missing.find((i) => i.state !== "skipped") ?? missing[0];
   const outcome = first && attempt.instances.get(first.instance);
-  return (outcome && sourceFrom(first.instance, outcome, attempt, model).cause) ?? own;
+  return (outcome && sourceFrom(outcome, attempt, model).cause) ?? own;
 }

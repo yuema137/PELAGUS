@@ -6,13 +6,17 @@
  * resolved, attachments, logs and the files an output names as links to
  * the stored files (an output's under `values/<pointer>/<name>`). A record a
  * resume ran again carries `excluded_by`; one kept under a definition the
- * operator accepted carries `produced_under_earlier_definition`. Nothing here
- * reads anything but the journal (through the model) and the store.
+ * operator accepted carries `produced_under_earlier_definition`. A record of
+ * a run driven from outside also says who asked (`by`, the actor document)
+ * and the reason it stated, and an invocation the fields set on its
+ * delivery. Nothing here reads anything but the journal (through the model)
+ * and the store.
  */
 import type { ContentReference, FiringEntry, FiringRecord, InvocationRecord, Item, RunRecord } from "@pelagus/spec";
 import type { TreeManifest } from "../content/tree.js";
 import { definitionOf, type HyperedgeDocument } from "../identity/documents.js";
 import { type AttemptLines, definitionPath, type Line, rootPath, type RunModel } from "../journal/model.js";
+import { storedJson } from "../read-run.js";
 import { valueLinks } from "./mirrors/facts.js";
 
 /** A link to a stored object, by its place in the record's directory. */
@@ -83,7 +87,9 @@ function invocationRecord(attempt: AttemptLines, model: RunModel, ids: RecordIds
     attempt: started.attempt,
     ...(started.firing ? { firing: ids.ofFiring.get(started.firing) ?? started.firing } : {}),
     idempotency_key: started.idempotency_key,
-    input: model.value(started, "input"),
+    ...valueField("input", model.value(started, "input")),
+    ...(started.set ? { set: started.set } : {}),
+    ...caller(started, model),
     state: ended.state,
     ...(output !== undefined ? { output } : {}),
     ...(ended.failure ? { failure: ended.failure } : {}),
@@ -136,12 +142,23 @@ function firingRecord(line: Line<FiringEntry>, model: RunModel, ids: RecordIds):
     deliveries: entry.deliveries.map((delivery) => model.resolved(delivery)),
     outcome: entry.outcome,
     ...(entry.reason ? { reason: entry.reason } : {}),
+    ...caller(entry, model),
     startedAt: entry.started_at,
     endedAt: entry.at,
     ...(mark ? { produced_under_earlier_definition: mark } : {}),
     ...(excludedBy ? { excluded_by: excludedBy } : {}),
   };
   return { id, record, dirs: [], links: [] };
+}
+
+/** A value field of a record, left out when the entry has no such value. */
+function valueField<F extends string>(field: F, value: unknown): Partial<Record<F, unknown>> {
+  return value === undefined ? {} : ({ [field]: value } as Record<F, unknown>);
+}
+
+/** Who asked for an entry from outside (its actor document, read back from the store) and the reason it stated. */
+function caller(entry: { by?: string; stated_reason?: string }, model: RunModel): { by?: unknown; stated_reason?: string } {
+  return { ...(entry.by ? { by: storedJson(model, entry.by) ?? null } : {}), ...(entry.stated_reason !== undefined ? { stated_reason: entry.stated_reason } : {}) };
 }
 
 function viewItem(item: FiringEntry["items"][number], model: RunModel, ids: RecordIds): Item {
@@ -160,7 +177,7 @@ function runRecord(model: RunModel, ids: RecordIds, notes: string[]): RunRecord 
     manifest: model.runStarted.lock.recorded.manifest,
     status: model.state,
     startedAt: model.runStarted.at,
-    ...(model.state !== "running" ? { endedAt: last.at } : {}),
+    ...(model.state !== "running" && model.state !== "open" ? { endedAt: last.at } : {}),
     ...(root?.ended ? { output: ids.ofEntry.get(root.ended.digest)! } : {}),
     ...(ended?.failure ? { error: `${ended.failure.class}: ${ended.failure.message}` } : {}),
     ...(notes.length > 0 ? { notes } : {}),

@@ -26,7 +26,7 @@ import type { InvocationEnded, InvocationStarted } from "@pelagus/spec";
 import { ContentStore, StoreError } from "../content/store.js";
 import type { TreeManifest } from "../content/tree.js";
 import { idempotencyKey } from "../invoke.js";
-import { lockHeld } from "../journal/lock.js";
+import { lockState } from "../journal/lock.js";
 import { interpret, isKind, type Line, notStarted, type RunModel } from "../journal/model.js";
 import { type BadFinalLine, JournalError, type JournalLine, type JournalRead, readJournal } from "../journal/reader.js";
 import { createValidator, type SchemaValidator } from "../validate.js";
@@ -39,7 +39,8 @@ export type Verification = Report;
 export async function verifyRun(runDir: string): Promise<Verification> {
   const report: Verification = { findings: [], information: [] };
   const validator = createValidator();
-  const driving = lockHeld(runDir);
+  const lock = lockState(runDir);
+  const driving = lock === "held";
   const read = readOrReport(join(runDir, "journal.jsonl"), validator, driving, report);
   if (!read) return report;
   const never = notStarted(read, driving);
@@ -50,13 +51,13 @@ export async function verifyRun(runDir: string): Promise<Verification> {
   const store = new ContentStore(runDir);
   let model: RunModel;
   try {
-    model = interpret(read, store, driving);
+    model = interpret(read, store, driving, lock === "stale");
   } catch (err) {
     if (!(err instanceof JournalError || err instanceof StoreError)) throw err;
     report.findings.push(err.message);
     return report;
   }
-  if (model.state === "running" || model.state === "interrupted") report.information.push(`the run is ${model.state}: it has no run_ended entry, and ${model.open.length} attempt(s) have not ended`);
+  if (model.state !== "succeeded" && model.state !== "failed") report.information.push(`the run is ${model.state}: it has no run_ended entry, and ${model.open.length} attempt(s) have not ended`);
   checkObjects(model, store, report);
   checkDefinitions(model, store, report);
   for (const line of model.read.lines) await checkEntry(line, model, validator, report);

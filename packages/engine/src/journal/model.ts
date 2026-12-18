@@ -6,9 +6,19 @@
  *
  * Paths: the root segment is the root node's id, every further segment a
  * node instance id; the members of a team's attempt a (a >= 2) carry `#a` on
- * that team's segment. An instance's outcome is its last attempt, once
- * `nextAttempt` says no attempt follows, so the model and the engine agree
- * on when a retried invocation is over.
+ * that team's segment. An invocation is over once `nextAttempt` says no
+ * attempt follows its last, so the model and the engine agree on when a
+ * retried invocation is over.
+ *
+ * A scheduler of ours uses each instance and fires each hyperedge once per
+ * team attempt; a run driven from outside may use them again, the n-th use
+ * carrying `@n` on its own segment (`sim-a@2`, `hand-out@3`). So an id in a
+ * team attempt is a path's own segment without `@n`, and how an instance
+ * stands is the latest thing that happened to it, in journal order: its
+ * latest invocation that is over, or a firing that did not deliver to it.
+ * The team's output is the latest delivery to it. This is what the engine's
+ * live state holds (`TeamStates`), for both kinds of run. A delivery is
+ * taken up by at most one invocation (its attempts aside).
  *
  * A resume's `control` entries are applied here too (see `control.ts`): the
  * definitions in force, the entries a resume ran again (excluded: kept in
@@ -45,19 +55,27 @@ export interface InstanceOutcome {
   output?: unknown;
   /** The ended entry of its last attempt (absent for skipped or blocked). */
   ended?: Line<InvocationEnded>;
+  /** For skipped or blocked: the firing that did not deliver to it. */
+  firing?: Line<FiringEntry>;
 }
 
-/** One attempt of a team: its members' outcomes, its firings by hyperedge id, what reached its output. */
+/** One attempt of a team: its members' outcomes, its firings by hyperedge id, what reached its output. Excluded entries count for nothing here. */
 export interface TeamAttempt {
   started: Line<InvocationStarted>;
   /** The team's own definition in force when this attempt started. */
   own?: string;
   /** Prefix of its members' and firings' paths: the team's path, with `#a` from attempt 2. */
   members: string;
+  /** The latest firing of each hyperedge, by its id. */
   firings: Map<string, Line<FiringEntry>>;
+  /** How each instance stands now, by its id. */
   instances: Map<string, InstanceOutcome>;
-  /** What reached the team's output, and the firing that handed it back (the counting one: excluded firings are left out). */
+  /** Each instance's latest invocation that is over, by its id: what a hand-off takes from it unless told otherwise. */
+  latestEnded: Map<string, InstanceOutcome>;
+  /** What reached the team's output, and the firing that handed it back. */
   output?: { value: unknown; firing: Line<FiringEntry> };
+  /** The latest firing to the team's output that did not deliver to it. */
+  notDelivered?: Line<FiringEntry>;
 }
 
 /** A delivery to a head whose invocation has not started. */
@@ -112,9 +130,9 @@ export interface RunModel {
   hyperedgeOf(firing: FiringEntry): unknown;
 }
 
-/** The path a definition has in the team: no attempt or body segments. */
+/** The path a definition has in the team: no use, attempt or body suffixes. */
 export function definitionPath(path: string): string {
-  return path.replace(/#[0-9]+|\[[0-9]+\]/g, "");
+  return path.replace(/@[0-9]+|#[0-9]+|\[[0-9]+\]/g, "");
 }
 
 /** The root's path: the one definition path with no `/`. */
@@ -142,21 +160,20 @@ export function notStarted(read: JournalRead, driving: boolean): string | undefi
 
 /**
  * Interprets a journal. `driving` says whether an engine drives the run now
- * (it holds the run's lock); without a `run_ended` entry the run is then
- * running, and otherwise interrupted.
+ * (it holds the run's lock); `staleLock`, whether a lock was left by a holder
+ * that is dead (see `runState`).
  */
-export function interpret(read: JournalRead, store: ContentStore, driving: boolean): RunModel {
+export function interpret(read: JournalRead, store: ContentStore, driving: boolean, staleLock = false): RunModel {
   const first = read.lines[0];
   if (!first || first.entry.kind !== "run_started") throw new JournalError(`${read.file} has no run_started entry`);
   const fold = new Fold(store, first.entry);
   for (const line of read.lines) fold.add(line);
-  const ended = fold.runEnded;
   const control = fold.control;
   const model: RunModel = {
     read,
     run: first.entry.run,
     runStarted: first.entry,
-    state: ended ? ended.state : driving ? "running" : "interrupted",
+    state: runState(fold, driving, staleLock),
     attempts: fold.attempts,
     invocations: fold.invocations,
     teams: withoutExcluded(fold.teams, control.excluded),
@@ -178,18 +195,30 @@ export function interpret(read: JournalRead, store: ContentStore, driving: boole
     object: (digest) => store.readJson(digest),
     hyperedgeOf: (firing) => store.readJson(firing.hyperedge),
   };
-  for (const team of model.teams.values()) settleInstances(team, model, store);
+  for (const team of model.teams.values()) settleMembers(team, model, store);
   model.pending = pendingDeliveries(model);
   return model;
 }
 
-/** The team attempts that are not excluded, each without its excluded firings. */
+/**
+ * Without `run_ended`: a run an engine drives is running. A team run is
+ * otherwise interrupted. A run driven from outside is open between commands,
+ * unless a command died with work unfinished: its lock is left by a dead
+ * holder, a program attempt is open, or its root ended without `run_ended`.
+ */
+function runState(fold: Fold, driving: boolean, staleLock: boolean): RunState {
+  if (fold.runEnded) return fold.runEnded.state;
+  if (driving) return "running";
+  if (fold.mode !== "outside") return "interrupted";
+  const rootEnded = [...fold.attempts.values()].some((a) => a.started.entry.parent === null && a.ended);
+  const leafOpen = [...fold.attempts.values()].some((a) => !a.ended && !fold.teams.has(a.started.digest));
+  return staleLock || rootEnded || leafOpen ? "interrupted" : "open";
+}
+
+/** The team attempts that are not excluded; their firings and members are settled from the counting entries. */
 function withoutExcluded(teams: Map<string, TeamAttempt>, excluded: Map<string, string>): Map<string, TeamAttempt> {
   const kept = new Map<string, TeamAttempt>();
-  for (const [digest, team] of teams) {
-    if (excluded.has(digest)) continue;
-    kept.set(digest, { ...team, firings: new Map([...team.firings].filter(([, f]) => !excluded.has(f.digest))) });
-  }
+  for (const [digest, team] of teams) if (!excluded.has(digest)) kept.set(digest, team);
   return kept;
 }
 
@@ -204,6 +233,8 @@ class Fold {
   readonly citations = new Citations();
   readonly producedUnder = new Map<string, DefinitionUse>();
   readonly control: ControlFold;
+  /** How the run is scheduled; `@n` paths belong to runs driven from outside only. */
+  readonly mode: RunStarted["lock"]["compared"]["schedule"];
   runEnded: { state: "succeeded" | "failed" } | undefined;
   private readonly firingById = new Map<string, string>();
 
@@ -212,9 +243,12 @@ class Fold {
     runStarted: RunStarted,
   ) {
     this.control = new ControlFold(runStarted);
+    this.mode = runStarted.lock.compared.schedule;
   }
 
   add(line: JournalLine): void {
+    const path = (line.entry as { path?: string }).path;
+    if (path?.includes("@") && this.mode !== "outside") throw new JournalError(`journal.jsonl line ${line.line} has the path ${path}, with @n, which only a run driven from outside has`);
     this.byDigest.set(line.digest, line);
     if (isKind(line, "invocation_started")) this.started(line);
     else if (isKind(line, "invocation_ended")) this.ended(line);
@@ -247,7 +281,7 @@ class Fold {
       return;
     }
     const own = this.control.teamOwn(path);
-    this.teams.set(line.digest, { started: line, ...(own ? { own } : {}), members: membersPath(line.entry.path, line.entry.attempt), firings: new Map(), instances: new Map() });
+    this.teams.set(line.digest, { started: line, ...(own ? { own } : {}), members: membersPath(line.entry.path, line.entry.attempt), firings: new Map(), instances: new Map(), latestEnded: new Map() });
     if (own) this.producedUnder.set(line.digest, { kind: "team", path, digest: own });
   }
 
@@ -259,9 +293,7 @@ class Fold {
   }
 
   private fired(line: Line<FiringEntry>): void {
-    const team = this.teams.get(line.entry.parent);
-    if (!team) throw new JournalError(`journal.jsonl line ${line.line} is a firing whose parent is not a team attempt`);
-    team.firings.set(line.entry.path.slice(team.members.length + 1), line);
+    if (!this.teams.has(line.entry.parent)) throw new JournalError(`journal.jsonl line ${line.line} is a firing whose parent is not a team attempt`);
     this.firings.push(line);
     this.firingById.set(line.entry.id, line.digest);
     this.producedUnder.set(line.digest, { kind: "hyperedge", path: definitionPath(line.entry.path), digest: line.entry.hyperedge });
@@ -275,26 +307,6 @@ export function isKind<K extends JournalEntry["kind"]>(line: JournalLine, kind: 
 
 function isTeamNode(document: unknown): boolean {
   return (document as { format?: unknown }).format === "pelagus-team-node/1";
-}
-
-/** Each member's outcome in a team attempt: its finished invocation, or the firing that did not deliver to it. Excluded entries do not count. */
-function settleInstances(team: TeamAttempt, model: RunModel, store: ContentStore): void {
-  for (const firing of team.firings.values()) {
-    for (const d of firing.entry.deliveries) {
-      if (d.head === OUTPUT && d.status === "delivered") team.output = { value: model.value(d, "value"), firing };
-      else if (d.head !== OUTPUT && d.status !== "delivered") team.instances.set(d.head, { state: d.status });
-    }
-  }
-  for (const [path, all] of model.invocations) {
-    const attempts = countedAttempts(all, model).filter((a) => a.started.entry.parent === team.started.digest);
-    if (attempts.length === 0) continue;
-    const instance = path.slice(team.members.length + 1);
-    const last = attempts.at(-1)!;
-    const history = endedAttempts(attempts);
-    if (!last.ended || history.length < attempts.length || !nextAttempt(history, attemptsBudget(last, instance, store)).done) continue;
-    const end = last.ended;
-    team.instances.set(instance, { state: end.entry.state, ended: end, ...(end.entry.state === "succeeded" ? { output: model.value(end.entry, "output") } : {}) });
-  }
 }
 
 /** The attempts that count: those no resume ran again. */
@@ -314,12 +326,92 @@ export function attemptsBudget(attempt: AttemptLines, instance: string, store: C
   return own.instances[instance]?.attempts ?? 1;
 }
 
-/** Deliveries to member heads that no invocation_started cites yet. */
+/** The id a path has in the team attempt whose members' prefix is `members`: its own segment without `@n`; undefined for a path not directly in it. */
+export function ownId(path: string, members: string): string | undefined {
+  if (!path.startsWith(`${members}/`)) return undefined;
+  const own = path.slice(members.length + 1);
+  return own.includes("/") ? undefined : definitionPath(own);
+}
+
+/** Settles a team attempt's members, its firings by hyperedge id, and its output, in journal order. */
+function settleMembers(team: TeamAttempt, model: RunModel, store: ContentStore): void {
+  const events: { line: number; apply: () => void }[] = [];
+  for (const firing of countingFirings(team, model)) {
+    team.firings.set(ownId(firing.entry.path, team.members)!, firing);
+    events.push({ line: firing.line, apply: () => applyFiring(team, firing, model) });
+  }
+  for (const [path, all] of model.invocations) {
+    const instance = ownId(path, team.members);
+    const end = instance === undefined ? undefined : overEnd(countedAttempts(all, model).filter((a) => a.started.entry.parent === team.started.digest), instance, store);
+    if (instance !== undefined && end) events.push({ line: end.line, apply: () => applyEnd(team, instance, end, model) });
+  }
+  for (const event of events.sort((a, b) => a.line - b.line)) event.apply();
+}
+
+/** The counting firings a team attempt made, in journal order. */
+function countingFirings(team: TeamAttempt, model: RunModel): Line<FiringEntry>[] {
+  return model.firings.filter((f) => f.entry.parent === team.started.digest && !model.excluded.has(f.digest));
+}
+
+/** The end of an invocation's last attempt once no attempt follows it; undefined while it is not over. */
+function overEnd(attempts: AttemptLines[], instance: string, store: ContentStore): Line<InvocationEnded> | undefined {
+  const last = attempts.at(-1);
+  const history = endedAttempts(attempts);
+  if (!last?.ended || history.length < attempts.length || !nextAttempt(history, attemptsBudget(last, instance, store)).done) return undefined;
+  return last.ended;
+}
+
+function applyFiring(team: TeamAttempt, firing: Line<FiringEntry>, model: RunModel): void {
+  for (const d of firing.entry.deliveries) {
+    if (d.head === OUTPUT && d.status === "delivered") team.output = { value: model.value(d, "value"), firing };
+    else if (d.head === OUTPUT) team.notDelivered = firing;
+    else if (d.status !== "delivered") team.instances.set(d.head, { state: d.status, firing });
+  }
+}
+
+function applyEnd(team: TeamAttempt, instance: string, end: Line<InvocationEnded>, model: RunModel): void {
+  const outcome = { state: end.entry.state, ended: end, ...(end.entry.state === "succeeded" ? { output: model.value(end.entry, "output") } : {}) };
+  team.instances.set(instance, outcome);
+  team.latestEnded.set(instance, outcome);
+}
+
+/** Deliveries to member heads that no counting invocation took up yet; a delivery two invocations took up refuses the journal. */
 function pendingDeliveries(model: RunModel): PendingDelivery[] {
   const deliveries = [...model.teams.values()].flatMap((team) =>
-    [...team.firings.values()].flatMap((firing) =>
-      firing.entry.deliveries.filter((d) => d.head !== OUTPUT && d.status === "delivered").map((d) => ({ firing, head: d.head, path: `${team.members}/${d.head}` })),
-    ),
+    countingFirings(team, model).flatMap((firing) => firing.entry.deliveries.filter((d) => d.head !== OUTPUT && d.status === "delivered").map((d) => ({ firing, head: d.head, path: `${team.members}/${d.head}` }))),
   );
-  return deliveries.filter(({ firing, path }) => !countedAttempts(model.invocations.get(path) ?? [], model).some((a) => a.started.entry.firing === firing.entry.id));
+  return deliveries.filter(({ firing, head }) => takenUpBy(model, firing, head).length === 0);
+}
+
+/** The counting invocation that took up a firing's delivery to `head` (its attempts in order); empty while none did. */
+export function takenUpBy(model: RunModel, firing: Line<FiringEntry>, head: string): AttemptLines[] {
+  const team = model.teams.get(firing.entry.parent);
+  if (!team) return [];
+  const taking = [...model.attempts.values()].filter((a) => a.started.entry.firing === firing.entry.id && a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === head && !model.excluded.has(a.started.digest));
+  const paths = [...new Set(taking.map((a) => a.path))];
+  if (paths.length > 1) {
+    const lines = paths.map((p) => taking.find((a) => a.path === p)!.started.line);
+    throw new JournalError(`journal.jsonl line ${lines[1]} takes up the delivery of line ${firing.line} to ${head}, which line ${lines[0]} already took up; a delivery is taken up once`);
+  }
+  return taking;
+}
+
+/** The path of the next use of an instance or hyperedge `id` in a team attempt: its plain path first, then `@2`, `@3`, ... (every use counts, excluded ones too, so no path is used twice). */
+export function nextUsePath(model: RunModel, team: TeamAttempt, id: string): string {
+  const paths = [...model.invocations.keys(), ...model.firings.filter((f) => f.entry.parent === team.started.digest).map((f) => f.entry.path)];
+  const uses = new Set(paths.filter((p) => ownId(p, team.members) === id)).size;
+  return uses === 0 ? `${team.members}/${id}` : `${team.members}/${id}@${uses + 1}`;
+}
+
+/**
+ * Whether a hyperedge with tails `tails` (instance ids; `input` aside) is
+ * ready in a team attempt: every tail has an invocation that is over, newer
+ * than the hyperedge's last firing. `waiting` names the tails that do not.
+ * A hyperedge from the team's input waits for a supplied value instead.
+ */
+export function readiness(team: TeamAttempt, hyperedge: string, tails: string[]): { ready: boolean; waiting: string[] } {
+  if (tails.includes("input")) return { ready: false, waiting: [] };
+  const after = team.firings.get(hyperedge)?.line ?? 0;
+  const waiting = tails.filter((tail) => (team.latestEnded.get(tail)?.ended?.line ?? 0) <= after);
+  return { ready: waiting.length === 0, waiting };
 }

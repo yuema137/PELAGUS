@@ -1,14 +1,16 @@
-import { cpSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { nextAttempt } from "../src/journal/attempts.js";
-import { compareProjections, DifferentialMismatch } from "../src/journal/differential.js";
-import { attemptsBudget, interpret } from "../src/journal/model.js";
+import { compareProjections, DifferentialMismatch, projectModel } from "../src/journal/differential.js";
+import { TeamStates } from "../src/schedule/states.js";
+import { attemptsBudget, interpret, nextUsePath, readiness, type RunModel } from "../src/journal/model.js";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
-import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
+import { deadPid, readRun, removeTempDirs, tempDir } from "./fixtures.js";
 import { retried } from "./inspect-fixtures.js";
-import { control, documents, ended, example, failure, firing, id, journalDir, runStarted, started, throughSummarize, ZERO } from "./journal-fixtures.js";
+import { control, documents, ended, example, failure, firing, id, journalDir, openExample, openRoot, runStarted, started, throughSummarize, ZERO } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -262,5 +264,88 @@ describe("what the run model exposes for pages and trace", () => {
     expect(crash.model.invocations.get("best-of-three/sim-b")!.map((a) => attemptsBudget(a, "sim-b", crash.store))).toEqual([1, 1]);
     const retry = readRun(retried().dir);
     expect(retry.model.invocations.get("retry/flaky")!.map((a) => attemptsBudget(a, "flaky", retry.store))).toEqual([3, 3, 3]);
+  });
+});
+
+describe("a run driven from outside", () => {
+  const rootOf = (model: RunModel) => [...model.teams.values()].find((t) => t.started.entry.parent === null)!;
+
+  it("the design's 15 lines: nothing pending, each hand-off fired once, the root's result handed back at line 13", () => {
+    const { model } = readRun(openExample().dir);
+    const root = rootOf(model);
+    expect([model.state, model.pending, [...root.firings.keys()], root.output?.firing.line]).toEqual(["succeeded", [], ["hand-out", "keep-most-precise", "hand-back"], 13]);
+    expect([...root.instances].map(([id, o]) => [id, o.state, o.ended?.line])).toEqual([
+      ["sim-a", "succeeded", 5],
+      ["sim-b", "failed", 7],
+      ["sim-c", "succeeded", 9],
+      ["summarize", "succeeded", 12],
+    ]);
+  });
+
+  it("rebuilds the open root's live state without an input source, as the model projects it", () => {
+    const { model } = readRun(openExample(7).dir);
+    const root = rootOf(model);
+    const states = TeamStates.fromModel(root, model, ["sim-a", "sim-b", "sim-c", "summarize"]);
+    expect(() => states.sourceOf("input")).toThrow("tail 'input' was read before it ended");
+    expect(states.project()).toEqual(projectModel(model)[root.started.digest]);
+    expect(states.project()).toEqual({ fired: ["hand-out"], instances: { "sim-a": { state: "succeeded", output: { estimate: 5.143652, resolution: 2, seed: 1, uncertainty: 0.094547 } }, "sim-b": { state: "failed" } } });
+  });
+
+  it("is open between commands: after line 7, sim-c's delivery waits and keep-most-precise waits for it", () => {
+    const { model } = readRun(openExample(7).dir);
+    const root = rootOf(model);
+    expect([model.state, model.pending.map((p) => [p.head, p.firing.line])]).toEqual(["open", [["sim-c", 3]]]);
+    expect(readiness(root, "keep-most-precise", ["sim-a", "sim-b", "sim-c"])).toEqual({ ready: false, waiting: ["sim-c"] });
+    expect(readiness(root, "hand-out", ["input"])).toEqual({ ready: false, waiting: [] });
+    expect(readiness(rootOf(readRun(openExample(9).dir).model), "keep-most-precise", ["sim-a", "sim-b", "sim-c"])).toEqual({ ready: true, waiting: [] });
+  });
+
+  it("is interrupted when a command died: a program attempt open, a lock left by a dead holder, or the root ended without run_ended", () => {
+    expect(readRun(openExample(8).dir).model.state).toBe("interrupted");
+    const locked = openExample(7).dir;
+    writeFileSync(join(locked, "lock"), `${deadPid()} 123 ${hostname()}\n`);
+    expect(readRun(locked).model.state).toBe("interrupted");
+    expect(readRun(openExample(14).dir).model.state).toBe("interrupted");
+  });
+
+  it("numbers uses with @n and takes each instance's latest use that is over: the loop, after its second round", () => {
+    const j = journalDir();
+    const d = documents(j.store, { study: { "sim-a": 1 } });
+    const lines: string[] = [];
+    const add = (e: Parameters<typeof j.append>[0]) => lines.push(j.append(e));
+    add(runStarted({ teams: d.own }, "outside")); // 1
+    add(openRoot("study", d.team)); // 2
+    const handOut = (n: number, path: string) => firing({ id: id(n), path, parent: lines[1]!, hyperedge: d.hyperedge, items: [{ index: 0, instance: "input", optional: false, state: "succeeded", value: {} }], heads: ["sim-a"] });
+    add(handOut(1, "study/hand-out")); // 3
+    add(started({ path: "study/sim-a", node: d.leaf, parent: lines[1]!, firing: id(1) })); // 4
+    add(ended({ path: "study/sim-a", started: lines[3]!, output: { uncertainty: 0.05 } })); // 5
+    add(handOut(2, "study/hand-out@2")); // 6
+    add(started({ path: "study/sim-a@2", node: d.leaf, parent: lines[1]!, firing: id(2) })); // 7
+    add(ended({ path: "study/sim-a@2", started: lines[6]!, output: { uncertainty: 0.034 } })); // 8
+    const model = interpret(readJournal(j.file, validator), j.store, false);
+    const root = rootOf(model);
+    expect([model.state, root.latestEnded.get("sim-a")?.ended?.line, root.instances.get("sim-a")?.output, root.firings.get("hand-out")?.line]).toEqual(["open", 8, { uncertainty: 0.034 }, 6]);
+    expect([nextUsePath(model, root, "sim-a"), nextUsePath(model, root, "hand-out"), nextUsePath(model, root, "keep")]).toEqual(["study/sim-a@3", "study/hand-out@3", "study/keep"]);
+    expect(readiness(root, "keep", ["sim-a"])).toEqual({ ready: true, waiting: [] });
+  });
+
+  it("refuses a journal where two invocations take up one delivery, naming both lines", () => {
+    const j = journalDir();
+    const d = documents(j.store, { study: { "sim-a": 1 } });
+    j.append(runStarted({ teams: d.own }, "outside"));
+    const root = j.append(openRoot("study", d.team));
+    j.append(firing({ id: id(1), path: "study/hand-out", parent: root, hyperedge: d.hyperedge, heads: ["sim-a"] })); // 3
+    j.append(started({ path: "study/sim-a", node: d.leaf, parent: root, firing: id(1) })); // 4
+    j.append(started({ path: "study/sim-a@2", node: d.leaf, parent: root, firing: id(1) })); // 5
+    expect(() => interpret(readJournal(j.file, validator), j.store, false)).toThrow("journal.jsonl line 5 takes up the delivery of line 3 to sim-a, which line 4 already took up; a delivery is taken up once");
+  });
+
+  it("refuses an @n path in a team run", () => {
+    const j = journalDir();
+    const d = documents(j.store, { t: { a: 1 } });
+    j.append(runStarted({ teams: d.own }));
+    const root = j.append(started({ path: "t", node: d.team }));
+    j.append(started({ path: "t/a@2", node: d.leaf, parent: root }));
+    expect(() => interpret(readJournal(j.file, validator), j.store, false)).toThrow("journal.jsonl line 3 has the path t/a@2, with @n, which only a run driven from outside has");
   });
 });

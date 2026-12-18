@@ -143,15 +143,21 @@ export function releaseLock(runDir: string): void {
 }
 
 /**
- * Whether an engine may drive the run now: the lock's process exists with
- * the recorded start time. A holder this host cannot check (on another host,
- * or with no /proc) is taken to drive it.
+ * Whether an engine may drive the run now (`held`): the lock's process exists
+ * with the recorded start time; a holder this host cannot check (on another
+ * host, or with no /proc) is taken to drive it. `stale`: a lock left by a
+ * holder that is dead. `free`: no lock.
  */
-export function lockHeld(runDir: string, proc: ProcFs = PROC): boolean {
+export function lockState(runDir: string, proc: ProcFs = PROC): "held" | "stale" | "free" {
   const holder = readLock(runDir);
-  if (holder === undefined) return false;
-  if (holder.host !== hostname() || proc.pids() === undefined) return true;
-  return isAlive(holder, proc);
+  if (holder === undefined) return "free";
+  if (holder.host !== hostname() || proc.pids() === undefined) return "held";
+  return isAlive(holder, proc) ? "held" : "stale";
+}
+
+/** Whether an engine may drive the run now (`lockState` is `held`). */
+export function lockHeld(runDir: string, proc: ProcFs = PROC): boolean {
+  return lockState(runDir, proc) === "held";
 }
 
 function isAlive(holder: LockHolder, proc: ProcFs): boolean {

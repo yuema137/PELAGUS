@@ -2,7 +2,7 @@
  * Hand-built journals for tests of the reader and the run model. These build
  * test inputs; every expected value in the tests is written by hand.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Failure, InvocationEnded, InvocationStarted, Item } from "@pelagus/spec";
 import { ContentStore } from "../src/content/store.js";
@@ -15,14 +15,14 @@ import { tempDir } from "./fixtures.js";
 export const ZERO = `sha256:${"0".repeat(64)}`;
 export const AT = "2026-12-16T00:00:00.000Z";
 
-export function runStarted(definitions: { teams?: Record<string, string>; nodes?: Record<string, string>; hyperedges?: Record<string, string> } = {}): Unplaced {
+export function runStarted(definitions: { teams?: Record<string, string>; nodes?: Record<string, string>; hyperedges?: Record<string, string> } = {}, schedule: "serial" | "outside" = "serial"): Unplaced {
   return {
     kind: "run_started",
     at: AT,
     journal: "pelagus-journal/1",
     run: "r1",
     lock: {
-      compared: { context: null, schedule: "serial", seed: null, retention: {} },
+      compared: { context: null, schedule, seed: null, retention: {} },
       definitions: { team: ZERO, implementations: ZERO },
       recorded: { engine: "0.0.0", host: "h", manifest: "/m", node: "v24", platform: "linux-x64" },
     },
@@ -43,6 +43,12 @@ export function started(fields: { path: string; attempt?: number; node: string; 
     work: `work/${fields.path}`,
     input: fields.input ?? {},
   };
+}
+
+/** The root team attempt of a run driven from outside: no input of its own. */
+export function openRoot(path: string, node: string): Unplaced<InvocationStarted> {
+  const { input: _none, ...root } = started({ path, node });
+  return root;
 }
 
 export function ended(fields: { path: string; attempt?: number; started: string; output?: unknown; failure?: Failure }): Unplaced<InvocationEnded> {
@@ -173,4 +179,34 @@ function renamedIn(value: unknown, renamed: Map<string, string>): unknown {
   if (Array.isArray(value)) return value.map((v) => renamedIn(v, renamed));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamedIn(v, renamed)]));
+}
+
+/** The actor document of the examples of runs driven from outside: a person who says she is Yue. */
+export const YUE = { format: "pelagus-actor/1", kind: "person", name: "Yue", stated: {} };
+
+/**
+ * The example's frozen journal (`fixtures/journal-v1`) as a run driven from
+ * outside writes it, the design's 15 lines: opened by person Yue with the
+ * default supply policy; the root given no input of its own; hand-out's
+ * input item supplied (no record) with a stated reason; every entry a
+ * command writes for Yue names her; keep-most-precise and the end with their
+ * stated reasons. Cut to its first `lines` lines. Returns the run directory
+ * and the actor's digest.
+ */
+export function openExample(lines = 15): { dir: string; by: string } {
+  const dir = tempDir("pelagus-open-");
+  cpSync(join(import.meta.dirname, "fixtures/journal-v1"), dir, { recursive: true });
+  const by = ContentStore.create(dir).putJson(YUE).digest;
+  rechain(join(dir, "journal.jsonl"), (e) => {
+    e[0]!.lock.compared.schedule = "outside";
+    Object.assign(e[0]!, { supply: { fed: false }, by });
+    delete e[1]!.input;
+    delete e[2]!.items[0].record;
+    for (const n of [1, 2, 3, 5, 7, 9, 10, 12, 14]) e[n]!.by = by;
+    e[2]!.stated_reason = "one study at three resolutions";
+    e[9]!.stated_reason = "two of three succeeded; keep the most precise";
+    e[14]!.stated_reason = "summary delivered";
+    e.splice(lines);
+  });
+  return { dir, by };
 }

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { CanonicalHyperedge, FiringEntry, InvocationStarted, Label } from "@pelagus/spec";
 import { ContentStore } from "./content/store.js";
 import { definitionOf, type HyperedgeDocument } from "./identity/documents.js";
-import { lockHeld } from "./journal/lock.js";
+import { lockState } from "./journal/lock.js";
 import { definitionPath, interpret, notStarted, type RunModel } from "./journal/model.js";
 import { type BadFinalLine, type JournalLine, readJournal } from "./journal/reader.js";
 import { createValidator, type SchemaValidator } from "./validate.js";
@@ -23,14 +23,20 @@ export interface RunRead {
   finalLine?: BadFinalLine;
 }
 
-/** The run in `runDir`, or why there is nothing to read (as `view` says it). Throws JournalError for a history that cannot be read. */
-export function readRunDirectory(runDir: string, driving: boolean = lockHeld(runDir)): RunRead | { notStarted: string } {
+/**
+ * The run in `runDir`, or why there is nothing to read (as `view` says it).
+ * Throws JournalError for a history that cannot be read. `driving` says
+ * whether an engine drives the run now; by default the lock is asked.
+ */
+export function readRunDirectory(runDir: string, driving?: boolean): RunRead | { notStarted: string } {
   const validator = createValidator();
+  const lock = lockState(runDir);
+  const held = driving ?? lock === "held";
   const read = readJournal(join(runDir, "journal.jsonl"), validator);
-  const never = notStarted(read, driving);
+  const never = notStarted(read, held);
   if (never) return { notStarted: never };
   const store = new ContentStore(runDir);
-  return { model: interpret(read, store, driving), store, validator, driving, ...(read.finalLine ? { finalLine: read.finalLine } : {}) };
+  return { model: interpret(read, store, held, !held && lock === "stale"), store, validator, driving: held, ...(read.finalLine ? { finalLine: read.finalLine } : {}) };
 }
 
 /** A stored JSON object, or undefined when it is missing or has changed. */
