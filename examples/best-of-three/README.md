@@ -52,6 +52,8 @@ under `runs/<run-id>/`. The journal, `journal.jsonl`, is written as the run
 goes, one line per event; the records are a readable view of it:
 
 - `run.json`: the run's status;
+- `run.md`: the run's page, for people (each record directory below has its
+  own, `mirror.md`);
 - `records/*-invocation-*/record.json`: each run of a node, with its input, its
   state, its output or the reason it failed (`sim-b` is here, with the missing
   field named);
@@ -70,6 +72,17 @@ npm run pelagus -- verify runs/<run-id>
 It recomputes each hand-off from what came in, checks every stored file
 against its digest, and prints "no findings".
 
+The last line `run` printed, `page: .../runs/<run-id>/run.md`, points to a
+page for people: it says the run finished, that `sim-b` failed and why the
+result still came, and what was chosen. To ask where the summary came from, or
+what became of `sim-a`'s result:
+
+```bash
+npm run pelagus -- show runs/<run-id>
+npm run pelagus -- trace runs/<run-id> best-of-three/summarize
+npm run pelagus -- trace runs/<run-id> best-of-three/sim-a --forward
+```
+
 If a run stops part way (you press Ctrl-C, or the machine kills the engine),
 the journal keeps everything up to that moment and `run.json` says
 `interrupted`. Continue it with
@@ -79,8 +92,9 @@ PYTHONPATH="$PWD/packages/sdk-python/src" npm run pelagus -- resume runs/<run-id
 ```
 
 The simulations that finished are not run again; the one that was running is
-run again; the summary is the same as an uninterrupted run's. If you edited
-`team.yaml` in a way that finished work depends on (say `order: min` to
+run again; the summary is the same as an uninterrupted run's, and
+`npm run pelagus -- show runs/<run-id>` says when the run was resumed. If you
+edited `team.yaml` in a way that finished work depends on (say `order: min` to
 `order: max` after the choice was made), resume refuses and tells you how to
 go on.
 

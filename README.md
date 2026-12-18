@@ -15,7 +15,9 @@ by people.
 > **Status:** early development. Teams of program nodes run today, joined by
 > hyperedges, checked before they start, and recorded in a journal that can be
 > checked afterwards; a run that stopped part way continues from its journal.
-> Agent and human nodes, human mirrors and the dashboard are not built yet.
+> Each run gets plain pages for people, and `pelagus trace` says where a result
+> came from. Agent and human nodes, pages with an author's own text and the
+> dashboard are not built yet.
 
 ![PELAGUS at a glance](docs/figures/out/fig1-overview.svg)
 

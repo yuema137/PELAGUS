@@ -31,8 +31,9 @@ from the journal.
 runs/<run-id>/
   journal.jsonl     the commit point: one JSON line per event, each chained to the line before
   store/sha256/     content by digest, read-only: attachments, logs, large values, definitions
-  records/          the view: one record.json per attempt and per firing (a link into views/)
+  records/          the view: one record.json and one page (mirror.md) per attempt and per firing (a link into views/)
   run.json          the view: the run's status (a link into views/)
+  run.md            the view: the run's page, for people (a link into views/)
   work/             each program's working directory
 ```
 
@@ -46,7 +47,7 @@ is that firing as people read it (the number is its journal line).
 Two more commands work on a run directory:
 
 ```bash
-npm run pelagus -- view runs/<run-id>     # rebuild records/ and run.json from the journal
+npm run pelagus -- view runs/<run-id>     # rebuild records/, run.json and the pages from the journal
 npm run pelagus -- verify runs/<run-id>   # check the run offline, running nothing
 ```
 
@@ -62,6 +63,86 @@ removed from the end: a shorter journal is still a valid one. What says a run
 is complete is its `run_ended` line. A last line that a crash cut short is
 reported as information; a complete last line that is damaged is a finding,
 unless an engine is still writing the run.
+
+## Reading a run
+
+You should not need to read JSON to know what happened. Every time it
+rebuilds the view, the engine writes a page for people beside each record
+(`mirror.md`) and one for the run (`run.md`), from the journal and nothing
+else. `run` and `resume` end by pointing to it:
+
+```text
+run 2026-12-17T00-22-35-242Z-5bf0: succeeded
+records: <runs>/2026-12-17T00-22-35-242Z-5bf0/records
+result: <runs>/2026-12-17T00-22-35-242Z-5bf0/records/0014-invocation-best-of-three/record.json
+page: <runs>/2026-12-17T00-22-35-242Z-5bf0/run.md
+```
+
+For the example, `run.md` begins like this:
+
+```markdown
+# best-of-three finished, with 1 of 4 steps failed
+
+Run the same toy measurement with three detector resolutions, keep the most precise result, and
+summarize it.
+
+**Leading limit.** sim-b failed: its output did not match its schema. The selection step,
+keep-most-precise, is set to continue when at least one of its 3 sources succeeds, so it chose
+among the other 2.
+
+**Result (the team's output).**
+
+| Field | Value |
+| --- | --- |
+| estimate | 4.925098 |
+...
+```
+
+A page says first what limits its result, then the result, then the details
+and what to look at next. Values are shown as they were recorded; a state
+word means the same on every page; a time is the time an entry recorded; what
+the journal cannot know is said, not guessed. The run's page and every
+attempt's page name the two things nobody records today: what a program read
+besides its input, and what it changed outside the run directory. The pages are written by the
+engine; nothing a node wrote in words (the summary's `text`, for example) is
+checked against its values.
+
+Two commands answer questions about a run from the terminal:
+
+```bash
+npm run pelagus -- show runs/<run-id>                                   # the run's page
+npm run pelagus -- show runs/<run-id> best-of-three/sim-b               # one attempt's page
+npm run pelagus -- trace runs/<run-id> best-of-three/summarize          # where its output came from
+npm run pelagus -- trace runs/<run-id> best-of-three/sim-a --forward    # what was built on it
+```
+
+`trace` walks the hand-offs and attempts a result came from, and labels each
+step with how the engine knows it: `recorded` (an entry says so), `derived`
+(the hand-off's stage kinds make it certain, as `rank` and `single` keep a
+value whole), or `unknown`:
+
+```text
+best-of-three/summarize  output                         finished     recorded (line 12)
+├─ its input                                                         recorded (line 11)
+│  └─ delivered by the hand-off keep-most-precise       handed on    recorded (line 10)
+│     ranked by uncertainty, smaller first, kept 1: sim-a ranked 2nd, not chosen;
+│     sim-b absent (its source failed); sim-c ranked 1st, chosen
+│     the delivered value is sim-c's output, whole      derived: rank and single keep a value whole
+│     └─ best-of-three/sim-c  output                    finished     recorded (line 9)
+...
+```
+
+Targets are written as the journal writes them: an invocation path, a
+hand-off's path, `run`, or a digest. `--attempt <n>` picks one attempt of an
+invocation (the last by default); `--line <n>` picks the entry at a journal
+line, for example a hand-off that a resume made again. `--depth <n>` shortens
+a trace, and `--json` prints it for agents. A target that names nothing gets
+the run's nearest paths, and exit 2.
+
+After a resume, the run's page says when and what was done ("Resumed by the
+operator at ... (journal line 7); no definition had changed."); an attempt
+found unfinished, work run again after an edit, and work kept under an
+earlier definition are each named on the pages they touch.
 
 ## How a program node is run
 
@@ -153,7 +234,7 @@ Either way the engine starts nothing more, stops the programs the run started
 `interrupted` in the journal (with its logs), and rebuilds the view with
 status `interrupted`. It never records an end of its own for such a run: the
 journal says exactly how far it got. `pelagus run` then prints how to continue
-it and exits 130 (or 143).
+it and where its page is, and exits 130 (or 143).
 
 The engine itself can also be killed without warning (SIGKILL, the
 out-of-memory killer). Then it cannot stop anything, and a node's program may

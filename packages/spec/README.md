@@ -187,8 +187,11 @@ problems. A new kind of a stage changes exactly these files:
 `packages/spec/src/hyperedge.ts` (its member schema, added to the authored and
 canonical unions), the stage's module in `packages/engine/src/firing/`
 (`combine.ts`, `select.ts` or `distribute.ts`: one descriptor entry), the
-regenerated `packages/spec/schemas/*.schema.json` (`npm run schemas`), and this
-page. `packages/engine/src/load/canonical.ts` changes only if the kind becomes
+regenerated `packages/spec/schemas/*.schema.json` (`npm run schemas`), its
+setting in the firing sentence table of the pages
+(`packages/engine/src/view/mirrors/firing-sentences.ts`) and its rule in the
+field table of trace (`packages/engine/src/provenance/fields.ts`), both keyed
+by the canonical kinds so a missing entry does not compile, and this page. `packages/engine/src/load/canonical.ts` changes only if the kind becomes
 the default for an omitted stage or gets a shorthand, and
 `packages/engine/src/load/schema-problems.ts` only if the kind is one of those
 listed above as not supported yet (its name leaves that list).
@@ -239,6 +242,32 @@ blame.
 | Loose | `output: any`, `admit: open` | Accepts and records; `pelagus review` lists it. |
 | Typed | a JSON Schema | Checks at load and at every delivery. |
 | Guarded | predicates, validators | Runs them at admit and records the reasons. |
+
+## A node's own verdict or score
+
+An output field may carry the annotation `x-pelagus-outcome`, which JSON
+Schema ignores, to say the value is the node's own judgement:
+
+| Form | Meaning |
+| --- | --- |
+| `{ "kind": "verdict", "pass": [<values>], "fail": [<values>] }` | A verdict: a value in `pass` passes, in `fail` fails; any other value, and `null`, is unknown. |
+| `{ "kind": "score", "metric": "<name>", "standing": "validated" \| "unvalidated" }` | A number on a metric; `unvalidated` marks one that does not count as a result. |
+
+Pages show an annotated value as "<value> (as reported by <node>: fail)" and
+put a verdict of `fail` or unknown first among the limits. The engine decides
+nothing from it.
+
+Which annotation applies to a value: the schema is walked along the value's
+path, an object key through `properties`, else `additionalProperties`, an
+array index through `prefixItems` at that index, else `items`; a local `$ref`
+is followed, any other `$ref` makes it unknown; under `allOf` an annotation in
+one branch applies; under `anyOf` or `oneOf` only when every branch the value
+matches gives the same one, else unknown. `pelagus review` refuses a
+misformed annotation and two different annotations of one place in an
+`allOf`, and lists as loose points output fields that look like a verdict
+without one (an `enum` with `valid`, `invalid`, `passed`, `failed`,
+`accepted`, `rejected`, `confirmed` or `refuted`; a boolean named `passed`,
+`accepted`, `admitted` or `valid`).
 
 ## Results and states
 
