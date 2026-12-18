@@ -8,11 +8,11 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CanonicalHyperedge, Failure, Label } from "@pelagus/spec";
-import type { ContentStore } from "../src/content/store.js";
+import { ContentStore } from "../src/content/store.js";
 import { JournalWriter, type Unplaced } from "../src/journal/writer.js";
 import { createValidator } from "../src/validate.js";
 import { tempDir } from "./fixtures.js";
-import { AT, ended, failure, id, journalDir, runStarted, started } from "./journal-fixtures.js";
+import { AT, control, ended, failure, id, journalDir, runStarted, started } from "./journal-fixtures.js";
 
 export const FIXTURE = join(import.meta.dirname, "fixtures/journal-v1");
 export const RESUMED = (name: "crash" | "rerun" | "accept") => join(import.meta.dirname, "fixtures/resumed-v1", name);
@@ -216,4 +216,39 @@ export function pair() {
   add(ended({ path: "pair", started: l[1]!, failure: noOutput })); // 11
   add({ kind: "run_ended", at: AT, state: "failed" }); // 12
   return { dir: j.dir };
+}
+
+/** A team t whose one member, check, produced `output` under `schema`, and handed it back. */
+export function singleNode(output: unknown, schema: object, label: Label = { id: "check" }) {
+  const j = journalDir();
+  const s = j.store;
+  const check = leafNode(s, {}, schema);
+  const team = teamNodeDocs(s, {}, {}, { check: 1 }, ["in", "back"]);
+  const h = { "t/in": hyperedgeDoc(s, edge("in", ["input"], ["check"])), "t/back": hyperedgeDoc(s, edge("back", ["check"], ["output"])) };
+  const l: string[] = [];
+  const add = (e: Unplaced) => l.push(j.append(e));
+  add(startedRun({ nodes: { t: team.node, "t/check": check }, hyperedges: h, teams: { t: team.own }, labels: { t: { id: "t" }, "t/check": label } })); // 1
+  add(started({ path: "t", node: team.node })); // 2
+  add(delivered({ n: 3, path: "t/in", parent: l[1]!, hyperedge: h["t/in"], items: [{ instance: "input", record: l[1]!, value: {} }], heads: ["check"], value: {} })); // 3
+  add(started({ path: "t/check", node: check, parent: l[1]!, firing: id(3) })); // 4
+  add(ended({ path: "t/check", started: l[3]!, output })); // 5
+  add(delivered({ n: 6, path: "t/back", parent: l[1]!, hyperedge: h["t/back"], items: [{ instance: "check", record: l[4]!, value: output }], heads: ["output"], value: output })); // 6
+  add(ended({ path: "t", started: l[1]!, output })); // 7
+  add({ kind: "run_ended", at: AT, state: "succeeded" }); // 8
+  return { dir: j.dir, store: s };
+}
+
+/** The example's journal through sim-a's end (line 5), then a resume that took a new definition of sim-a: run again, or accepted. */
+export function simAChanged(how: "rerun" | "accepted") {
+  const cut = exampleCut(5);
+  const store = ContentStore.create(cut.dir);
+  const old = "sha256:8dffebb8f36697b19eaeca46f66b57253b88639a4e84533c618361bc48b3cec0";
+  const node = store.readJson(old) as { interface: string; implementation: string };
+  const implementation = store.readJson(node.implementation) as { driver: { sources: Record<string, string> } };
+  const edited = store.putJson({ ...implementation, driver: { ...implementation.driver, sources: { "simulate.py": `sha256:${"5".repeat(64)}` } } }).digest;
+  const now = store.putJson({ ...node, implementation: edited }).digest;
+  const writer = cut.writer();
+  const pair = how === "rerun" ? { rerun: { "best-of-three/sim-a": [old, now] } } : { accepted: { "best-of-three/sim-a": { old, new: now } } };
+  writer.append(control(pair));
+  return { ...cut, old, now };
 }

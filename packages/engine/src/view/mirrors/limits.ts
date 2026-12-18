@@ -12,9 +12,13 @@ import type { CanonicalHyperedge, Control, EarlierDefinition, FiringEntry, Inter
 import { definitionOf, type HyperedgeDocument } from "../../identity/documents.js";
 import type { AttemptLines, Line, RunModel } from "../../journal/model.js";
 import { judged, type AnnotatedValue } from "../../outcome.js";
+import { takenBy } from "../../provenance/relations.js";
 import { hyperedgeDefinition, nameIn, storedJson } from "../../read-run.js";
 import { ruleRows, ruleSummary } from "./firing-sentences.js";
-import { absenceWords, blameWords, failureCause, failureWords, names, sourceStateWords } from "./vocabulary.js";
+import { absenceWords, blameWords, everyName, failureCause, failureWords, names, sourceStateWords } from "./vocabulary.js";
+
+/** What a result table says of its values. */
+export const AS_RECORDED = "Values are as recorded. Text fields are the node's own words; nothing checks them against the other values.";
 
 /** What every run, team and trace says is not recorded (today the same for every program node). */
 export const NOT_RECORDED_RUN = "What the programs read besides their inputs; effects outside the run directory.";
@@ -48,7 +52,7 @@ export function failedStep(model: RunModel, attempt: AttemptLines): Limit {
 
 /** How the counting hand-off that took an ended attempt as an item went on without it, if it did. */
 function wentOnWithout(model: RunModel, ended: string, name: string): string | undefined {
-  const firing = takenBy(model, ended);
+  const firing = takenBy(model, ended)[0]?.firing;
   const definition = firing && hyperedgeDefinition(model, firing.entry);
   if (!firing || !definition || firing.entry.outcome !== "delivered") return undefined;
   const hyperedge = nameIn(model, firing.entry);
@@ -59,13 +63,6 @@ function wentOnWithout(model: RunModel, ended: string, name: string): string | u
   const enough = require === "any" ? `at least one of its ${sources} sources succeeds` : `at least ${require} of its ${sources} sources succeed`;
   const step = selects(definition) ? "The selection step" : "The hand-off";
   return `${step}, ${hyperedge}, is set to continue when ${enough}, so it ${selects(definition) ? "chose among" : "went ahead with"} the other ${others}.`;
-}
-
-/** The counting firing whose items took the entry `ended` (an attempt's end). */
-export function takenBy(model: RunModel, ended: string): Line<FiringEntry> | undefined {
-  const firings = model.citations.citedBy(ended).filter((c) => /^\/items\/[0-9]+\/record$/.test(c.field) && !model.excluded.has(c.from));
-  const first = firings[0] && model.entry(firings[0].from);
-  return first as Line<FiringEntry> | undefined;
 }
 
 /** Whether a hand-off chooses among its items (it ranks, or selects fewer than all). */
@@ -195,4 +192,50 @@ function madeAgain(model: RunModel, digest: string, after: number): number | und
   const path = entry.entry.path;
   const later = entry.entry.kind === "firing" ? model.firings.filter((f) => f.entry.path === path).map((f) => ({ digest: f.digest, line: f.line })) : (model.invocations.get(path) ?? []).map((a) => ({ digest: a.started.digest, line: a.started.line }));
   return later.find((e) => e.line > after && !model.excluded.has(e.digest))?.line;
+}
+
+/**
+ * An attempt kept under a node or team definition the operator accepted when
+ * resuming: what differed between the two stored documents the mark names
+ * (source files, interface, driver, runtime, or a team's attempts).
+ */
+export function acceptedNode(model: RunModel, attempt: AttemptLines, mark: EarlierDefinition, subject: "result" | "own"): Limit {
+  const who = subject === "own" ? "It" : nameIn(model, attempt.started.entry);
+  const control = model.entry(mark.control)?.line;
+  const kept = `the output was kept, as the operator accepted when resuming at journal line ${control}`;
+  return { full: `${who} ran under an earlier definition of ${mark.path}: ${changesBetween(model, mark.old, mark.new)}; ${kept}.`, short: `${who} ran under an earlier definition, kept by the operator at journal line ${control}.` };
+}
+
+interface NodeDocument {
+  format?: string;
+  interface?: string;
+  implementation?: string;
+  instances?: Record<string, { attempts: number }>;
+  driver?: { kind?: string; command?: string[]; sources?: Record<string, string> };
+  runtime?: unknown;
+}
+
+/** What differs between two stored definition documents, in words. */
+function changesBetween(model: RunModel, old: string, now: string): string {
+  const then = storedJson(model, old) as NodeDocument | undefined;
+  const current = storedJson(model, now) as NodeDocument | undefined;
+  if (!then || !current) return "its definition changed since";
+  const parts = then.instances ? attemptsChanged(then, current) : [...(then.interface !== current.interface ? ["its interface"] : []), ...implementationChanges(model, then, current)];
+  return parts.length > 0 ? `${everyName(parts)} changed since` : "its definition changed since";
+}
+
+function attemptsChanged(then: NodeDocument, current: NodeDocument): string[] {
+  const ids = Object.keys({ ...then.instances, ...current.instances }).filter((id) => then.instances?.[id]?.attempts !== current.instances?.[id]?.attempts);
+  return ids.length > 0 ? [`the attempts of ${everyName(ids)}`] : [];
+}
+
+function implementationChanges(model: RunModel, then: NodeDocument, current: NodeDocument): string[] {
+  if (then.implementation === current.implementation) return [];
+  const a = storedJson(model, then.implementation ?? "") as NodeDocument | undefined;
+  const b = storedJson(model, current.implementation ?? "") as NodeDocument | undefined;
+  if (!a || !b) return ["its program"];
+  const sources = Object.keys({ ...a.driver?.sources, ...b.driver?.sources }).filter((f) => a.driver?.sources?.[f] !== b.driver?.sources?.[f]);
+  const driver = a.driver?.kind !== b.driver?.kind || JSON.stringify(a.driver?.command) !== JSON.stringify(b.driver?.command) ? ["its driver"] : [];
+  const runtime = JSON.stringify(a.runtime) !== JSON.stringify(b.runtime) ? ["its runtime"] : [];
+  return [...sources, ...driver, ...runtime];
 }

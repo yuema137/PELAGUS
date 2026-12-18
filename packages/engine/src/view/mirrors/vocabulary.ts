@@ -7,6 +7,7 @@
  */
 import type { Admission, Failure, FiringOutcome, HeadStatus, InterruptionDetails, InvocationState, RankOrder, SourceState } from "@pelagus/spec";
 import type { RunState } from "../../journal/model.js";
+import type { BadFinalLine } from "../../journal/reader.js";
 
 /** The words for a value outside an axis: a defect of this module, never shown as something else. */
 function unknownValue(axis: string, value: unknown): never {
@@ -28,12 +29,12 @@ export function blameWords(blame: Failure["blame"]): string {
 
 /** What happened to an attempt that ended without an output: "failed: <cause>", "not run: <cause>", or how it was interrupted. */
 export function failureWords(failure: Failure, state: Exclude<InvocationState, "succeeded">): string {
-  if (state === "refused") return `not run: ${refusalCause(failure.class)}`;
+  if (state === "refused") return `not run: ${failureCause(failure)}`;
   if (failure.class === "interrupted") return interruptionWords(failure.details as InterruptionDetails);
   return `failed: ${failureCause(failure)}`;
 }
 
-/** Why an attempt failed, by its class; a node's own class is named as written. */
+/** Why an attempt failed or was refused, by its class; a node's own class is named as written. */
 export function failureCause(failure: Failure): string {
   switch (failure.class) {
     case "output_invalid":
@@ -46,15 +47,13 @@ export function failureCause(failure: Failure): string {
       return "a resource ran out";
     case "no_output":
       return "nothing reached its output";
+    case "input_invalid":
+      return "its input did not match its schema";
+    case "reference_mismatch":
+      return "a file it was given had changed since it was recorded";
     default:
       return failure.class;
   }
-}
-
-function refusalCause(cls: string): string {
-  if (cls === "input_invalid") return "its input did not match its schema";
-  if (cls === "reference_mismatch") return "a file it was given had changed since it was recorded";
-  return cls;
 }
 
 /** An interrupted attempt, by how it was interrupted and what became of its processes. */
@@ -79,6 +78,26 @@ export function groupSentence(details: InterruptionDetails): string | undefined 
     default:
       return unknownValue("process group", details.group);
   }
+}
+
+/**
+ * Why an attempt does not count against its node's attempts: how it was
+ * interrupted, that it was refused before anything ran, or that a resume ran
+ * it again. Undefined for an attempt that counts.
+ */
+export function uncountedWhy(failure: Failure | undefined, excluded: boolean): string | undefined {
+  if (excluded) return "run again after its definition changed";
+  if (!failure || failure.counts_as_attempt) return undefined;
+  if (failure.class !== "interrupted") return "refused before it ran";
+  return (failure.details as InterruptionDetails).interruption === "stopped" ? "stopped by the engine" : "found unfinished after the engine stopped unexpectedly";
+}
+
+/** The engine's message for an output missing one required field, in words; undefined for any other message, which is quoted. */
+export function missingFieldWords(failure: Failure): string | undefined {
+  const found = /^output does not satisfy the output schema: (\/[^ ]*): must have required property '([^']+)'$/.exec(failure.message);
+  if (failure.class !== "output_invalid" || !found) return undefined;
+  const field = found[1] === "/" ? found[2]! : `${found[1]!.slice(1)}/${found[2]!}`;
+  return `its output was refused because the required field \`${field}\` is missing`;
 }
 
 /** How a tail's source stood when a hand-off took it: the state without the blame. */
@@ -225,4 +244,10 @@ export function time(at: string): string {
 export function span(started: string, ended: string): string {
   const end = started.slice(0, 10) === ended.slice(0, 10) ? `${ended.slice(11, 23)} UTC` : time(ended);
   return `Started ${time(started)}, ended ${end} (recorded times).`;
+}
+
+/** A bad final line of the journal, which a view or a page leaves out. */
+export function finalLineNote(bad: BadFinalLine, shown: "view" | "page"): string {
+  const what = bad.shape === "cut" ? `is cut short (${bad.bytes} bytes)` : `is not a valid entry (${bad.why})`;
+  return `journal.jsonl line ${bad.line} ${what}; this ${shown} shows the entries before it`;
 }

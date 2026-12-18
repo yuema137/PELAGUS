@@ -5,24 +5,28 @@
  * as the texts in the design do.
  */
 import { CanonicalCombine, CanonicalDistribute, CanonicalSelect, Combine, Distribute, Select } from "@pelagus/spec";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { RunModel } from "../src/journal/model.js";
-import { createValidator } from "../src/validate.js";
-import { firingPage } from "../src/view/mirrors/firing.js";
+import { releaseLock, takeLock } from "../src/journal/lock.js";
+import { readRunDirectory, type RunRead } from "../src/read-run.js";
+import { firingPage, pageContext, renderPages } from "../src/view/mirrors/index.js";
+import { stepsSentence } from "../src/view/mirrors/steps.js";
 import { COMBINE, described, DISTRIBUTE, SELECT } from "../src/view/mirrors/firing-sentences.js";
 import type { CanonicalHyperedge } from "@pelagus/spec";
 import type { Unplaced } from "../src/journal/writer.js";
-import { readRun, removeTempDirs } from "./fixtures.js";
-import { edge, FIXTURE, hyperedgeDoc, pair, RESUMED, teamNodeDocs } from "./inspect-fixtures.js";
-import { AT, id, journalDir, runStarted, started } from "./journal-fixtures.js";
+import { removeTempDirs } from "./fixtures.js";
+import { ctrlC, edge, exampleCut, exampleDigest, fields, FIXTURE, hyperedgeDoc, leafNode, nested, pair, RESUMED, retried, simAChanged, singleNode, teamNodeDocs } from "./inspect-fixtures.js";
+import { AT, ended, example, failure, id, journalDir, runStarted, started } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
 
-const validator = createValidator();
-const context = (model: RunModel) => ({ model, validator, run: "<run>" });
+/** A run read the way the view reads it, and its pages with the run named `<run>`. */
+const read = (dir: string) => readRunDirectory(dir) as RunRead;
+const pages = (dir: string) => renderPages(pageContext(read(dir), "<run>"));
 const firingAt = (dir: string, line: number) => {
-  const { model } = readRun(dir);
-  return firingPage(context(model), model.firings.find((f) => f.line === line)!);
+  const run = read(dir);
+  return firingPage(pageContext(run, "<run>"), run.model.firings.find((f) => f.line === line)!);
 };
 const lines = (...text: string[]) => `${text.join("\n")}\n`;
 
@@ -213,7 +217,6 @@ describe("the firing page", () => {
         "**State.** handed on; it no longer counts. Recorded at 2026-12-18 00:43:42.363 UTC.",
         "",
         "**Other firings at this path.**",
-        "",
         "- journal line 12: handed on. `pelagus show <run> best-of-three/keep-most-precise --line 12`",
         "",
         "**Next.** `pelagus show <run> best-of-three/keep-most-precise` ·",
@@ -246,7 +249,6 @@ describe("the firing page", () => {
         "**State.** handed on. Recorded at 2026-12-18 00:44:06.023 UTC.",
         "",
         "**Other firings at this path.**",
-        "",
         "- journal line 10: handed on; it no longer counts.",
         "  `pelagus show <run> best-of-three/keep-most-precise --line 10`",
         "",
@@ -380,6 +382,507 @@ describe("the firing page beyond the example", () => {
     );
     expect(oneFiring(undefined, firing)).toBe(
       lines("# h handed the results of a and b to c", "", ...head.slice(0, 2), "Its definition is not in the run's store, so its rule cannot be shown.", "", ...head.slice(2), "", STATE("handed on"), "", "**Next.** [The record](record.json) (journal line 3)"),
+    );
+  });
+});
+
+const NOT_RECORDED_RUN = "**Not recorded.** What the programs read besides their inputs; effects outside the run directory.";
+const PURPOSE = ["Run the same toy measurement with three detector resolutions, keep the most precise result, and", "summarize it."];
+const SIM_B_GIVEN = [
+  "**What it was given** (by the hand-off hand-out):",
+  "",
+  "| Field | Value | Meaning |",
+  "| --- | --- | --- |",
+  "| inject fault | true | Demonstration only: omit a required output field. |",
+  "| resolution | 0.5 | Detector resolution: standard deviation of the smearing. |",
+  "| samples | 400 | |",
+  "| seed | 2 | Random seed, for reproducibility. |",
+  "| truth | 5 | |",
+];
+const SUMMARY = [
+  "**Result (the team's output).**",
+  "",
+  "| Field | Value |",
+  "| --- | --- |",
+  "| estimate | 4.925098 |",
+  "| resolution | 1 |",
+  "| seed | 3 |",
+  "| text | Estimated value 4.925 ± 0.050, from the run with resolution 1 (seed 3). |",
+  "| uncertainty | 0.049911 |",
+  "",
+  "Values are as recorded. Text fields are the node's own words; nothing checks them against the other",
+  "values.",
+];
+const ABSORBED = [
+  "**Leading limit.** sim-b failed: its output did not match its schema. The selection step,",
+  "keep-most-precise, is set to continue when at least one of its 3 sources succeeds, so it chose",
+  "among the other 2.",
+];
+
+describe("the run page and the pages of attempts, in the example", () => {
+  it("of the run", () => {
+    expect(pages(FIXTURE).run).toBe(
+      lines(
+        "# best-of-three finished, with 1 of 4 steps failed",
+        "",
+        ...PURPOSE,
+        "",
+        ...ABSORBED,
+        "",
+        ...SUMMARY,
+        "",
+        "**Steps.** 4 node invocations: 3 finished, 1 failed (sim-b). 3 hand-offs, all handed on.",
+        "",
+        "**State.** finished. Started 2026-12-17 00:22:35.263 UTC, ended 00:22:35.879 UTC (recorded times).",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** [Why sim-b failed](records/0007-invocation-best-of-three.sim-b/mirror.md) ·",
+        "[How the result was chosen](records/0010-firing-best-of-three.keep-most-precise/mirror.md) ·",
+        "[The result's record](records/0014-invocation-best-of-three/record.json) ·",
+        "`pelagus trace <run> best-of-three` · `pelagus verify <run>`",
+      ),
+    );
+  });
+
+  it("of sim-b", () => {
+    expect(pages(FIXTURE).records.get("0007-invocation-best-of-three.sim-b")).toBe(
+      lines(
+        "# sim-b failed: its output did not match its schema",
+        "",
+        "`best-of-three/sim-b`, node `simulate`, attempt 1 of 1. Draw toy events around a true value with a",
+        "given resolution and estimate that value.",
+        "",
+        "**What happened.** failed: its output did not match its schema (the step's own fault). Exit code 0:",
+        "the program ran to its end; its output was refused because the required field `uncertainty` is",
+        "missing.",
+        "",
+        "**What came of it.** keep-most-precise counted it as absent (its source failed) and went ahead",
+        "without it. Nothing was built on sim-b's work.",
+        "",
+        ...SIM_B_GIVEN,
+        "",
+        "**What it produced.** No output was accepted. Its attachments were kept: file",
+        "[events.csv](files/events.csv) (3975 bytes), stored.",
+        "",
+        "**Logs.** Nothing was printed.",
+        "",
+        "**State.** Started 2026-12-17 00:22:35.445 UTC, ended 00:22:35.594 UTC (recorded times).",
+        "",
+        "**Not recorded.** What simulate.py read besides its input; effects outside the run directory.",
+        "",
+        "**Next.** `pelagus trace <run> best-of-three/sim-b --forward` ·",
+        "[The record](record.json) (journal line 7)",
+      ),
+    );
+  });
+
+  it("of sim-a, which was ranked and not chosen, and of summarize, whose output was handed back", () => {
+    const all = pages(FIXTURE).records;
+    expect(all.get("0005-invocation-best-of-three.sim-a")).toContain(
+      ["**What came of it.** keep-most-precise admitted it but chose sim-c. Nothing was built on sim-a's", "work."].join("\n"),
+    );
+    expect(all.get("0012-invocation-best-of-three.summarize")).toContain("**What came of it.** hand-back handed it on to the team's output.\n");
+    expect(all.get("0012-invocation-best-of-three.summarize")).toContain("**What it was given** (by the hand-off keep-most-precise):\n");
+  });
+});
+
+describe("pages of runs that were resumed", () => {
+  it("killed while sim-b ran, then resumed: the run page", () => {
+    expect(pages(RESUMED("crash")).run).toBe(
+      lines(
+        "# best-of-three finished, with 1 of 4 steps failed",
+        "",
+        ...PURPOSE,
+        "",
+        ...ABSORBED,
+        "",
+        ...SUMMARY,
+        "",
+        "**Steps.** 4 node invocations: 3 finished, 1 failed (sim-b, on its second attempt; the first was",
+        "found unfinished after the engine stopped unexpectedly and does not count). 3 hand-offs, all handed",
+        "on.",
+        "",
+        "**Resumed.** Resumed by the operator at 2026-12-18 00:44:26.231 UTC (journal line 7); no definition",
+        "had changed.",
+        "",
+        "**State.** finished. Started 2026-12-18 00:44:22.793 UTC, ended 00:44:26.699 UTC (recorded times).",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** [Why sim-b failed](records/0010-invocation-best-of-three.sim-b/mirror.md) ·",
+        "[How the result was chosen](records/0013-firing-best-of-three.keep-most-precise/mirror.md) ·",
+        "[The result's record](records/0017-invocation-best-of-three/record.json) ·",
+        "`pelagus trace <run> best-of-three` · `pelagus verify <run>`",
+      ),
+    );
+  });
+
+  it("killed while sim-b ran, then resumed: sim-b's last attempt and its first", () => {
+    const all = pages(RESUMED("crash")).records;
+    expect(all.get("0010-invocation-best-of-three.sim-b")!.split("\n").slice(0, 16).join("\n")).toBe(
+      [
+        "# sim-b failed: its output did not match its schema",
+        "",
+        "`best-of-three/sim-b`, node `simulate`, attempt 2. It may use 1 attempt; attempt 1 does not count,",
+        "because it was found unfinished after the engine stopped unexpectedly. Draw toy events around a",
+        "true value with a given resolution and estimate that value.",
+        "",
+        "**What happened.** failed: its output did not match its schema (the step's own fault). Exit code 0:",
+        "the program ran to its end; its output was refused because the required field `uncertainty` is",
+        "missing.",
+        "",
+        "**Earlier attempts.**",
+        "- attempt 1: found unfinished after the engine stopped unexpectedly; it may have run to completion.",
+        "  Its process group had ended. `pelagus show <run> best-of-three/sim-b --attempt 1`",
+        "",
+        "**What came of it.** keep-most-precise counted it as absent (its source failed) and went ahead",
+        "without it. Nothing was built on sim-b's work.",
+      ].join("\n"),
+    );
+    expect(all.get("0008-invocation-best-of-three.sim-b")).toBe(
+      lines(
+        "# sim-b attempt 1 was found unfinished after a crash",
+        "",
+        "`best-of-three/sim-b`, node `simulate`, attempt 1 of 1. Draw toy events around a true value with a",
+        "given resolution and estimate that value.",
+        "",
+        "**Leading limit.** It was found unfinished after the engine stopped unexpectedly. Anything it did",
+        "outside the run directory may have happened.",
+        "",
+        "**What happened.** found unfinished after the engine stopped unexpectedly; it may have run to",
+        "completion. Its process group had ended.",
+        "",
+        "**Later attempts.**",
+        "- attempt 2: failed: its output did not match its schema (the step's own fault). Exit code 0: the",
+        "  program ran to its end; its output was refused because the required field `uncertainty` is",
+        "  missing. `pelagus show <run> best-of-three/sim-b --attempt 2`",
+        "",
+        ...SIM_B_GIVEN,
+        "",
+        "**What it produced.** No output was recorded.",
+        "",
+        "**Logs.** Nothing was printed.",
+        "",
+        "**State.** Started 2026-12-18 00:44:22.963 UTC, ended 00:44:26.255 UTC (recorded times).",
+        "",
+        "**Not recorded.** What simulate.py read besides its input; effects outside the run directory.",
+        "",
+        "**Next.** `pelagus show <run> best-of-three/sim-b` · [The record](record.json) (journal line 8)",
+      ),
+    );
+  });
+
+  it("run again after an edit, and kept after an edit: the lines that say so", () => {
+    const rerun = pages(RESUMED("rerun")).run;
+    expect(rerun).toContain(
+      ["**Steps.** 4 node invocations: 3 finished, 1 failed (sim-b). 3 hand-offs, all handed on; 1 earlier", "hand-off no longer counts (run again)."].join("\n"),
+    );
+    expect(rerun).toContain(
+      ["**Resumed.** Resumed by the operator at 2026-12-18 00:44:05.973 UTC (journal line 11), running", "again what depended on a changed definition: best-of-three/keep-most-precise."].join("\n"),
+    );
+    const accept = pages(RESUMED("accept")).run;
+    expect(accept).toContain(
+      [
+        "**Leading limit.** The result was chosen by keep-most-precise (journal line 10) under the rule in",
+        "force then: ranked by uncertainty, smaller first, kept 1. The definition now says: ranked by",
+        "uncertainty, larger first, kept 1. When resuming at journal line 11, the operator accepted keeping",
+        "that choice. sim-b failed: its output did not match its schema.",
+      ].join("\n"),
+    );
+    expect(accept).toContain(
+      ["**Resumed.** Resumed by the operator at 2026-12-18 00:44:06.657 UTC (journal line 11), keeping work", "done under an earlier definition of best-of-three/keep-most-precise."].join("\n"),
+    );
+  });
+
+  it("an attempt run again after its script changed, and one kept", () => {
+    const rerun = simAChanged("rerun");
+    const pageOfSimA = (dir: string) => [...pages(dir).records].find(([id]) => id.startsWith("0005"))![1];
+    expect(pageOfSimA(rerun.dir).split("\n").slice(0, 7).join("\n")).toBe(
+      [
+        "# sim-a (journal line 4) no longer counts: it was run again",
+        "",
+        "`best-of-three/sim-a`, node `simulate`, attempt 1 of 1. Draw toy events around a true value with a",
+        "given resolution and estimate that value.",
+        "",
+        "**Leading limit.** It no longer counts: it was excluded when the operator resumed at journal line 6",
+        "and ran it again, because its definition had changed.",
+      ].join("\n"),
+    );
+    const writer = rerun.writer();
+    const team = exampleDigest(2);
+    const again = writer.append({ ...started({ path: "best-of-three/sim-a", attempt: 2, node: rerun.now, parent: team, firing: "sha256:9cd39a9ace89b42b6d544a8b5a8d366b315ec38251d818874f528a320d112e6c" }), at: "2026-12-17T00:22:36.000Z" }).digest;
+    writer.append({ ...ended({ path: "best-of-three/sim-a", attempt: 2, started: again, output: { estimate: 5.1, resolution: 2, seed: 1, uncertainty: 0.09 } }), at: "2026-12-17T00:22:36.100Z" });
+    const run = read(rerun.dir);
+    expect(stepsSentence(pageContext(run, "<run>"), team)).toBe("1 node invocation: 1 finished; 1 earlier attempt no longer counts (run again). 1 hand-off, all handed on.");
+    const accepted = simAChanged("accepted");
+    expect(pageOfSimA(accepted.dir)).toContain(
+      ["**Leading limit.** It ran under an earlier definition of best-of-three/sim-a: simulate.py changed", "since; the output was kept, as the operator accepted when resuming at journal line 6."].join("\n"),
+    );
+  });
+});
+
+describe("pages of the cases beyond the example", () => {
+  it("(a) the page of a nested team's attempt", () => {
+    expect(pages(nested().dir).records.get("0012-invocation-outer.inner")).toBe(
+      lines(
+        "# inner finished",
+        "",
+        "`outer/inner`, team `inner`, attempt 1 of 1. Double a value.",
+        "",
+        "**Result (the team's output).**",
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        "| z | 8 |",
+        "",
+        "**Steps.** 1 node invocation: 1 finished. 2 hand-offs, all handed on.",
+        "",
+        "**State.** finished. Started 2026-12-16 00:00:00.000 UTC, ended 00:00:00.000 UTC (recorded times).",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** [work](../0010-invocation-outer.inner.work/mirror.md) ·",
+        "[What it was given](../0006-firing-outer.to-inner/mirror.md) · `pelagus trace <run> outer/inner`",
+      ),
+    );
+  });
+
+  it("(b) a node retried three times: its last attempt, its first, and the run's steps", () => {
+    const all = pages(retried().dir);
+    const boom = (n: number, more: string) => [
+      `- attempt ${n}: failed: the program stopped with an error (the step's own fault): "the program exited`,
+      `  with code 1: boom". \`pelagus show <run> retry/flaky --attempt ${n}\`${more}`,
+    ];
+    const tail = (line: number) => ["**State.** Started 2026-12-16 00:00:00.000 UTC, ended 00:00:00.000 UTC (recorded times).", "", "**Not recorded.** What the program read besides its input; effects outside the run directory.", "", ...(line === 9 ? ["**Next.** `pelagus trace <run> retry/flaky` · `pelagus trace <run> retry/flaky --forward` ·", "[The record](record.json) (journal line 9)"] : [`**Next.** \`pelagus show <run> retry/flaky\` · [The record](record.json) (journal line ${line})`])];
+    expect(all.records.get("0009-invocation-retry.flaky")).toBe(
+      lines(
+        "# flaky finished on attempt 3",
+        "",
+        "`retry/flaky`, node `flaky`, attempt 3 of 3. Fails twice, then succeeds.",
+        "",
+        "**What happened.** finished; its output matched its schema.",
+        "",
+        "**Earlier attempts.**",
+        ...boom(1, ""),
+        ...boom(2, ""),
+        "",
+        "**What came of it.** back handed it on to the team's output.",
+        "",
+        "**What it was given** (by the hand-off in): an empty object.",
+        "",
+        "**What it produced.**",
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        "| ok | true |",
+        "",
+        "**Logs.** Nothing was printed.",
+        "",
+        ...tail(9),
+      ),
+    );
+    expect(all.records.get("0005-invocation-retry.flaky")).toBe(
+      lines(
+        "# flaky failed on attempt 1 of 3: the program stopped with an error",
+        "",
+        "`retry/flaky`, node `flaky`, attempt 1 of 3. Fails twice, then succeeds.",
+        "",
+        "**What happened.** failed: the program stopped with an error (the step's own fault): \"the program",
+        'exited with code 1: boom".',
+        "",
+        "**Later attempts.**",
+        ...boom(2, ""),
+        "- attempt 3: finished; its output matched its schema. `pelagus show <run> retry/flaky --attempt 3`",
+        "",
+        "**What it was given** (by the hand-off in): an empty object.",
+        "",
+        "**What it produced.** No output was accepted.",
+        "",
+        "**Logs.** [stderr.log](stderr.log) (5 bytes).",
+        "",
+        ...tail(5),
+      ),
+    );
+    expect(all.run).toContain("**Steps.** 1 node invocation: 1 finished (after 3 attempts). 2 hand-offs, all handed on.\n");
+  });
+
+  it("(c) a run still being written while it is read", () => {
+    const cut = exampleCut(6);
+    appendFileSync(join(cut.dir, "journal.jsonl"), readFileSync(join(FIXTURE, "journal.jsonl"), "utf8").split("\n")[6]!.slice(0, 300));
+    takeLock(cut.dir);
+    try {
+      expect(pages(cut.dir).run).toBe(
+        lines(
+          "# best-of-three in progress",
+          "",
+          ...PURPOSE,
+          "",
+          "**State.** in progress; last record 2026-12-17 00:22:35.445 UTC. sim-a finished. sim-b started; no",
+          "result recorded as of that time. sim-c not started (its input was handed to it).",
+          "",
+          "**Note.** journal.jsonl line 7 is cut short (300 bytes); this page shows the entries before it. An",
+          "engine may be writing it now.",
+          "",
+          NOT_RECORDED_RUN,
+          "",
+          "**Next.** `pelagus show <run>` again later · `pelagus trace <run> best-of-three/sim-a`",
+        ),
+      );
+    } finally {
+      releaseLock(cut.dir);
+    }
+  });
+
+  it("(d) a run interrupted by Ctrl-C, and the same found unfinished by a resume whose group may still run", () => {
+    const table = (simB: string) => [
+      "| Step | State |",
+      "| --- | --- |",
+      "| sim-a | finished; its output matched its schema |",
+      `| sim-b | ${simB} |`,
+      "| sim-c | not started (its input was handed to it) |",
+      "| keep-most-precise | did not take place |",
+      "| summarize | not started |",
+    ];
+    const page = (simB: string, limit: string[]) =>
+      lines(
+        "# best-of-three stopped before it finished",
+        "",
+        ...PURPOSE,
+        "",
+        "**State.** stopped before it finished; its records are complete up to 2026-12-17 00:22:35.500 UTC.",
+        "No result was produced.",
+        "",
+        ...table(simB),
+        "",
+        ...limit,
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** `pelagus resume <run>` continues it from its journal; finished work is not run again.",
+      );
+    expect(pages(ctrlC().dir).run).toBe(
+      page('stopped by the engine; attempt 1 (stopped; does not count against its 1 attempt). The engine\'s note: "stopped by the engine: SIGINT"', [
+        "**Limits.** sim-b was stopped while it ran; anything it did outside the run directory may have",
+        "happened.",
+      ]),
+    );
+    expect(pages(ctrlC({ interruption: "found_unfinished", group: "may_still_run" }).dir).run).toBe(
+      page("found unfinished after the engine stopped unexpectedly; it may have run to completion; it may still be running", [
+        "**Limits.** sim-b was found unfinished after the engine stopped unexpectedly; anything it did",
+        "outside the run directory may have happened.",
+      ]),
+    );
+  });
+
+  it("(e) a run that failed because a hand-off could not take place", () => {
+    expect(pages(pair().dir).run).toBe(
+      lines(
+        "# pair failed",
+        "",
+        "Join two results.",
+        "",
+        "**Leading limit.** pair failed: nothing reached its output. The first cause: a failed: the program",
+        "stopped with an error (the step's own fault).",
+        "",
+        "**Steps.** 2 node invocations: 1 finished, 1 failed (a). 4 hand-offs: 2 handed on, 2 did not take",
+        "place (join, back).",
+        "",
+        "**State.** failed. Started 2026-12-16 00:00:00.000 UTC, ended 00:00:00.000 UTC (recorded times).",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** [Why a failed](records/0005-invocation-pair.a/mirror.md) · `pelagus verify <run>`",
+      ),
+    );
+  });
+
+  it("a stored file in an output, and a verdict of fail leading the page", () => {
+    const X = "x-pelagus-outcome";
+    const report = { $content: `sha256:${"a".repeat(64)}`, media_type: "text/csv", bytes: 16, name: "table.csv" };
+    const schema = { type: "object", properties: { health: { enum: ["valid", "invalid"], [X]: { kind: "verdict", pass: ["valid"], fail: ["invalid"] } }, report: { title: "the report" } } };
+    const page = pages(singleNode({ health: "invalid", report }, schema).dir).records.get("0005-invocation-t.check")!;
+    expect(page).toContain('**Leading limit.** /health is "invalid", as reported by check: its own verdict is fail.\n');
+    expect(page).toContain(
+      ["| Field | Value |", "| --- | --- |", "| health | invalid (as reported by check: fail) |", "| the report | file [table.csv](values/report/table.csv) (16 bytes, text/csv), stored |"].join("\n"),
+    );
+  });
+
+  it("a root that never ended, with no output, whose members started in an order its scheduler would not choose", () => {
+    const { j, add, lines: l, team, d } = example();
+    add(ended({ path: "best-of-three/sim-b", started: l[5]!, failure: failure("output_invalid") })); // 7
+    add(started({ path: "best-of-three/summarize", node: d.leaf, parent: team, firing: id(1) })); // 8: before sim-c, which never started
+    expect(pages(j.dir).run).toBe(
+      lines(
+        "# best-of-three stopped before it finished",
+        "",
+        "**State.** stopped before it finished; its records are complete up to 2026-12-16 00:00:00.000 UTC.",
+        "No result was produced.",
+        "",
+        "| Step | State |",
+        "| --- | --- |",
+        "| sim-a | finished; its output matched its schema |",
+        "| sim-b | failed: its output did not match its schema |",
+        "| sim-c | not started (its input was handed to it) |",
+        "| summarize | started; no result recorded as of 2026-12-16 00:00:00.000 UTC |",
+        "",
+        "**Limits.** summarize has no recorded end; it may have run to completion, and anything it did",
+        "outside the run directory may have happened.",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** `pelagus resume <run>` continues it from its journal; finished work is not run again.",
+      ),
+    );
+  });
+});
+
+describe("run pages of runs with no team to show", () => {
+  it("a run stopped before its root started", () => {
+    expect(pages(exampleCut(1).dir).run).toBe(
+      lines(
+        "# best-of-three stopped before it finished",
+        "",
+        ...PURPOSE,
+        "",
+        "**State.** stopped before it finished; its records are complete up to 2026-12-17 00:22:35.263 UTC.",
+        "No result was produced.",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** `pelagus resume <run>` continues it from its journal; finished work is not run again.",
+      ),
+    );
+  });
+
+  it("a run whose root is one program node", () => {
+    const j = journalDir();
+    const node = leafNode(j.store, fields("x"), fields("x"));
+    const run = runStarted({ nodes: { n: node } }) as Unplaced & { definitions: { labels: object } };
+    run.definitions.labels = { n: { id: "n", description: "Copies x." } };
+    j.append(run);
+    const begun = j.append(started({ path: "n", node, input: { x: 1 } }));
+    j.append(ended({ path: "n", started: begun, output: { x: 1 } }));
+    j.append({ kind: "run_ended", at: AT, state: "succeeded" });
+    expect(pages(j.dir).run).toBe(
+      lines(
+        "# n finished",
+        "",
+        "Copies x.",
+        "",
+        "**Result (its output).**",
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        "| x | 1 |",
+        "",
+        "**State.** finished. Started 2026-12-16 00:00:00.000 UTC, ended 00:00:00.000 UTC (recorded times).",
+        "",
+        NOT_RECORDED_RUN,
+        "",
+        "**Next.** [The result's record](records/0003-invocation-n/record.json) · `pelagus trace <run> n` ·",
+        "`pelagus verify <run>`",
+      ),
     );
   });
 });

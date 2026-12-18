@@ -45,7 +45,7 @@ export function storedJson(model: RunModel, digest: string): unknown {
 /** The canonical hyperedge a firing ran under, or undefined when its document is not in the store. */
 export function hyperedgeDefinition(model: RunModel, firing: FiringEntry): CanonicalHyperedge | undefined {
   const document = storedJson(model, firing.hyperedge) as HyperedgeDocument | undefined;
-  return document ? definitionOf(document) : undefined;
+  return typeof document?.definition === "object" && document.definition !== null ? definitionOf(document) : undefined;
 }
 
 /** The input and output schemas of a node definition (leaf or team), each undefined when not in the store. */
@@ -86,4 +86,10 @@ export function labelOf(model: RunModel, path: string): Label | undefined {
 export function nameIn(model: RunModel, entry: Pick<InvocationStarted, "path" | "parent">): string {
   const team = entry.parent ? model.teams.get(entry.parent) : undefined;
   return team && entry.path.startsWith(`${team.members}/`) ? entry.path.slice(team.members.length + 1) : entry.path;
+}
+
+/** The journal's last entry: its line and recorded time (what "as of" means on a page). */
+export function lastEntry(model: RunModel): { line: number; at: string } {
+  const last = model.read.lines.at(-1)!;
+  return { line: last.line, at: last.entry.at };
 }

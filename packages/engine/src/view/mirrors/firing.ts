@@ -7,6 +7,7 @@
  */
 import type { CanonicalHyperedge, FiringEntry } from "@pelagus/spec";
 import type { Line } from "../../journal/model.js";
+import { chose, chosenItems } from "../../provenance/relations.js";
 import { hyperedgeDefinition, nameIn } from "../../read-run.js";
 import { command, type PageContext } from "./context.js";
 import { shownValue } from "./facts.js";
@@ -52,12 +53,6 @@ function what(f: FiringEntry): string {
   return sources.length === 0 ? "a value" : `the results of ${everyName(sources)}`;
 }
 
-/** The items the selected units came from. */
-function chosenItems(f: FiringEntry): number[] {
-  const units = f.combine?.units ?? [];
-  return (f.selection ?? []).flatMap((u) => units[u]?.sources ?? []);
-}
-
 const missing = (f: FiringEntry) => f.items.filter((item) => item.state !== "succeeded");
 
 function ends(f: FiringEntry, definition: CanonicalHyperedge | undefined): string {
@@ -95,7 +90,7 @@ function decision(f: FiringEntry, definition: CanonicalHyperedge | undefined, ex
 function itemsTable(f: FiringEntry, definition: CanonicalHyperedge | undefined): string {
   const field = definition?.combine.kind === "rank" ? definition.combine.field : "value";
   const ranking = f.combine?.ranking;
-  const narrows = ranking !== undefined || (f.selection !== undefined && f.selection.length < (f.combine?.units.length ?? 0));
+  const narrows = chose(f);
   const chosen = new Set(chosenItems(f));
   const header = ["From", "Arrived as", ...(f.admissions.length > 0 ? ["Admission"] : []), ...(ranking ? ["Rank"] : []), ...(narrows ? ["Outcome"] : [])];
   const rows = f.items.map((item) => {
@@ -162,7 +157,7 @@ function others(ctx: PageContext, firing: Line<FiringEntry>): string | undefined
   const at = ctx.model.firings.filter((f) => f.entry.path === firing.entry.path && f.digest !== firing.digest);
   if (at.length === 0) return undefined;
   const items = at.map((f) => `journal line ${f.line}: ${outcomeWords(f.entry.outcome)}${ctx.model.excluded.has(f.digest) ? "; it no longer counts" : ""}. ${command(ctx, "show", f.entry.path, "--line", String(f.line))}`);
-  return `**Other firings at this path.**\n\n${list(items)}`;
+  return `**Other firings at this path.**\n${list(items)}`;
 }
 
 function next(ctx: PageContext, firing: Line<FiringEntry>, excluded: boolean): string[] {

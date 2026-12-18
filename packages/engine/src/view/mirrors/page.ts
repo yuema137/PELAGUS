@@ -30,7 +30,7 @@ export function list(items: string[]): string {
 
 /** A table; cells are shown as given (escape them with `cell`). */
 export function table(header: string[], rows: string[][]): string {
-  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const line = (cells: string[]) => `|${cells.map((c) => (c === "" ? " " : ` ${c} `)).join("|")}|`;
   return [line(header), line(header.map(() => "---")), ...rows.map(line)].join("\n");
 }
 
