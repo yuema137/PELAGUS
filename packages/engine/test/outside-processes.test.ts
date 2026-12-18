@@ -113,3 +113,40 @@ describe("a team instance used from outside (real processes)", () => {
     expect((await verifyRun(run)).findings).toEqual([]);
   });
 });
+
+describe("the next command recovers the run in each case that needs it (real processes)", () => {
+  it("a torn last line, as a crash in the middle of a write leaves: set aside and recorded, and the use goes on", async () => {
+    counting();
+    const run = await opened();
+    await sessionUpTo(run, 3);
+    writeFileSync(join(run, "journal.jsonl"), Buffer.concat([journalOf(run), Buffer.from('{"at":"2026-12-18T04:13:03.000Z","attempt":1,"by":"sha')]));
+    const answer = await invokeIn(run, "sim-c", AS_ADA);
+    const kinds = readRun(run).model.read.lines.slice(7).map((l) => l.entry.kind);
+    expect([answer.invocation?.state, answer.entries, kinds]).toEqual(["succeeded", [8, 9, 10, 11], ["journal_repaired", "control", "invocation_started", "invocation_ended"]]);
+    expect((await verifyRun(run)).findings).toEqual([]);
+  });
+
+  it("a lock left by a command that died with nothing else unfinished: one control entry naming who recovered it, then the use", async () => {
+    counting();
+    const run = await opened();
+    await sessionUpTo(run, 3);
+    writeFileSync(join(run, "lock"), `${deadPid()} 123 ${hostname()}\n`);
+    const answer = await invokeIn(run, "sim-c", AS_ADA);
+    const { model } = readRun(run);
+    expect([answer.invocation?.state, answer.entries, model.controls.map((c) => [c.line, c.entry.by === model.runStarted.by])]).toEqual(["succeeded", [8, 9, 10], [[8, true]]]);
+    expect((await verifyRun(run)).findings).toEqual([]);
+  });
+
+  it("a use that is not over, asked for again with another call, is refused; the same call continues it", async () => {
+    counting();
+    const run = await opened();
+    await sessionUpTo(run, 3);
+    killedUse("invoke", run, "sim-c", [{ point: "spawned", n: 1 }]);
+    await settled(run);
+    expect(await refusal(invokeIn(run, "sim-c", { ...AS_ADA, set: { samples: 800 } }))).toBe(
+      "UseRefused: the use of sim-c at journal line 8 is not over (its last attempt did not finish); invoke sim-c as it was invoked then to continue it",
+    );
+    const answer = await invokeIn(run, "sim-c", AS_ADA);
+    expect([answer.invocation?.state, answer.invocation?.attempts, answer.entries]).toEqual(["succeeded", 2, [11, 12]]);
+  });
+});
