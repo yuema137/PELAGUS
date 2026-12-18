@@ -4,11 +4,12 @@
  * default, excluded ones counted as the journal numbers them), a hand-off's
  * path (its counting firing by default), `run`, an entry or a stored object
  * by digest, or with `--line n` whatever entry is at that journal line.
- * Paths are taken whole, never split; a target not found gives the nearest
- * paths of the run.
+ * Paths are taken whole, never split (`sim-a@2`, the second use of sim-a in
+ * a run driven from outside, is its own path); a target not found gives the
+ * nearest paths of the run.
  */
 import type { Control, FiringEntry, JournalEntry } from "@pelagus/spec";
-import type { AttemptLines, Line, RunModel } from "../journal/model.js";
+import { type AttemptLines, definitionPath, type Line, type RunModel } from "../journal/model.js";
 import { entryAt, lastEntry } from "../read-run.js";
 
 export type Subject = { kind: "attempt"; attempt: AttemptLines } | { kind: "firing"; firing: Line<FiringEntry> } | { kind: "control"; control: Line<Control> } | { kind: "run" };
@@ -38,8 +39,14 @@ export function resolveTarget(model: RunModel, target: string | undefined, optio
     return { kind: "firing", firing: firings.filter((f) => !model.excluded.has(f.digest)).at(-1) ?? firings.at(-1)! };
   }
   if (target.startsWith("sha256:")) return byDigest(model, target);
-  const hint = target.includes("#") ? `; # marks an attempt of a team, as in team#2/member: to see an earlier attempt of a node, give its path and --attempt <n>` : "";
-  throw new TargetError(`no invocation or hand-off ${target} in this run; nearest: ${nearest(model, target).join(", ")}${hint}`);
+  throw new TargetError(`no invocation or hand-off ${target} in this run; nearest: ${nearest(model, target).join(", ")}${suffixHint(target)}`);
+}
+
+/** What a target's suffix means, when it has one: `@n` a use from outside, `#a` an attempt of a team. */
+function suffixHint(target: string): string {
+  if (target.includes("@")) return "; @n marks the n-th use of a step in a run driven from outside, # an attempt of a team: to see an earlier attempt of a node, give its path and --attempt <n>";
+  if (target.includes("#")) return "; # marks an attempt of a team, as in team#2/member: to see an earlier attempt of a node, give its path and --attempt <n>";
+  return "";
 }
 
 function chosenAttempt(path: string, attempts: AttemptLines[], attempt: number | undefined): AttemptLines {
@@ -86,9 +93,11 @@ function treeCiting(model: RunModel, digest: string): { from: string } | undefin
   return undefined;
 }
 
-/** Up to ten paths of the run nearest to `target`, by edit distance on whole strings. */
+/** The uses of the step a target names, when there are any (the same path without its `@n`); otherwise up to ten paths of the run nearest to it, by edit distance on whole strings. */
 export function nearest(model: RunModel, target: string): string[] {
   const paths = [...new Set([...model.invocations.keys(), ...model.firings.map((f) => f.entry.path)])];
+  const uses = paths.filter((p) => definitionPath(p) === definitionPath(target) && target.includes("@"));
+  if (uses.length > 0) return uses;
   return paths
     .map((p) => [p, distance(p, target)] as const)
     .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))

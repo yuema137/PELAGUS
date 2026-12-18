@@ -10,11 +10,12 @@
  */
 import type { CanonicalHyperedge, Control, EarlierDefinition, FiringEntry, InterruptionDetails } from "@pelagus/spec";
 import { definitionOf, type HyperedgeDocument } from "../../identity/documents.js";
-import type { AttemptLines, Line, RunModel } from "../../journal/model.js";
+import { type AttemptLines, type Line, ownId, type RunModel } from "../../journal/model.js";
 import { judged, type AnnotatedValue } from "../../outcome.js";
 import { takenBy } from "../../provenance/relations.js";
-import { hyperedgeDefinition, nameIn, storedJson } from "../../read-run.js";
+import { hyperedgeDefinition, nameIn, storedJson, teamHyperedges } from "../../read-run.js";
 import { ruleRows, ruleSummary } from "./firing-sentences.js";
+import { drivenFromOutside } from "./outside.js";
 import { absenceWords, blameWords, everyName, failureCause, failureWords, names, sourceStateWords } from "./vocabulary.js";
 
 /** What a result table says of its values. */
@@ -22,6 +23,14 @@ export const AS_RECORDED = "Values are as recorded. Text fields are the node's o
 
 /** What every run, team and trace says is not recorded (today the same for every program node). */
 export const NOT_RECORDED_RUN = "What the programs read besides their inputs; effects outside the run directory.";
+
+/** What a run driven from outside adds to what is not recorded. */
+const NOT_RECORDED_OUTSIDE = "why the caller chose these steps beyond its stated reasons";
+
+/** What a run's or a team's page says is not recorded: for a run driven from outside, also why its caller chose its steps. */
+export function notRecordedOfRun(model: RunModel): string {
+  return drivenFromOutside(model) ? NOT_RECORDED_RUN.replace(/\.$/, `; ${NOT_RECORDED_OUTSIDE}.`) : NOT_RECORDED_RUN;
+}
 export const NOT_RECORDED_TRACE = ["which input fields each program used for each output field", "what the programs read besides their input, and effects outside the run directory"];
 
 /** What a program node's page says is not recorded, naming its program's source files when known. */
@@ -46,8 +55,32 @@ export function failedStep(model: RunModel, attempt: AttemptLines): Limit {
   const ended = attempt.ended!.entry;
   const name = nameIn(model, attempt.started.entry);
   const short = `${name} ${ended.state === "refused" ? "was " : ""}${failureWords(ended.failure!, ended.state as "failed" | "refused")}.`;
-  const absorbed = wentOnWithout(model, attempt.ended!.digest, name);
+  const absorbed = wentOnWithout(model, attempt.ended!.digest, name) ?? mayStillGoOn(model, attempt);
   return { full: absorbed ? `${short} ${absorbed}` : short, short };
+}
+
+/** How many of a hand-off's sources must succeed, as a sentence ends it: "at least one of its 3 sources succeeds" (or "succeeded"). */
+function enoughSources(require: number | "any", sources: number, tense: "now" | "then"): string {
+  const verb = tense === "then" ? "succeeded" : require === "any" ? "succeeds" : "succeed";
+  return require === "any" ? `at least one of its ${sources} sources ${verb}` : `at least ${require} of its ${sources} sources ${verb}`;
+}
+
+/**
+ * In a run driven from outside, a hand-off that takes the failed attempt's
+ * instance and has not fired since: whether it can still go ahead without it,
+ * and among how many of the others.
+ */
+function mayStillGoOn(model: RunModel, attempt: AttemptLines): string | undefined {
+  const team = attempt.started.entry.parent === null ? undefined : model.teams.get(attempt.started.entry.parent);
+  if (!team || !drivenFromOutside(model)) return undefined;
+  const instance = ownId(attempt.path, team.members);
+  const later = (id: string) => (team.firings.get(id)?.line ?? 0) < attempt.ended!.line;
+  const hyperedge = teamHyperedges(model, team).find((h) => h.definition.from.some((t) => t.instance === instance) && later(h.id));
+  const require = hyperedge?.definition.admit.require;
+  if (!hyperedge || require === undefined || require === "all") return undefined;
+  const others = hyperedge.definition.from.filter((t) => t.instance !== instance && !["failed", "refused"].includes(team.instances.get(t.instance)?.state ?? "")).length;
+  const chooses = selects(hyperedge.definition);
+  return `${chooses ? "The selection step" : "The hand-off"}, ${hyperedge.id}, goes ahead when ${enoughSources(require, hyperedge.definition.from.length, "then")}, so it can still ${chooses ? "choose among" : "go ahead with"} the other ${others}.`;
 }
 
 /** How the counting hand-off that took an ended attempt as an item went on without it, if it did. */
@@ -60,9 +93,8 @@ function wentOnWithout(model: RunModel, ended: string, name: string): string | u
   const others = firing.entry.admissions.filter((a) => a.admission === "admissible").length;
   const require = definition.admit.require;
   if (require === "all") return `${name} is an optional source of ${hyperedge}, which went ahead without it.`;
-  const enough = require === "any" ? `at least one of its ${sources} sources succeeds` : `at least ${require} of its ${sources} sources succeed`;
   const step = selects(definition) ? "The selection step" : "The hand-off";
-  return `${step}, ${hyperedge}, is set to continue when ${enough}, so it ${selects(definition) ? "chose among" : "went ahead with"} the other ${others}.`;
+  return `${step}, ${hyperedge}, is set to continue when ${enoughSources(require, sources, "now")}, so it ${selects(definition) ? "chose among" : "went ahead with"} the other ${others}.`;
 }
 
 /** Whether a hand-off chooses among its items (it ranks, or selects fewer than all). */

@@ -7,9 +7,10 @@
  */
 import type { FiringEntry, InterruptionDetails } from "@pelagus/spec";
 import { definitionOf, type HyperedgeDocument } from "../../identity/documents.js";
-import type { AttemptLines, Line, TeamAttempt } from "../../journal/model.js";
+import { type AttemptLines, type Line, ownId, type TeamAttempt } from "../../journal/model.js";
 import { isTeamDefinition, nameIn, storedJson } from "../../read-run.js";
 import type { PageContext } from "./context.js";
+import { drivenFromOutside, notAskedYet } from "./outside.js";
 import { counted, failureWords, interruptionWords, ordinalWord, outcomeWords, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
 
 /** Every attempt and firing below a team attempt, at every depth, in journal order. */
@@ -108,7 +109,7 @@ export function stepOrder(ctx: PageContext, team: TeamAttempt): { kind: "instanc
 
 /** The attempts of one member of a team attempt, and whether a delivery to it waits. */
 export function memberOf(ctx: PageContext, team: TeamAttempt, id: string): { attempts: AttemptLines[]; waiting: boolean } {
-  const attempts = [...ctx.model.attempts.values()].filter((a) => a.started.entry.parent === team.started.digest && nameIn(ctx.model, a.started.entry) === id);
+  const attempts = [...ctx.model.attempts.values()].filter((a) => a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === id);
   const waiting = ctx.model.pending.some((p) => p.firing.entry.parent === team.started.digest && p.head === id);
   return { attempts, waiting };
 }
@@ -116,12 +117,19 @@ export function memberOf(ctx: PageContext, team: TeamAttempt, id: string): { att
 /** How one step of a team stands, for the table of a run that stopped. */
 export function stepState(ctx: PageContext, team: TeamAttempt, step: { kind: "instance" | "hyperedge"; id: string }): string {
   if (step.kind === "hyperedge") {
+    const waiting = drivenFromOutside(ctx.model) ? notAskedYet(team, ctx.model, step.id) : undefined;
     const fired = team.firings.get(step.id);
-    return fired ? outcomeWords(fired.entry.outcome) : "did not take place";
+    return waiting ?? (fired ? outcomeWords(fired.entry.outcome) : "did not take place");
   }
   const { attempts, waiting } = memberOf(ctx, team, step.id);
   const last = attempts.at(-1);
   if (!last) return waiting ? "not started (its input was handed to it)" : "not started";
+  // From outside, an instance may be used again: a delivery waiting for it is said after how its last use stands.
+  return waiting ? `${lastUseState(ctx, last)}; another delivery waits for it` : lastUseState(ctx, last);
+}
+
+/** How an instance's last attempt stands. */
+function lastUseState(ctx: PageContext, last: AttemptLines): string {
   const ended = last.ended?.entry;
   if (!ended) return `started; no result recorded as of ${time(ctx.last.at)}`;
   if (ended.state === "succeeded") return "finished; its output matched its schema";

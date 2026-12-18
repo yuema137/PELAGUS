@@ -1,14 +1,13 @@
 /** Runs driven from outside and the processes behind them: a command killed or stopped, the lock, an end cut short, a team instance continued in place (real processes). */
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { stringify } from "yaml";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { endOutside, invokeIn, statusOf } from "../src/index.js";
 import { releaseLock } from "../src/journal/lock.js";
 import { verifyRun } from "../src/verify/index.js";
 import { deadPid, readRun, removeTempDirs } from "./fixtures.js";
-import { AS_YUE, journalOf, killedUse, opened, sessionUpTo, waitingUse } from "./outside-fixtures.js";
+import { AS_YUE, journalOf, killedUse, opened, sessionUpTo, study, waitingUse } from "./outside-fixtures.js";
 import { attemptsAt, counting, counts, exampleCopy, settled } from "./resume-fixtures.js";
 
 vi.mock(import("../src/journal/lock.js"), async (original) => {
@@ -100,37 +99,6 @@ describe("an end cut short between the root's end and run_ended (real processes)
 });
 
 describe("a team instance used from outside (real processes)", () => {
-  /** The design's study: an open team whose instance pick is a scheduled team that runs the three simulations. */
-  function study(): string {
-    const copy = exampleCopy();
-    const pickBest = {
-      pelagus: "v1alpha",
-      id: "pick-best",
-      description: "Run the toy measurement at three resolutions and return the most precise result.",
-      input: "../schemas/study.json",
-      output: "../schemas/simulation-result.json",
-      driver: {
-        kind: "team",
-        nodes: { "sim-a": { use: "../nodes/simulate.yaml" }, "sim-b": { use: "../nodes/simulate.yaml" }, "sim-c": { use: "../nodes/simulate.yaml" } },
-        hyperedges: {
-          "hand-out": { from: "input", to: ["sim-a", "sim-b", "sim-c"], with: { "sim-a": { seed: 1, resolution: 2.0 }, "sim-b": { seed: 2, resolution: 0.5, inject_fault: true }, "sim-c": { seed: 3, resolution: 1.0 } } },
-          "keep-most-precise": { from: ["sim-a", "sim-b", "sim-c"], to: "output", require: "any", rank: "uncertainty", order: "min", keep: 1 },
-        },
-      },
-    };
-    const studyTeam = {
-      pelagus: "v1alpha",
-      id: "study",
-      input: "schemas/study.json",
-      output: "schemas/summary.json",
-      driver: { kind: "team", schedule: { kind: "none" }, nodes: { pick: { use: "teams/pick-best.yaml" }, summarize: { use: "nodes/summarize.yaml" } }, hyperedges: { "summarize-best": { from: "pick", to: "summarize" }, "hand-back": { from: "summarize", to: "output" } } },
-    };
-    mkdirSync(join(copy.dir, "teams"));
-    writeFileSync(join(copy.dir, "teams/pick-best.yaml"), stringify(pickBest));
-    writeFileSync(join(copy.dir, "study.yaml"), stringify(studyTeam));
-    return join(copy.dir, "study.yaml");
-  }
-
   it("killed in its second simulation and invoked again: the team attempt continues in place, nothing finished runs again", async () => {
     const counter = counting();
     const run = await opened(study());

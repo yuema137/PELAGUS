@@ -1,15 +1,18 @@
 /**
  * Trace backward: where an attempt's output, or a firing's items, came from.
  * From an output: a team's hand-back, or a program's input (the hand-off
- * that delivered it) and its definition; from a hand-off: its decision, what
- * the delivered value is made of (`fields.ts`), and the sources it took.
+ * that delivered it, with any field a caller set on it, or the caller who
+ * supplied it) and its definition; from a hand-off: its decision, what the
+ * delivered value is made of (`fields.ts`), and the sources it took (or the
+ * team's input a caller supplied).
  */
 import type { FiringEntry, InvocationStarted } from "@pelagus/spec";
 import type { AttemptLines, Line, RunModel } from "../journal/model.js";
 import { hyperedgeDefinition, isTeamDefinition, labelOf, nameIn, programSources } from "../read-run.js";
 import { ruleSummary } from "../view/mirrors/firing-sentences.js";
 import { acceptedRule, NOT_RECORDED_TRACE } from "../view/mirrors/limits.js";
-import { absenceWords, ordinal, outcomeWords } from "../view/mirrors/vocabulary.js";
+import { actorOf, instanceOf } from "../view/mirrors/outside.js";
+import { absenceWords, actorWords, ordinal, outcomeWords } from "../view/mirrors/vocabulary.js";
 import { derivationOf } from "./fields.js";
 import { attemptOf, chose, chosenItems, deliveredBy, itemSource, itemUse } from "./relations.js";
 import type { Subject } from "./targets.js";
@@ -42,13 +45,31 @@ function output(w: Walk, attempt: AttemptLines, level: number, folded?: string):
 }
 
 function input(w: Walk, attempt: AttemptLines, level: number): TraceStep {
-  const fed = deliveredBy(w.model, attempt.started);
-  w.relate(attempt.path, "input-of", { entry: attempt.started.digest, line: attempt.started.line }, "recorded");
-  const step: TraceStep = { label: "its input", evidence: `recorded (line ${attempt.started.line})`, details: [], children: [] };
-  if (!fed) step.details.push({ text: "given as the run's input" });
+  const started = attempt.started;
+  const fed = deliveredBy(w.model, started);
+  w.relate(attempt.path, "input-of", { entry: started.digest, line: started.line }, "recorded");
+  const step: TraceStep = { label: "its input", evidence: `recorded (line ${started.line})`, details: [], children: [] };
+  if (!fed && started.entry.parent !== null) step.children = [supplied(w, attempt.path, started.line, started.digest, started.entry.by, "its input")];
+  else if (!fed) step.details.push({ text: "given as the run's input" });
   else if (level >= w.depth) return w.cut(step);
-  else step.children = [firingStep(w, fed, nameIn(w.model, attempt.started.entry), "delivered by", level + 1, attempt.path)];
+  else {
+    for (const [path, value] of Object.entries(started.entry.set ?? {})) step.details.push(setField(w, attempt, path, value));
+    step.children = [firingStep(w, fed, instanceOf(w.model, started.entry), "delivered by", level + 1, attempt.path)];
+  }
   return step;
+}
+
+/** A value a caller supplied: recorded where it was given, who gave it stated. */
+function supplied(w: Walk, from: string, line: number, entry: string, by: string | undefined, what: string): TraceStep {
+  w.relate(from, "supplied-by", { entry, line }, "recorded", undefined, "who: stated");
+  return { label: `${what}, supplied by ${actorWords(actorOf(w.model, by))}`, evidence: `recorded (line ${line}); who: stated`, details: [], children: [] };
+}
+
+/** A field a caller set on a delivery: its value recorded, who set it stated; the other fields follow the delivery. */
+function setField(w: Walk, attempt: AttemptLines, path: string, value: unknown): { text: string; evidence: string } {
+  const started = attempt.started;
+  w.relate(attempt.path, "set-by", { entry: started.digest, line: started.line }, "recorded", undefined, `/${path.replaceAll(".", "/")}; who: stated`);
+  return { text: `/${path.replaceAll(".", "/")} = ${JSON.stringify(value)}, set by ${actorWords(actorOf(w.model, started.entry.by))}`, evidence: `recorded (line ${started.line}); who: stated` };
 }
 
 function definedBy(w: Walk, attempt: AttemptLines): TraceStep {
@@ -114,7 +135,8 @@ function replicated(w: Walk, step: TraceStep, firing: Line<FiringEntry>, head: s
   const source = itemSource(w.model, firing, derivation.item);
   const root = source?.entry.kind === "invocation_started" && !deliveredBy(w.model, source as Line<InvocationStarted>);
   step.details.push({ text: shown(added, derivation.added), evidence: `derived: added for ${head} by the hand-off's definition (replicate with)` });
-  if (copied.length > 0) step.details.push({ text: shown(copied, value), evidence: `derived: ${sourceName(firing, derivation.item)}, copied by replicate (line ${source?.line})` });
+  // A value supplied at the firing has no source entry: it was given at the firing's own line.
+  if (copied.length > 0) step.details.push({ text: shown(copied, value), evidence: `derived: ${sourceName(firing, derivation.item)}, copied by replicate (line ${source?.line ?? firing.line})` });
   w.relate(firing.entry.path, "field", { path: sourcePath(w, firing, derivation.item), line: firing.line }, "derived", "replicate copies the unit and adds the head's with fields");
   step.children = root ? [] : [sourceStep(w, firing, derivation.item, level + 1)];
 }
@@ -122,8 +144,10 @@ function replicated(w: Walk, step: TraceStep, firing: Line<FiringEntry>, head: s
 /** The step of an item's source: an attempt's output, or a team's input. */
 function sourceStep(w: Walk, firing: Line<FiringEntry>, index: number, level: number, folded?: string): TraceStep {
   const source = itemSource(w.model, firing, index);
+  const item = firing.entry.items[index]!;
+  if (!source && item.record === undefined && firing.entry.by !== undefined) return unrecorded(w, firing, item.instance);
   w.relate(firing.entry.path, "item", source ? { entry: source.digest, line: source.line, path: sourcePath(w, firing, index) } : {}, source ? "recorded" : "unknown");
-  if (!source) return { label: `${firing.entry.items[index]!.instance} (no record)`, evidence: "unknown", details: [], children: [] };
+  if (!source) return { label: `${item.instance} (no record)`, evidence: "unknown", details: [], children: [] };
   const attempt = attemptOf(w.model, source)!;
   if (source.entry.kind === "invocation_ended") return output(w, attempt, level, folded);
   const fed = deliveredBy(w.model, attempt.started);
@@ -131,6 +155,13 @@ function sourceStep(w: Walk, firing: Line<FiringEntry>, index: number, level: nu
   const step: TraceStep = { label, evidence: folded ? `derived: ${folded} (line ${source.line})` : `recorded (line ${source.line})`, details: [], children: [] };
   if (fed && level < w.depth) step.children = [firingStep(w, fed, nameIn(w.model, attempt.started.entry), "delivered by", level + 1, attempt.path)];
   return step;
+}
+
+/** An item a caller gave a firing from outside with no source entry: the team's input it supplied, or a tail it left out. */
+function unrecorded(w: Walk, firing: Line<FiringEntry>, instance: string): TraceStep {
+  if (instance === "input") return supplied(w, firing.entry.path, firing.line, firing.digest, firing.entry.by, "the team's input");
+  const who = actorWords(actorOf(w.model, firing.entry.by));
+  return { label: `${instance}, left out by ${who}`, evidence: `recorded (line ${firing.line}); who: stated`, details: [], children: [] };
 }
 
 function sourceName(firing: Line<FiringEntry>, index: number): string {

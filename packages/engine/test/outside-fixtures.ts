@@ -6,13 +6,14 @@
  * killed. Every expected value in the tests is written by hand.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
+import { stringify } from "yaml";
 import { endOutside, fireIn, invokeIn, openOutside } from "../src/index.js";
 import type { UseOptions } from "../src/outside/use.js";
 import { tempDir, waitFor } from "./fixtures.js";
-import { exampleTeam } from "./resume-fixtures.js";
+import { exampleCopy, exampleTeam } from "./resume-fixtures.js";
 
 const fixture = join(import.meta.dirname, "fixtures/engine-with-faults.mjs");
 
@@ -64,4 +65,35 @@ export async function waitingUse(verb: "invoke" | "fire" | "end", run: string, t
   child.stderr!.on("data", (d) => (said += d));
   await waitFor(() => said.startsWith("waiting at "), 25_000);
   return { child, exited };
+}
+
+/** The design's study: an open team whose instance pick is a scheduled team that runs the three simulations. */
+export function study(): string {
+  const copy = exampleCopy();
+  const pickBest = {
+    pelagus: "v1alpha",
+    id: "pick-best",
+    description: "Run the toy measurement at three resolutions and return the most precise result.",
+    input: "../schemas/study.json",
+    output: "../schemas/simulation-result.json",
+    driver: {
+      kind: "team",
+      nodes: { "sim-a": { use: "../nodes/simulate.yaml" }, "sim-b": { use: "../nodes/simulate.yaml" }, "sim-c": { use: "../nodes/simulate.yaml" } },
+      hyperedges: {
+        "hand-out": { from: "input", to: ["sim-a", "sim-b", "sim-c"], with: { "sim-a": { seed: 1, resolution: 2.0 }, "sim-b": { seed: 2, resolution: 0.5, inject_fault: true }, "sim-c": { seed: 3, resolution: 1.0 } } },
+        "keep-most-precise": { from: ["sim-a", "sim-b", "sim-c"], to: "output", require: "any", rank: "uncertainty", order: "min", keep: 1 },
+      },
+    },
+  };
+  const studyTeam = {
+    pelagus: "v1alpha",
+    id: "study",
+    input: "schemas/study.json",
+    output: "schemas/summary.json",
+    driver: { kind: "team", schedule: { kind: "none" }, nodes: { pick: { use: "teams/pick-best.yaml" }, summarize: { use: "nodes/summarize.yaml" } }, hyperedges: { "summarize-best": { from: "pick", to: "summarize" }, "hand-back": { from: "summarize", to: "output" } } },
+  };
+  mkdirSync(join(copy.dir, "teams"));
+  writeFileSync(join(copy.dir, "teams/pick-best.yaml"), stringify(pickBest));
+  writeFileSync(join(copy.dir, "study.yaml"), stringify(studyTeam));
+  return join(copy.dir, "study.yaml");
 }

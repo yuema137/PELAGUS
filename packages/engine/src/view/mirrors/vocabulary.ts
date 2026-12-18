@@ -207,6 +207,16 @@ export function runStateWords(state: RunState): string {
   }
 }
 
+/** A caller's reason, labelled as what it is: its own words, stated, never checked. */
+export function statedReason(reason: string): string {
+  return `stated reason: ${reason}`;
+}
+
+/** A run's state as a page's title says it: "best-of-three finished", "best-of-three is open". */
+export function runTitleWords(state: RunState): string {
+  return state === "open" ? "is open" : runStateWords(state);
+}
+
 export function orderWords(order: RankOrder): string {
   switch (order) {
     case "min":
@@ -257,7 +267,7 @@ export const GIVEN_TO_THE_TEAM = "given";
 
 /**
  * Who asked, in a few words, as it stated itself: "person Yue", "agent
- * claude-code session 5f1e9c2a", "program orchestrate.py"; "not stated" for
+ * claude-code session 5f1e9c2a", "script orchestrate.py"; "not stated" for
  * a caller that said nothing, and "unknown" when its document is missing.
  */
 export function actorWords(actor: Actor | undefined): string {
@@ -268,12 +278,26 @@ export function actorWords(actor: Actor | undefined): string {
     case "agent":
       return `agent ${actor.harness} session ${actor.session}${actor.model ? ` (model ${actor.model})` : ""}`;
     case "program":
-      return `program ${basename(actor.program.path)}`;
+      return `script ${basename(actor.program.path)}`;
     case "unknown":
       return "not stated";
     default:
       return unknownValue("actor kind", (actor as { kind: unknown }).kind);
   }
+}
+
+/**
+ * Who asked, as a sentence names it, with what is stated said to be stated:
+ * "person Yue (stated)"; for a script, the digest the engine took of its file
+ * and that only the asking is stated; "a caller that did not state who it
+ * was"; "a caller whose record is missing from the store".
+ */
+export function actorStated(actor: Actor | undefined): string {
+  if (actor === undefined) return "a caller whose record is missing from the store";
+  if (actor.kind === "unknown") return "a caller that did not state who it was";
+  if (actor.kind !== "program") return `${actorWords(actor)} (stated)`;
+  const hex = actor.program.digest.slice("sha256:".length);
+  return `${actorWords(actor)}, sha256:${hex.slice(0, 4)}…${hex.slice(-4)} (the engine hashed the file; that this script asked for it is stated)`;
 }
 
 /** An entry's recorded time: `2026-12-17 00:22:35.263 UTC`. */

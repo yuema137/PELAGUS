@@ -28,6 +28,8 @@ export interface FactsContext {
   reporter: string;
   /** Link stored files under `values/` (an output in its record's directory); otherwise name them only. */
   linkValues: boolean;
+  /** What to say beside the value of a field, by field (a field a caller set: who, and what the hand-off gave). */
+  notes?: Record<string, string>;
 }
 
 /** A recorded value in words, as recorded. */
@@ -117,7 +119,8 @@ function fieldRows(value: unknown, properties: Record<string, { title?: string; 
   const others = Object.keys(record).filter((k) => !Object.hasOwn(properties, k)).sort();
   return [...declared, ...others].map((key) => {
     const field = properties[key] ?? {};
-    const shown = annotated(shownValue(record[key], pointer("", key), ctx), outcomeAt(schema, [key], value, ctx.validator), record[key], ctx);
+    const said = annotated(shownValue(record[key], pointer("", key), ctx), outcomeAt(schema, [key], value, ctx.validator), record[key], ctx);
+    const shown = ctx.notes?.[key] ? `${said} (${ctx.notes[key]})` : said;
     return { label: cell(field.title ?? key.replaceAll("_", " ")), value: cell(shown), meaning: cell(field.description ?? "") };
   });
 }

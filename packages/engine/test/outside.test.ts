@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { endOutside, fireIn, invokeIn, resumeRun } from "../src/index.js";
 import { verifyRun } from "../src/verify/index.js";
+import { readRunDirectory, type RunRead } from "../src/read-run.js";
+import { firingPage, pageContext } from "../src/view/mirrors/index.js";
 import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
 import { rechain, YUE as YUE_DOCUMENT } from "./journal-fixtures.js";
 import { AS_YUE, journalOf, opened, SESSION, sessionUpTo, YUE } from "./outside-fixtures.js";
@@ -187,6 +189,10 @@ describe("supplied content", () => {
         "journal.jsonl line 6: the value supplied at /events is the same content as sim-a's events.csv (line 5), not handed on by a hand-off (equal bytes; evidence: consistent)",
       ],
     });
+    const read = readRunDirectory(run) as RunRead;
+    expect(firingPage(pageContext(read, run), read.model.firings[1]!)).toContain(
+      "**Same content.** /events: supplied by person Yue; the same content as sim-a's events.csv (line 5),\nnot handed on by a hand-off (equal bytes).",
+    );
   });
 });
 

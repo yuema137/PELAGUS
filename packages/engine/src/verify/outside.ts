@@ -18,11 +18,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { FiringEntry, InvocationStarted, Item } from "@pelagus/spec";
 import { contentReferences } from "../content/references.js";
-import type { TreeManifest } from "../content/tree.js";
 import { digestOfJson } from "../digest.js";
 import { isKind, type Line, ownId, type RunModel } from "../journal/model.js";
 import type { JournalLine } from "../journal/reader.js";
-import { nameIn, nodeSchemas, storedJson, teamHyperedges } from "../read-run.js";
+import { nodeSchemas, producedEarlier, storedJson, teamHyperedges } from "../read-run.js";
 import type { SchemaValidator } from "../validate.js";
 import type { CallIdentity } from "../outside/call.js";
 import type { Report } from "./recompute.js";
@@ -141,18 +140,4 @@ function sameContent(model: RunModel, line: JournalLine, value: unknown, report:
     const place = field ? `the field ${field} set` : "the value supplied";
     if (produced) report.information.push(`journal.jsonl line ${line.line}: ${place} at ${at || "/"} is the same content as ${produced.what} (line ${produced.line}), not handed on by a hand-off (equal bytes; evidence: consistent)`);
   }
-}
-
-/** The earliest end of an attempt before `before` that produced content `digest`: in its files, or as a reference in its output. */
-function producedEarlier(model: RunModel, digest: string, before: number): { what: string; line: number } | undefined {
-  for (const line of model.read.lines.slice(0, before - 1)) {
-    if (!isKind(line, "invocation_ended")) continue;
-    const name = nameIn(model, model.attempts.get(line.entry.started)!.started.entry);
-    const files = line.entry.files ? (storedJson(model, line.entry.files.$content) as TreeManifest | undefined) : undefined;
-    const file = Object.entries(files?.entries ?? {}).find(([, e]) => e.type === "file" && e.digest === digest)?.[0];
-    if (file) return { what: `${name}'s ${file}`, line: line.line };
-    const outputs = contentReferences(model.value(line.entry, "output"));
-    if (outputs.ok && outputs.value.some((r) => r.reference.$content === digest)) return { what: `${name}'s output`, line: line.line };
-  }
-  return undefined;
 }

@@ -7,7 +7,9 @@
  */
 import { join } from "node:path";
 import type { CanonicalHyperedge, FiringEntry, InvocationStarted, Label } from "@pelagus/spec";
+import { contentReferences } from "./content/references.js";
 import { ContentStore } from "./content/store.js";
+import type { TreeManifest } from "./content/tree.js";
 import { definitionOf, type HyperedgeDocument } from "./identity/documents.js";
 import { lockState } from "./journal/lock.js";
 import { definitionPath, interpret, notStarted, rootPath, type RunModel, type TeamAttempt } from "./journal/model.js";
@@ -110,6 +112,26 @@ export function rootTeam(model: RunModel): TeamAttempt | undefined {
   const all = model.invocations.get(rootPath(model)) ?? [];
   const root = all.filter((a) => !model.excluded.has(a.started.digest)).at(-1) ?? all.at(-1);
   return root && model.teams.get(root.started.digest);
+}
+
+/**
+ * The earliest end of an attempt before journal line `before` that produced
+ * content `digest`: a file of its `files/`, or a reference in its output.
+ * What supplied content is the same as, when it is (equal bytes, not proof
+ * of a copy).
+ */
+export function producedEarlier(model: RunModel, digest: string, before: number): { what: string; line: number } | undefined {
+  for (const line of model.read.lines.slice(0, before - 1)) {
+    if (line.entry.kind !== "invocation_ended") continue;
+    const ended = line.entry;
+    const name = nameIn(model, model.attempts.get(ended.started)!.started.entry);
+    const files = ended.files ? (storedJson(model, ended.files.$content) as TreeManifest | undefined) : undefined;
+    const file = Object.entries(files?.entries ?? {}).find(([, e]) => e.type === "file" && e.digest === digest)?.[0];
+    if (file) return { what: `${name}'s ${file}`, line: line.line };
+    const outputs = contentReferences(model.value(ended, "output"));
+    if (outputs.ok && outputs.value.some((r) => r.reference.$content === digest)) return { what: `${name}'s output`, line: line.line };
+  }
+  return undefined;
 }
 
 /** The journal's last entry: its line and recorded time (what "as of" means on a page). */
