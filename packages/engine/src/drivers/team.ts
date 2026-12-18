@@ -12,11 +12,11 @@
  * not run again.
  */
 import { failures } from "../failures.js";
-import { fire, type FiringResult } from "../firing/fire.js";
+import { fire } from "../firing/fire.js";
 import { throwIfStopping } from "../interrupt.js";
 import { membersPath, type RunModel, type TeamAttempt } from "../journal/model.js";
 import { recordedInvocation, unfinishedMembers } from "../resume/start.js";
-import { BOUNDARY, type LoadedHyperedge, type LoadedTeam } from "../model.js";
+import type { LoadedHyperedge, LoadedTeam } from "../model.js";
 import { schedulerFor } from "../schedule/scheduler.js";
 import { TeamStates } from "../schedule/states.js";
 import type { SchemaValidator } from "../validate.js";
@@ -34,16 +34,25 @@ export const teamDriver: DriverAdapter = {
     const recorded = attempt.resume ? (path: string) => recordedInvocation(attempt.resume!.model, path) : undefined;
     const scope: TeamScope = { team, members: membersPath(attempt.path, attempt.attempt), parent: attempt.started, validator: attempt.node.validator, states, ...(recorded ? { recorded } : {}) };
     if (attempt.resume) await finishUnfinished(scope, attempt.resume.model, attempt.resume.team, engine);
-    const scheduleError = await runMembers(scope, engine);
-    const evidence = { notes: scheduleError ? [scheduleError] : [] };
-    const output = states.output();
-    if (output) return { result: { state: "succeeded", output: output.value }, evidence };
-    const cause = states.noOutputCause();
-    const why = scheduleError ?? cause?.message ?? "no hyperedge delivered to the output";
-    const failure = failures.noOutput(`nothing was delivered to the output: ${why}`, cause?.blame ?? "node");
-    return { failure, ...(cause ? { cause } : {}), evidence };
+    return teamReport(states, await runMembers(scope, engine));
   },
 };
+
+/**
+ * What a team attempt reports from its states: succeeded with what reached
+ * its output, or failed `no_output` naming the first cause (or the
+ * scheduler's error) and taking its blame. Also how a run driven from outside
+ * ends its root.
+ */
+export function teamReport(states: TeamStates, scheduleError?: string): DriverReport {
+  const evidence = { notes: scheduleError ? [scheduleError] : [] };
+  const output = states.output();
+  if (output) return { result: { state: "succeeded", output: output.value }, evidence };
+  const cause = states.noOutputCause();
+  const why = scheduleError ?? cause?.message ?? "no hyperedge delivered to the output";
+  const failure = failures.noOutput(`nothing was delivered to the output: ${why}`, cause?.blame ?? "node");
+  return { failure, ...(cause ? { cause } : {}), evidence };
+}
 
 /** One attempt of a team: where its members and firings live, and their live states. */
 interface TeamScope {
@@ -78,8 +87,7 @@ async function runMembers(scope: TeamScope, engine: Engine): Promise<string | un
       validator: scope.validator,
       engine,
     });
-    states.fired.add(hyperedge.definition.id);
-    await invokeHeads(scope, firing, engine);
+    await invokeHeads(scope, states.recordFiring(hyperedge.definition.id, firing), firing.id, engine);
   }
 }
 
@@ -93,22 +101,14 @@ async function finishUnfinished(scope: TeamScope, model: RunModel, recorded: Tea
   }
 }
 
-/** One invocation per delivery, in head order; a head not delivered to takes the firing's state and cause. */
-async function invokeHeads(scope: TeamScope, firing: FiringResult, engine: Engine): Promise<void> {
-  for (const delivery of firing.deliveries) {
-    if (delivery.status !== "delivered") {
-      scope.states.notDelivered(delivery, firing.cause);
-      continue;
-    }
-    if (delivery.head === BOUNDARY.output) {
-      scope.states.deliverOutput(delivery.value);
-      continue;
-    }
-    const instance = scope.team.instances[delivery.head]!;
-    const path = `${scope.members}/${delivery.head}`;
+/** One invocation per delivery to a member, in head order. */
+async function invokeHeads(scope: TeamScope, delivered: { head: string; value: unknown }[], firing: string, engine: Engine): Promise<void> {
+  for (const { head, value } of delivered) {
+    const instance = scope.team.instances[head]!;
+    const path = `${scope.members}/${head}`;
     const prior = scope.recorded?.(path);
-    const request = { node: instance.node, path, input: delivery.value, attempts: instance.attempts, firing: firing.id, parent: scope.parent };
+    const request = { node: instance.node, path, input: value, attempts: instance.attempts, firing, parent: scope.parent };
     const outcome = await engine.invoke(prior && prior.recorded > 0 ? { ...request, prior } : request);
-    scope.states.invoked(delivery.head, path, outcome);
+    scope.states.invoked(head, path, outcome);
   }
 }

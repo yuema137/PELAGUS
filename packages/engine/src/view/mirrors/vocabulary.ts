@@ -5,7 +5,8 @@
  * new value in the spec fails the vocabulary's test until it has words.
  * Times are always an entry's own `at`, never "now" and never an estimate.
  */
-import type { Admission, Failure, FiringOutcome, HeadStatus, InterruptionDetails, InvocationState, RankOrder, SourceState } from "@pelagus/spec";
+import { basename } from "node:path";
+import type { Actor, Admission, Failure, FiringOutcome, HeadStatus, InterruptionDetails, InvocationState, RankOrder, SourceState } from "@pelagus/spec";
 import type { RunState } from "../../journal/model.js";
 import type { BadFinalLine } from "../../journal/reader.js";
 
@@ -253,6 +254,27 @@ export function everyName(list: string[]): string {
 
 /** How a tail that was the team's own input arrived. */
 export const GIVEN_TO_THE_TEAM = "given";
+
+/**
+ * Who asked, in a few words, as it stated itself: "person Yue", "agent
+ * claude-code session 5f1e9c2a", "program orchestrate.py"; "not stated" for
+ * a caller that said nothing, and "unknown" when its document is missing.
+ */
+export function actorWords(actor: Actor | undefined): string {
+  if (actor === undefined) return "unknown (its record is missing from the store)";
+  switch (actor.kind) {
+    case "person":
+      return `person ${actor.name}`;
+    case "agent":
+      return `agent ${actor.harness} session ${actor.session}${actor.model ? ` (model ${actor.model})` : ""}`;
+    case "program":
+      return `program ${basename(actor.program.path)}`;
+    case "unknown":
+      return "not stated";
+    default:
+      return unknownValue("actor kind", (actor as { kind: unknown }).kind);
+  }
+}
 
 /** An entry's recorded time: `2026-12-17 00:22:35.263 UTC`. */
 export function time(at: string): string {

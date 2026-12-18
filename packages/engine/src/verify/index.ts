@@ -11,9 +11,11 @@
  *   stages from its items, its hyperedge document and its recorded program
  *   outputs; and each item that cites an entry is what that entry recorded
  *   (see `items.ts`).
- * - Each attempt's input is what the firing it cites delivered to it, its
- *   idempotency key follows from its own firing, path and node digest, and
- *   each output satisfies its node's output schema.
+ * - Each attempt's input is what the firing it cites delivered to it (with
+ *   the fields a caller set replaced), its idempotency key follows from its
+ *   own firing, path and node digest, and each output satisfies its node's
+ *   output schema.
+ * - A run driven from outside: its own rules (see `outside.ts`).
  *
  * A finding is something that does not hold. Information is worth knowing
  * and is not a finding: the run never started or did not reach its end, a
@@ -27,10 +29,12 @@ import { ContentStore, StoreError } from "../content/store.js";
 import type { TreeManifest } from "../content/tree.js";
 import { idempotencyKey } from "../invoke.js";
 import { lockState } from "../journal/lock.js";
-import { interpret, isKind, type Line, notStarted, type RunModel } from "../journal/model.js";
+import { definitionPath, interpret, isKind, type Line, notStarted, type RunModel } from "../journal/model.js";
 import { type BadFinalLine, JournalError, type JournalLine, type JournalRead, readJournal } from "../journal/reader.js";
 import { createValidator, type SchemaValidator } from "../validate.js";
+import { withFieldsSet } from "../values.js";
 import { checkItems } from "./items.js";
+import { checkKeys, checkOutsideEntry } from "./outside.js";
 import { recomputeFiring, type Report } from "./recompute.js";
 
 export type Verification = Report;
@@ -60,7 +64,12 @@ export async function verifyRun(runDir: string): Promise<Verification> {
   if (model.state !== "succeeded" && model.state !== "failed") report.information.push(`the run is ${model.state}: it has no run_ended entry, and ${model.open.length} attempt(s) have not ended`);
   checkObjects(model, store, report);
   checkDefinitions(model, store, report);
-  for (const line of model.read.lines) await checkEntry(line, model, validator, report);
+  const outside = model.runStarted.lock.compared.schedule === "outside";
+  for (const line of model.read.lines) {
+    await checkEntry(line, model, validator, report);
+    if (outside) checkOutsideEntry(line, model, validator, report);
+  }
+  if (outside) checkKeys(model, report);
   return report;
 }
 
@@ -163,17 +172,23 @@ async function checkEntry(line: JournalLine, model: RunModel, validator: SchemaV
   }
 }
 
-/** The key follows from the entry's own firing, path and node digest; the input is what the cited firing delivered to this head. */
+/**
+ * The key follows from the entry's own firing, path and node digest; the
+ * input is what the cited firing delivered to this head, with the fields a
+ * caller set on it (`set`) replaced.
+ */
 function checkStarted(line: Line<InvocationStarted>, model: RunModel, report: Verification): void {
   const entry = line.entry;
   const at = `journal.jsonl line ${line.line}: attempt ${entry.attempt} of ${entry.path}`;
   if (idempotencyKey(entry.firing, entry.path, entry.node) !== entry.idempotency_key) report.findings.push(`${at}: its idempotency key does not follow from its firing, path and node`);
   if (entry.firing === null) return;
   const firing = model.firings.find((f) => f.entry.id === entry.firing);
-  const head = entry.path.slice(entry.path.lastIndexOf("/") + 1);
+  const head = definitionPath(entry.path.slice(entry.path.lastIndexOf("/") + 1));
   const delivery = firing?.entry.deliveries.find((d) => d.head === head && d.status === "delivered");
-  if (!delivery) report.findings.push(`${at}: no committed firing ${entry.firing} delivered to it`);
-  else if (!isDeepStrictEqual(model.value(delivery, "value"), model.value(entry, "input"))) report.findings.push(`${at}: its input is not what firing line ${firing!.line} delivered to ${head}`);
+  if (!delivery) return void report.findings.push(`${at}: no committed firing ${entry.firing} delivered to it`);
+  const given = withFieldsSet(model.value(delivery, "value"), entry.set ?? {});
+  const what = entry.set ? `what firing line ${firing!.line} delivered to ${head}, with the fields set replaced` : `what firing line ${firing!.line} delivered to ${head}`;
+  if (!given.ok || !isDeepStrictEqual(given.value, model.value(entry, "input"))) report.findings.push(`${at}: its input is not ${what}`);
 }
 
 /** A succeeded attempt's output satisfies the output schema of the node definition it ran under. */

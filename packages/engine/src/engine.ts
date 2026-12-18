@@ -1,12 +1,13 @@
 /**
- * Opening a run: computing the identity of what will run, creating the run
- * directory, storing every definition document, and committing `run_started`
- * with the identity lock, before any node runs. Also how a stopped run is
+ * Opening a run (by a scheduler of ours, or to be driven from outside):
+ * computing the identity of what will run, creating the run directory,
+ * storing every definition document, and committing `run_started` with the
+ * identity lock, before any node runs. Also how a stopped run is
  * recorded, and the differential check that compares the journal with the
  * engine's live state.
  */
 import { join } from "node:path";
-import { JOURNAL_FORMAT } from "@pelagus/spec";
+import { type Actor, JOURNAL_FORMAT } from "@pelagus/spec";
 import { ingestLogs } from "./content/ingest.js";
 import type { ContentStore } from "./content/store.js";
 import type { Engine, InvocationRequest, InvocationOutcome } from "./drivers/adapter.js";
@@ -35,23 +36,34 @@ export interface OpenOptions {
   faults?: Fault[];
 }
 
+/** How a run driven from outside is opened: the supply policy it records, and who opened it. */
+export interface OutsideOpening {
+  supply: { fed: boolean };
+  actor: Actor;
+}
+
 /**
  * Opens a run of `node`; `invoke` runs an invocation through the engine.
  * `storeInput` puts content the run's input names into the store before
- * `run_started` is committed.
+ * `run_started` is committed. With `outside`, the run is opened to be driven
+ * from outside: `run_started` records that mode, the supply policy and who
+ * opened it.
  */
 export function openRun(
   node: LoadedNode,
   options: OpenOptions,
   invoke: (request: InvocationRequest, engine: Engine) => Promise<InvocationOutcome>,
   storeInput: (store: ContentStore) => void = () => {},
+  outside?: OutsideOpening,
 ): Engine {
   const identity = identify(node);
   const faults = new Faults(options.faults);
   const engine = createEngine(RunDirectory.create(options.runsDir, { hooks: faults }), identity, faults, options, invoke);
   for (const document of identity.documents.values()) engine.run.store.putJson(document);
   storeInput(engine.run.store);
-  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock: computeLock(identity, node.path, "serial"), definitions: identity.definitions });
+  const lock = computeLock(identity, node.path, outside ? "outside" : "serial");
+  const opened = outside ? { supply: outside.supply, by: engine.run.store.putJson(outside.actor).digest } : {};
+  engine.run.append({ kind: "run_started", at: now(), journal: JOURNAL_FORMAT, run: engine.run.id, lock, definitions: identity.definitions, ...opened });
   return engine;
 }
 

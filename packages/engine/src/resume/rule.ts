@@ -26,7 +26,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { IdentityLock } from "@pelagus/spec";
 import { digestHex } from "../digest.js";
 import type { Definitions } from "../identity/documents.js";
-import { changedDefinitions, type DefinitionKind } from "../identity/lock.js";
+import { changedDefinitions, type DefinitionChanges, type DefinitionKind } from "../identity/lock.js";
 import type { RunModel } from "../journal/model.js";
 import { programSources, storedJson } from "../read-run.js";
 
@@ -64,10 +64,7 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
     return refuse(`resume refused: the run's compared settings changed (recorded ${JSON.stringify(model.runStarted.lock.compared)}, now ${JSON.stringify(current.lock.compared)}); start a new run.`);
   }
   const diff = changedDefinitions(model.inForce, current.definitions);
-  if (diff.topology.length > 0) {
-    const lines = diff.topology.map((t) => `  ${t.kind} ${t.path} ${t.change}`);
-    return refuse(["resume refused: the team's shape changed (an instance or a hyperedge was added or removed):", ...lines, "Restore the recorded team to continue this run, or start a new run."].join("\n"));
-  }
+  if (diff.topology.length > 0) return refuse(shapeRefusal(diff.topology, model.runStarted.lock.compared.schedule));
   const changes = diff.changed.filter((c) => !(c.kind === "node" && Object.hasOwn(current.definitions.teams, c.path)));
   const named = namedPathsProblem(options.acceptChanged, changes, current.definitions);
   if (named) return refuse(`resume refused: ${named}`);
@@ -86,6 +83,20 @@ export function resumeDecision(model: RunModel, current: { lock: IdentityLock; d
   for (const label of diff.labels) decision.notes.push(`the label of ${label.path} changed (labels are in no digest): ${JSON.stringify(label.old)} -> ${JSON.stringify(label.new)}`);
   if (unresolved.length > 0) return refuse(citedRefusal(unresolved, model));
   return decision;
+}
+
+/**
+ * Why a run whose team gained or lost an instance or hyperedge cannot go on.
+ * A run driven from outside that only gained some says so in its own words:
+ * this version cannot add to an open run.
+ */
+function shapeRefusal(topology: DefinitionChanges["topology"], mode: IdentityLock["compared"]["schedule"]): string {
+  if (mode === "outside" && topology.every((t) => t.change === "added")) {
+    const added = topology.filter((t) => t.kind !== "team").map((t) => `${t.kind} ${t.path}`);
+    return `this version cannot add to an open run (added: ${added.join(", ")}); open a new run with the changed team, or remove the addition to continue this one`;
+  }
+  const lines = topology.map((t) => `  ${t.kind} ${t.path} ${t.change}`);
+  return ["resume refused: the team's shape changed (an instance or a hyperedge was added or removed):", ...lines, "Restore the recorded team to continue this run, or start a new run."].join("\n");
 }
 
 /** A named path must be a definition path of this team whose definition changed, at one kind only. */

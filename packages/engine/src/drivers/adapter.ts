@@ -47,12 +47,28 @@ export interface InvocationRequest {
   path: string;
   input: unknown;
   attempts: number;
-  /** Id of the firing whose delivery causes this invocation; null for the root. */
+  /** Id of the firing whose delivery causes this invocation; null for the root, and for an input supplied from outside. */
   firing: string | null;
   /** Digest of the invocation_started entry of the team attempt this belongs to; null for the root. */
   parent: string | null;
   /** For an invocation that continues after a resume: what is recorded of it. */
   prior?: PriorAttempts;
+  /** For a use asked for from outside: what each attempt's start records of the call. */
+  asked?: Asked;
+}
+
+/**
+ * What a caller from outside asked with, written on the entries of its use:
+ * who (the digest of its actor document), the reason it stated, its key and
+ * the digest of its call's identity, and for an invocation the fields it set
+ * on the delivery. A team run writes none of them.
+ */
+export interface Asked {
+  by: string;
+  stated_reason?: string;
+  key?: string;
+  call: string;
+  set?: Record<string, unknown>;
 }
 
 /**

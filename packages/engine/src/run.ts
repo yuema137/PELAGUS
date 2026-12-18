@@ -1,6 +1,6 @@
 /** Running a node manifest: load and check it, open the run, invoke the node once on the given input, and record how the run ended. */
 import type { RunRecord } from "@pelagus/spec";
-import { checkLaunchFiles, storeLaunchFiles } from "./content/references.js";
+import { checkLaunchFiles, launchFiles, storing } from "./content/references.js";
 import { canonicalJson, EncodingError } from "./digest.js";
 import type { Engine, InvocationOutcome } from "./drivers/adapter.js";
 import { now, type OpenOptions, openRun, stoppable } from "./engine.js";
@@ -40,7 +40,7 @@ export async function runTeam(manifestPath: string, given: unknown, options: Run
   checkInput(given, options.inputFiles);
   let input = given;
   const engine = openRun(node, options, invoke, (store) => {
-    if (options.inputFiles !== undefined) input = storeLaunchFiles(given, options.inputFiles, store);
+    if (options.inputFiles !== undefined) input = launchFiles(given, options.inputFiles, storing(store));
   });
   return driveToEnd(engine, options, () => invoke({ node, path: node.definition.id, input, attempts: 1, firing: null, parent: null }, engine));
 }

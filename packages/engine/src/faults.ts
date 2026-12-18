@@ -9,18 +9,22 @@
  * and `after-firing-commit` (around the n-th firing entry), `torn-entry` (line
  * n written only in part), `corrupt-entry` (line n written whole but damaged),
  * `after-object` (after the n-th object entered the store), `before-run-ended`
- * (the root's invocation ended, `run_ended` not yet written).
+ * (the root's invocation ended, `run_ended` not yet written),
+ * `before-open-run-ended` (a run driven from outside: `end` wrote the root's
+ * end, `run_ended` not yet written).
  *
  * Wait points are where the engine gives the event loop a turn, so a signal
  * that arrived meanwhile is handled: `take-up-locked` (a resume holds the
- * lock and has written nothing). A fault there makes the process wait, after
- * saying so on stderr, so a test can signal it at that point.
+ * lock and has written nothing) and `outside-locked` (a command on a run
+ * driven from outside holds the lock and has written nothing). A fault there
+ * makes the process wait, after saying so on stderr, so a test can signal it
+ * at that point.
  */
 import type { AppendHooks } from "./journal/writer.js";
 
-export type FaultPoint = "spawned" | "before-firing-commit" | "after-firing-commit" | "torn-entry" | "corrupt-entry" | "after-object" | "before-run-ended";
+export type FaultPoint = "spawned" | "before-firing-commit" | "after-firing-commit" | "torn-entry" | "corrupt-entry" | "after-object" | "before-run-ended" | "before-open-run-ended";
 
-export type WaitPoint = "take-up-locked";
+export type WaitPoint = "take-up-locked" | "outside-locked";
 
 export interface Fault {
   point: FaultPoint | WaitPoint;

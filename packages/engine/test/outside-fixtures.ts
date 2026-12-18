@@ -1,0 +1,67 @@
+/**
+ * Helpers for the tests of runs driven from outside, which run real
+ * programs: a run of the example opened by person Yue, the design's session
+ * step by step through the library (each step its own engine, with the
+ * differential check on), and the fault fixture making one use until it is
+ * killed. Every expected value in the tests is written by hand.
+ */
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { expect } from "vitest";
+import { endOutside, fireIn, invokeIn, openOutside } from "../src/index.js";
+import type { UseOptions } from "../src/outside/use.js";
+import { tempDir, waitFor } from "./fixtures.js";
+import { exampleTeam } from "./resume-fixtures.js";
+
+const fixture = join(import.meta.dirname, "fixtures/engine-with-faults.mjs");
+
+/** What person Yue states about herself. */
+export const YUE = { kind: "person", name: "Yue" };
+
+/** The options of every use in these tests: Yue asks, the differential check is on. */
+export const AS_YUE: UseOptions = { actor: YUE, differential: true };
+
+/** A new run of `team` (the example by default) opened by Yue; returns its directory. */
+export async function opened(team = exampleTeam, extra: { supplyToFed?: boolean } = {}): Promise<string> {
+  return (await openOutside(team, { runsDir: tempDir("pelagus-runs-"), ...AS_YUE, ...extra })).run;
+}
+
+/** The design's session, in order: each step one use. */
+export const SESSION = [
+  (run: string) => fireIn(run, "hand-out", { ...AS_YUE, input: { samples: 400, truth: 5.0 }, reason: "one study at three resolutions" }),
+  (run: string) => invokeIn(run, "sim-a", AS_YUE),
+  (run: string) => invokeIn(run, "sim-b", AS_YUE),
+  (run: string) => invokeIn(run, "sim-c", AS_YUE),
+  (run: string) => fireIn(run, "keep-most-precise", { ...AS_YUE, reason: "two of three succeeded; keep the most precise" }),
+  (run: string) => invokeIn(run, "summarize", AS_YUE),
+  (run: string) => fireIn(run, "hand-back", AS_YUE),
+  (run: string) => endOutside(run, { ...AS_YUE, reason: "summary delivered" }),
+];
+
+/** Makes the first `steps` steps of the session on `run`. */
+export async function sessionUpTo(run: string, steps: number): Promise<void> {
+  for (const step of SESSION.slice(0, steps)) await step(run);
+}
+
+export const journalOf = (run: string) => readFileSync(join(run, "journal.jsonl"));
+
+/** The fault fixture makes one use (`invoke`, `fire` or `end`) of `run` until the fault kills it. */
+export function killedUse(verb: "invoke" | "fire" | "end", run: string, target: string, faults: object[], options: object = {}): void {
+  const ended = spawnSync("node", [fixture, "outside", verb, run, target, JSON.stringify(faults), JSON.stringify({ actor: YUE, ...options })], { encoding: "utf8", cwd: resolve(run) });
+  expect([ended.signal, ended.stderr]).toEqual(["SIGKILL", ""]);
+}
+
+/**
+ * Starts the fault fixture making one use with a wait point named by `fault`;
+ * resolves once it says it is waiting there, with the child (to signal by its
+ * own pid) and its exit code to come.
+ */
+export async function waitingUse(verb: "invoke" | "fire" | "end", run: string, target: string, fault: object, options: object = {}): Promise<{ child: ChildProcess; exited: Promise<number | null> }> {
+  const child = spawn("node", [fixture, "outside", verb, run, target, JSON.stringify([fault]), JSON.stringify({ actor: YUE, ...options })], { stdio: ["ignore", "ignore", "pipe"] });
+  const exited = new Promise<number | null>((done) => child.once("exit", (code) => done(code)));
+  let said = "";
+  child.stderr!.on("data", (d) => (said += d));
+  await waitFor(() => said.startsWith("waiting at "), 25_000);
+  return { child, exited };
+}

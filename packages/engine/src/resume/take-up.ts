@@ -1,7 +1,8 @@
 /**
  * Taking up an existing run: everything a resume does before the run goes on,
- * so that a caller can then continue the root to its end (`resumeRun`), or
- * one day make single uses of a node on the open run.
+ * so that a caller can then continue the root to its end (`resumeRun`), or a
+ * command on a run driven from outside can make its use (`outside/use.ts`,
+ * through `takeUpHeld`, which starts with the lock held).
  *
  * Order (nothing is written before every refusal check has passed, and the
  * lock is let go on a refusal):
@@ -22,6 +23,7 @@
  * Then the view is rebuilt.
  */
 import { existsSync } from "node:fs";
+import type { Actor } from "@pelagus/spec";
 import { join, resolve } from "node:path";
 import { ingestLogs } from "../content/ingest.js";
 import { ContentStore } from "../content/store.js";
@@ -60,6 +62,8 @@ export interface TakeUpOptions extends Omit<OpenOptions, "runsDir"> {
   assumeStopped?: boolean;
   /** Replaces this host's /proc and the signal to a process group, for tests; both together, so a test never signals a real group it read from a made-up /proc. */
   host?: OrphanHost;
+  /** Who takes the run up, recorded on the control entry: a command on a run driven from outside (its actor document). */
+  by?: Actor;
 }
 
 /** A resume that was refused; nothing was written. */
@@ -92,8 +96,12 @@ export async function takeUpRun<T>(runDir: string, options: TakeUpOptions & Stop
   return holdRun(dir, take, { ...options, faults, point: "take-up-locked" }, (hold) => then(takeUpHeld(hold, validator, faults, options)));
 }
 
-/** Steps 3 to 7 for a run whose lock this process holds. A refusal writes nothing and lets go of the lock before it throws. */
-function takeUpHeld(hold: Hold, validator: SchemaValidator, faults: Faults, options: TakeUpOptions): TakenUp {
+/**
+ * Steps 3 to 7 for a run whose lock this process holds: the second entry
+ * point, for a command on a run driven from outside that must first recover
+ * the run. A refusal writes nothing and lets go of the lock before it throws.
+ */
+export function takeUpHeld(hold: Hold, validator: SchemaValidator, faults: Faults, options: TakeUpOptions): TakenUp {
   let checked: Checked;
   try {
     checked = check(hold.dir, validator, options);
@@ -150,7 +158,8 @@ function write(hold: Hold, validator: SchemaValidator, faults: Faults, checked: 
   engine.teams = frozenTeams(checked.model);
   if (repaired) engine.run.append({ kind: "journal_repaired", at: now(), ...repaired });
   const epoch = checked.model.epoch + 1;
-  engine.run.append({ kind: "control", at: now(), verb: "resume", epoch, ...recorded(decision), rerun_changed: Object.keys(decision.rerun).length > 0, assume_stopped: options.assumeStopped ?? false });
+  const by = options.by ? { by: engine.run.store.putJson(options.by).digest } : {};
+  engine.run.append({ kind: "control", at: now(), verb: "resume", epoch, ...recorded(decision), rerun_changed: Object.keys(decision.rerun).length > 0, assume_stopped: options.assumeStopped ?? false, ...by });
   engine.log(`resume: run ${engine.run.id}, epoch ${epoch}; ${summary(decision)}`);
   for (const note of decision.notes) engine.log(`note: ${note}`);
   let model = reread();

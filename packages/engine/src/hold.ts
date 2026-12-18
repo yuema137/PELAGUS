@@ -12,12 +12,14 @@ import type { Engine } from "./drivers/adapter.js";
 import { stoppable } from "./engine.js";
 import type { Faults, WaitPoint } from "./faults.js";
 import { type StopSources, type StopState, type StoppableRun, throwIfStopping, withStopSources } from "./interrupt.js";
-import { releaseLock } from "./journal/lock.js";
+import { type LockHolder, releaseLock, type TakenLock } from "./journal/lock.js";
 import { createProcessGroups, type ProcessGroups } from "./process.js";
 
 /** A run this process holds the lock of, for one command. */
 export interface Hold {
   dir: string;
+  /** The dead holder the lock was taken over from: a command or engine that died holding the run. */
+  previous?: LockHolder;
   /** Shared with the engine, which the command makes with them (`createEngine`). */
   stop: StopState;
   groups: ProcessGroups;
@@ -36,9 +38,9 @@ export interface HoldOptions extends StopSources {
  * nothing, when the lock cannot be taken), and runs `body` while holding
  * it, with the stop sources attached until `body` ends.
  */
-export async function holdRun<T>(dir: string, take: () => void, options: HoldOptions, body: (hold: Hold) => Promise<T>): Promise<T> {
-  take();
-  const hold: Hold = { dir, stop: { reason: undefined }, groups: createProcessGroups() };
+export async function holdRun<T>(dir: string, take: () => TakenLock, options: HoldOptions, body: (hold: Hold) => Promise<T>): Promise<T> {
+  const { previous } = take();
+  const hold: Hold = { dir, ...(previous ? { previous } : {}), stop: { reason: undefined }, groups: createProcessGroups() };
   return withStopSources(stoppableHold(hold), options, async () => {
     await options.faults.turn(options.point);
     throwIfStopping(hold.stop);

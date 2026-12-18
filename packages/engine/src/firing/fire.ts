@@ -7,7 +7,7 @@
  */
 import type { Admission, CombineResult, Delivery, FiringOutcome, HeadStatus, Item, ProgramRun } from "@pelagus/spec";
 import { digestOfJson } from "../digest.js";
-import type { Engine } from "../drivers/adapter.js";
+import type { Asked, Engine } from "../drivers/adapter.js";
 import { now } from "../engine.js";
 import { throwIfStopping } from "../interrupt.js";
 import { inlineOrStored, withValueField } from "../journal/values.js";
@@ -31,6 +31,8 @@ export interface FiringRequest {
   sourceOf(instance: string): Source;
   validator: SchemaValidator;
   engine: Engine;
+  /** For a firing asked for from outside: what its entry records of the call. */
+  asked?: Omit<Asked, "set">;
 }
 
 export interface FiringResult {
@@ -96,6 +98,7 @@ export async function fire(request: FiringRequest): Promise<FiringResult> {
     deliveries: conclusion.deliveries.map((delivery) => withValueField(delivery, store)),
     outcome: conclusion.outcome,
     ...(conclusion.reason ? { reason: conclusion.reason } : {}),
+    ...request.asked,
   });
   engine.faults.at("after-firing-commit");
   engine.log(`${conclusion.outcome.padEnd(9)} ${request.path}${conclusion.reason ? `: ${conclusion.reason}` : ""}`);

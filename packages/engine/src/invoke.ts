@@ -17,10 +17,11 @@ import { now } from "./engine.js";
 import { ENGINE_CLASSES, failures } from "./failures.js";
 import { throwIfStopping } from "./interrupt.js";
 import { type EndedAttempt, nextAttempt } from "./journal/attempts.js";
+import { holderLine } from "./journal/lock.js";
 import { inlineOrStored } from "./journal/values.js";
 import type { LoadedNode } from "./model.js";
 
-interface Decision {
+export interface Decision {
   state: InvocationState;
   output?: unknown;
   failure?: Failure;
@@ -69,6 +70,8 @@ async function attemptsAfter(request: InvocationRequest, history: EndedAttempt[]
 
 async function runAttempt(request: InvocationRequest, attempt: number, references: FoundReference[], engine: Engine): Promise<InvocationOutcome> {
   const work = engine.run.workDir(request.path, attempt);
+  // Which process runs the attempt, beside the process group its program will record: a later command can tell whether it is still at work.
+  writeFileSync(join(work, "holder"), holderLine());
   const started = begin(request, attempt, work, engine);
   writeProtocolFiles(work, request, attempt, materializeInputs(references, work, engine.run.store), engine);
   engine.log(`run   ${request.path} (${request.node.definition.id}, attempt ${attempt})`);
@@ -85,7 +88,7 @@ async function driveAttempt(request: InvocationRequest, at: Pick<Attempt, "attem
   engine.running.delete(started);
   const ingested = ingestAttempt(work, engine.run.store);
   const resolve = (output: unknown) => resolveOutputReferences(output, ingested, engine.run.store);
-  const outcome = end(request, attempt, started, withIngest(decide(report, request.node, resolve), ingested, report.evidence), report.evidence, ingested, engine);
+  const outcome = endAttempt(request.path, attempt, started, withIngest(decide(report, request.node, resolve), ingested, report.evidence), report.evidence, ingested, engine);
   return report.cause && outcome.state === "failed" ? { ...outcome, cause: report.cause } : outcome;
 }
 
@@ -108,6 +111,7 @@ function begin(request: InvocationRequest, attempt: number, work: string | null,
     idempotency_key: idempotencyKey(request.firing, request.path, node),
     work: work === null ? null : engine.run.relative(work),
     ...inlineOrStored("input", request.input, engine.run.store),
+    ...request.asked,
   }).digest;
 }
 
@@ -129,7 +133,7 @@ function writeProtocolFiles(work: string, request: InvocationRequest, attempt: n
 /** An attempt refused before anything ran (an input the node cannot take, or content that changed): one started and one ended entry. */
 function refuse(request: InvocationRequest, attempt: number, failure: Failure, engine: Engine): InvocationOutcome {
   const started = begin(request, attempt, null, engine);
-  return end(request, attempt, started, { state: "refused", failure }, { notes: [] }, { files: null, logs: { stdout: null, stderr: null } }, engine);
+  return endAttempt(request.path, attempt, started, { state: "refused", failure }, { notes: [] }, { files: null, logs: { stdout: null, stderr: null } }, engine);
 }
 
 /** A `files/` directory that could not be stored makes a successful attempt's output invalid; a failure keeps its own cause. */
@@ -186,12 +190,12 @@ function ownMessage(result: unknown): string {
   return typeof message === "string" ? `; the node's message: ${message}` : "";
 }
 
-/** Commits `invocation_ended` and returns the outcome it records. */
-function end(request: InvocationRequest, attempt: number, started: string, decision: Decision, evidence: Evidence, ingested: Ingested, engine: Engine): InvocationOutcome {
+/** Commits the `invocation_ended` of attempt `attempt` at `path` (also how a run driven from outside ends its root) and returns the outcome it records. */
+export function endAttempt(path: string, attempt: number, started: string, decision: Decision, evidence: Evidence, ingested: Pick<Ingested, "files" | "logs">, engine: Engine): InvocationOutcome {
   const record = engine.run.append({
     kind: "invocation_ended",
     at: now(),
-    path: request.path,
+    path,
     attempt,
     started,
     state: decision.state,
@@ -202,6 +206,6 @@ function end(request: InvocationRequest, attempt: number, started: string, decis
     logs: ingested.logs,
   }).digest;
   const status = decision.state === "succeeded" ? "ok   " : decision.state === "refused" ? "REF  " : "FAIL ";
-  engine.log(`${status} ${request.path}${decision.failure ? `: ${decision.failure.class}: ${decision.failure.message}` : ""}`);
+  engine.log(`${status} ${path}${decision.failure ? `: ${decision.failure.class}: ${decision.failure.message}` : ""}`);
   return { ...decision, record };
 }

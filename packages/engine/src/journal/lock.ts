@@ -6,17 +6,18 @@
  * removed when the engine process lets go of the run. A lock written before
  * the host was recorded (`<pid> <start time>`) is read as this host's.
  *
- * A resume takes the lock over when its holder is dead (no process with that
- * pid and start time). It does so under `lock.takeover/`, a directory made
- * atomically, holding the taker's own `holder` line (written under another
- * name and renamed into place, so it is never seen half written): of two
- * resumes, the one that makes the directory proceeds. A takeover directory
- * left by a taker that died (its holder is dead, or it has no readable holder
- * and is older than 30 s) is moved aside and removed, and the takeover tried
- * once more. A holder on
- * another host, or any holder on a host without `/proc`, cannot be checked:
- * the lock is then taken over only when the operator says the holder has
- * stopped (`assumeStopped`).
+ * A resume, or a command on a run driven from outside, takes the lock over
+ * when its holder is dead (no process with that pid and start time). It does
+ * so under `lock.takeover/`, a directory made atomically, holding the
+ * taker's own `holder` line (written under another name and renamed into
+ * place, so it is never seen half written): of two takers, the one that
+ * makes the directory proceeds. A takeover directory left by a taker that
+ * died (its holder is dead, or it has no readable holder and is older than
+ * 30 s) is moved aside and removed, and the takeover tried once more. A
+ * holder on another host, or any holder on a host without `/proc`, cannot be
+ * checked: the lock is then taken over only when the operator says the
+ * holder has stopped (`assumeStopped`). A live holder, or another taker at
+ * work, makes the run busy: trying again later may succeed.
  */
 import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -30,9 +31,15 @@ export interface LockHolder {
   host: string;
 }
 
-/** A lock that cannot be taken, and why. */
+/** A lock that cannot be taken, and why. `busy`: another process is at work on the run now, so trying again later may succeed. */
 export class LockError extends Error {
   override name = "LockError";
+  constructor(
+    message: string,
+    readonly busy: boolean,
+  ) {
+    super(message);
+  }
 }
 
 /** A takeover directory with no holder younger than this is another resume at work. */
@@ -46,7 +53,7 @@ export function takeLock(runDir: string, proc: ProcFs = PROC): LockHolder {
     fd = openSync(lockFile(runDir), "wx");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    throw new LockError(`the run ${runDir} is locked by ${describe(readLock(runDir))}; one engine drives a run at a time`);
+    throw new LockError(`the run ${runDir} is locked by ${describe(readLock(runDir))}; one engine drives a run at a time`, true);
   }
   try {
     writeSync(fd, line(holder));
@@ -60,42 +67,51 @@ export interface TakeOverOptions {
   /** The operator says no process of the run is running any more: a holder that cannot be checked is taken over. */
   assumeStopped: boolean;
   proc?: ProcFs;
+  /** Who takes the lock over, as the refusals name it and what to do again: a resume (the default), or a command on a run driven from outside. */
+  taker?: "resume" | "command";
+}
+
+/** The lock as taken: this process's holder line, and the dead holder it was taken over from, if there was one. */
+export interface TakenLock {
+  holder: LockHolder;
+  previous?: LockHolder;
 }
 
 /**
- * Takes the run's lock for a resume: as a new lock when there is none, or
- * over a holder that is dead. Refused while the holder is alive, while
- * another resume is taking over, and (unless `assumeStopped`) when the
- * holder cannot be checked.
+ * Takes the run's lock: as a new lock when there is none, or over a holder
+ * that is dead. Refused while the holder is alive, while another taker is
+ * taking over (both `busy`), and (unless `assumeStopped`) when the holder
+ * cannot be checked.
  */
-export function takeOverLock(runDir: string, options: TakeOverOptions): LockHolder {
+export function takeOverLock(runDir: string, options: TakeOverOptions): TakenLock {
   const proc = options.proc ?? PROC;
+  const taker = options.taker ?? "resume";
   const holder = readLock(runDir);
-  if (!holder) return takeLock(runDir, proc);
-  const why = heldBecause(holder, proc, options.assumeStopped);
-  if (why) throw new LockError(`the run ${runDir} is locked by ${describe(holder)}: ${why}`);
+  if (!holder) return { holder: takeLock(runDir, proc) };
+  const why = heldBecause(holder, proc, options.assumeStopped, taker === "resume" ? "resume" : "run the command again");
+  if (why) throw new LockError(`the run ${runDir} is locked by ${describe(holder)}: ${why.reason}`, why.busy);
   if (!claimTakeover(runDir, proc)) {
-    clearStaleTakeover(runDir, proc);
-    if (!claimTakeover(runDir, proc)) throw new LockError(`another resume is taking over the run ${runDir}; try again`);
+    clearStaleTakeover(runDir, proc, taker);
+    if (!claimTakeover(runDir, proc)) throw new LockError(`another ${taker} is taking over the run ${runDir}; try again`, true);
   }
   try {
     const now = readLock(runDir);
-    if (!now || line(now) !== line(holder)) throw new LockError(`the lock of the run ${runDir} changed while it was being taken over; try again`);
+    if (!now || line(now) !== line(holder)) throw new LockError(`the lock of the run ${runDir} changed while it was being taken over; try again`, true);
     const mine = me(proc);
     const temporary = join(runDir, `lock.tmp-${process.pid}`);
     writeFileSync(temporary, line(mine));
     renameSync(temporary, lockFile(runDir));
-    return mine;
+    return { holder: mine, previous: holder };
   } finally {
     rmSync(takeoverDir(runDir), { recursive: true, force: true });
   }
 }
 
-/** Why a holder must be taken as still driving the run; undefined when it is dead. */
-function heldBecause(holder: LockHolder, proc: ProcFs, assumeStopped: boolean): string | undefined {
-  if (holder.host !== hostname()) return assumeStopped ? undefined : `a process on another host, which this host cannot check; if it has stopped, resume with --assume-stopped`;
-  if (proc.pids() === undefined) return assumeStopped ? undefined : "this host has no /proc to tell whether it still runs; stop it, then resume with --assume-stopped";
-  return isAlive(holder, proc) ? "it is still running; one engine drives a run at a time" : undefined;
+/** Why a holder must be taken as still driving the run, and whether that is a process at work (busy); undefined when it is dead. */
+function heldBecause(holder: LockHolder, proc: ProcFs, assumeStopped: boolean, again: string): { reason: string; busy: boolean } | undefined {
+  if (holder.host !== hostname()) return assumeStopped ? undefined : { reason: `a process on another host, which this host cannot check; if it has stopped, ${again} with --assume-stopped`, busy: false };
+  if (proc.pids() === undefined) return assumeStopped ? undefined : { reason: `this host has no /proc to tell whether it still runs; stop it, then ${again} with --assume-stopped`, busy: false };
+  return isAlive(holder, proc) ? { reason: "it is still running; one engine drives a run at a time", busy: true } : undefined;
 }
 
 /** Makes the takeover directory with this process as its holder; false when it exists. */
@@ -114,17 +130,17 @@ function claimTakeover(runDir: string, proc: ProcFs): boolean {
 
 /**
  * Moves aside and removes a takeover directory whose taker died; refuses while
- * another resume may be at work in it. A directory that is gone meanwhile
+ * another taker may be at work in it. A directory that is gone meanwhile
  * belonged to a takeover that finished: there is nothing to clear.
  */
-function clearStaleTakeover(runDir: string, proc: ProcFs): void {
+function clearStaleTakeover(runDir: string, proc: ProcFs, taker: "resume" | "command"): void {
   const dir = takeoverDir(runDir);
   const age = statSync(dir, { throwIfNoEntry: false });
   if (!age) return;
   const text = readIfThere(join(dir, "holder"));
-  const taker = text === undefined ? undefined : readableHolder(text);
-  const stale = taker ? taker.host === hostname() && !isAlive(taker, proc) : Date.now() - age.mtimeMs > TAKEOVER_STALE_MS;
-  if (!stale) throw new LockError(`another resume is taking over the run ${runDir}; try again`);
+  const other = text === undefined ? undefined : readableHolder(text);
+  const stale = other ? other.host === hostname() && !isAlive(other, proc) : Date.now() - age.mtimeMs > TAKEOVER_STALE_MS;
+  if (!stale) throw new LockError(`another ${taker} is taking over the run ${runDir}; try again`, true);
   const aside = `${dir}.stale-${randomBytes(4).toString("hex")}`;
   try {
     renameSync(dir, aside);
@@ -138,8 +154,18 @@ function clearStaleTakeover(runDir: string, proc: ProcFs): void {
 
 /** Lets go of the run: removes the lock when this process holds it. */
 export function releaseLock(runDir: string): void {
+  if (ownsLock(runDir)) rmSync(lockFile(runDir));
+}
+
+/** Whether this process holds the run's lock. */
+export function ownsLock(runDir: string): boolean {
   const holder = readLock(runDir);
-  if (holder?.pid === process.pid && holder.host === hostname()) rmSync(lockFile(runDir));
+  return holder?.pid === process.pid && holder.host === hostname();
+}
+
+/** This process as a lock holder line: what an attempt's work directory records of the command that runs it (`holder`). */
+export function holderLine(proc: ProcFs = PROC): string {
+  return line(me(proc));
 }
 
 /**
