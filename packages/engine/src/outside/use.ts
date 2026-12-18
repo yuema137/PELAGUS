@@ -87,6 +87,12 @@ export interface HeldRun {
   before: number;
   /** The journal line of the control entry when this command recovered the run first. */
   recovered?: number;
+  /**
+   * How the run ended, when it has: the use may only be answered from the
+   * journal (a keyed call made before, an end with the same arguments);
+   * anything that would write is refused (`endedRefusal`).
+   */
+  ended?: "succeeded" | "failed";
   /** The engine; the first call stores what the use needs and makes the root's state live. Call it once every refusal check has passed. */
   engine(): Engine;
   /** The open root's live state (the engine's). */
@@ -147,7 +153,7 @@ function prepare(hold: Hold, ctx: Context): HeldRun {
   if (never) throw new UseRefused(`${never}; open a run with pelagus open`);
   const model = interpret(read, new ContentStore(hold.dir), true);
   if (model.runStarted.lock.compared.schedule !== "outside") throw new UseRefused(`the run ${hold.dir} is driven by a scheduler of ours (it was started with pelagus run); continue it with pelagus resume`);
-  if (model.state === "succeeded" || model.state === "failed") throw new UseRefused(`the run has ended (${model.state}); open a new run to go on`);
+  if (model.state === "succeeded" || model.state === "failed") return { ...held(hold, ctx, model, loadTeam(model), read.lines.length), ended: model.state };
   const root = openRoot(model);
   if (root.ended) closeRun(hold, ctx, model, root.ended.entry.state === "succeeded" ? "succeeded" : "failed");
   const node = loadTeam(model);
@@ -158,6 +164,11 @@ function prepare(hold: Hold, ctx: Context): HeldRun {
     return { ...held(hold, ctx, taken.model, taken.node, read.lines.length), ...(control ? { recovered: control.line } : {}) };
   }
   return held(hold, ctx, model, node, read.lines.length);
+}
+
+/** Why nothing more can be done in a run that ended. */
+export function endedRefusal(state: "succeeded" | "failed"): UseRefused {
+  return new UseRefused(`the run has ended (${state}); open a new run to go on`);
 }
 
 /** The open root's attempt: the root path's one attempt, which `pelagus open` wrote. */
@@ -195,6 +206,7 @@ function held(hold: Hold, ctx: Context, model: RunModel, node: LoadedNode, befor
   const root = model.teams.get(openRoot(model).started.digest)!;
   let live: { engine: Engine; by: string } | undefined;
   const engine = (): Engine => {
+    if (model.state === "succeeded" || model.state === "failed") throw endedRefusal(model.state);
     if (live) return live.engine;
     const made = hold.engine ?? makeEngine(hold, ctx, model, node);
     hold.engine = made;

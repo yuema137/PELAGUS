@@ -111,6 +111,31 @@ describe("the example's orchestrators", () => {
     expect((await verifyRun(run)).findings).toEqual([]);
   });
 
+  it("orchestrate.py run again over a run it ended: every use and the end answered from the journal, nothing written", async () => {
+    const example = exampleCopy();
+    const env = orchestratorEnv();
+    const first = orchestrate(example.dir, ["python3", "orchestrate.py"], env);
+    const before = readFileSync(join(first.run, "journal.jsonl"));
+    const again = orchestrate(example.dir, ["python3", "orchestrate.py", first.run], env);
+    expect([first.status, again.status, again.out, again.err.split("\n").slice(1)]).toEqual([0, 0, `${SUMMARY.text}\n`, ["sim-a: succeeded", "sim-b: failed", "sim-c: succeeded", ""]]);
+    expect(readFileSync(join(first.run, "journal.jsonl")).equals(before)).toBe(true);
+  });
+
+  it("orchestrate.py killed after its end was written, run again: answered from the journal, nothing written", async () => {
+    const example = exampleCopy();
+    // The engine as the script's command, killing the script (its parent, by exact pid) once `end` has been done: the script never gets the answer.
+    const wrapper = join(tempDir("pelagus-wrapper-"), "pelagus");
+    writeFileSync(wrapper, `#!/bin/sh\nnode ${cli} "$@"\ncode=$?\nif [ "$1" = end ]; then kill -KILL $PPID; fi\nexit $code\n`, { mode: 0o755 });
+    const killed = spawnSync("python3", ["orchestrate.py"], { cwd: example.dir, env: orchestratorEnv({ PELAGUS_COMMAND: wrapper }), encoding: "utf8" });
+    const run = /^run: (.*)$/m.exec(killed.stderr)![1]!;
+    const before = readFileSync(join(run, "journal.jsonl"));
+    expect([killed.signal, readRun(run).model.read.lines.at(-1)!.entry.kind]).toEqual(["SIGKILL", "run_ended"]);
+    const again = orchestrate(example.dir, ["python3", "orchestrate.py", run], orchestratorEnv());
+    expect([again.status, again.out]).toEqual([0, `${SUMMARY.text}\n`]);
+    expect(readFileSync(join(run, "journal.jsonl")).equals(before)).toBe(true);
+    expect(spawnSync("node", [cli, "end", run, "--reason", "summary delivered"], { encoding: "utf8" }).stdout.split("\n")[0]).toBe(`run ${run.split("/").pop()}: succeeded (it had ended so already: answered from the journal)`);
+  });
+
   it("states nobody when the client runs under python3 -c, and status and pages say so in sentences", () => {
     const example = exampleCopy();
     const code = [

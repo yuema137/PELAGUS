@@ -263,7 +263,10 @@ program, program: { path, digest } }` or `{ kind: unknown }`, each with
 A key names one use: a later command with the same key and the same call is
 answered from the journal (`reused: true`, nothing written; one whose use is
 not over continues it); the same key with another call is refused, naming the
-journal line and the argument that differs.
+journal line and the argument that differs. After the run ended, a keyed
+call made before is still answered from the journal, and `end` with the same
+`--failed` message (or, without one, on a run not ended in a caller's words)
+is answered as done (`reused: true`); nothing else is accepted.
 
 `verify` checks, beyond a team run's checks: each item against the entry it
 cites; each invocation's input against the delivery it took up and its

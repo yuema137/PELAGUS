@@ -60,10 +60,14 @@ describe("the design's session, one use per command", () => {
     expect((await verifyRun(copy)).findings).toEqual([`journal.jsonl line 1 /by: object ${by} is missing from the store`]);
   });
 
-  it("refuses any use once ended, and a second end", async () => {
+  it("answers the same end again from the journal, and refuses any other use once ended", async () => {
     const before = journalOf(session);
-    expect(await refusal(endOutside(session, AS_ADA))).toBe("UseRefused: the run has ended (succeeded); open a new run to go on");
-    expect(await refusal(invokeIn(session, "sim-a", AS_ADA))).toBe("UseRefused: the run has ended (succeeded); open a new run to go on");
+    const again = await endOutside(session, { ...AS_ADA, reason: "said again" });
+    expect([again.reused, again.entries, again.state]).toEqual([true, [], "succeeded"]);
+    const ended = "UseRefused: the run has ended (succeeded); open a new run to go on";
+    expect(await refusal(endOutside(session, { ...AS_ADA, failed: "stop here" }))).toBe(ended);
+    expect(await refusal(invokeIn(session, "sim-a", AS_ADA))).toBe(ended);
+    expect(await refusal(fireIn(session, "hand-out", { ...AS_ADA, input: { samples: 400, truth: 5.0 } }))).toBe(ended);
     expect(journalOf(session).equals(before)).toBe(true);
   });
 });

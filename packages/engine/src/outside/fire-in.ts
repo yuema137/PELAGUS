@@ -24,7 +24,7 @@ import { sourceFrom } from "../schedule/states.js";
 import { callAnswer, type Subject } from "./answer.js";
 import { CALL_FORMAT, type CallIdentity, keyed, sameCallOrRefuse, suppliedDigest } from "./call.js";
 import { storedSupplied, suppliedValue } from "./supplied.js";
-import { type HeldRun, isOver, type UseOptions, useRun } from "./use.js";
+import { endedRefusal, type HeldRun, isOver, type UseOptions, useRun } from "./use.js";
 
 export interface FireInOptions extends UseOptions {
   /** The team's input, for a hyperedge from it. */
@@ -64,6 +64,7 @@ async function use(held: HeldRun, id: string, options: FireInOptions): Promise<S
     sameCallOrRefuse(options.key!, recorded, identity);
     return { firing: recorded.line.entry.path, reused: true };
   }
+  if (held.ended) throw endedRefusal(held.ended);
   const engine = held.engine();
   const input = options.input === undefined ? undefined : storedSupplied(options.input, options.files, engine.run.store);
   const sources = new Map<string, Source>([...chosen.sources, ...(input === undefined ? [] : [[BOUNDARY.input, inputSource(held, input)] as const])]);

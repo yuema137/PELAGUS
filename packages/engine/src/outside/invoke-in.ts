@@ -22,7 +22,7 @@ import { callAnswer, type Subject } from "./answer.js";
 import { CALL_FORMAT, type CallIdentity, differingArgument, keyed, sameCallOrRefuse, suppliedDigest } from "./call.js";
 import { storedSupplied, suppliedValue } from "./supplied.js";
 import { fedBy, takesSupplied } from "./supply.js";
-import { type HeldRun, isOver, type UseOptions, useRun } from "./use.js";
+import { endedRefusal, type HeldRun, isOver, type UseOptions, useRun } from "./use.js";
 
 export interface InvokeInOptions extends UseOptions {
   /** A delivery to take up, by its firing's id or journal line (default: the one waiting). */
@@ -61,6 +61,7 @@ async function use(held: HeldRun, instance: string, options: InvokeInOptions): P
   const call = callOf(held, instance, options);
   const again = sameUse(held, instance, call.identity, options.key);
   if (again?.over) return { invocation: again.path, reused: true };
+  if (held.ended) throw endedRefusal(held.ended);
   if (again) return continued(held, call, again.path, options);
   const { input, firing } = inputOf(held, instance, call);
   const engine = held.engine();

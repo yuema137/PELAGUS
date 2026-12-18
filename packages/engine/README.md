@@ -415,8 +415,11 @@ checked, and the pages say so.
 
 **Keys, and running a script again.** `--key <name>` names a use: the same
 key with the same call is answered from the journal (nothing runs again), the
-same key with another call is refused. A script that gives every use a key
-can be killed at any point and run again over the same run directory.
+same key with another call is refused. This holds after `end` too: a keyed
+call made before is answered, and `end` with the same `--failed` (or none)
+is answered as done; any other use of an ended run is refused. So a script
+that gives every use a key can be killed at any point, even after its end,
+and run again over the same run directory.
 
 **One command at a time.** A writing command holds the run from its first
 check to its last entry, including while a node runs, so a long node holds

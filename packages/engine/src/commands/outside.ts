@@ -159,7 +159,8 @@ function callLines(answer: CallResult): string[] {
   const recovered = recoveredAt(answer);
   const before = recovered ? [recoveredLine(recovered)] : [];
   if (answer.verb === "open") return [`opened ${answer.run} over ${teamWords(answer.run)}`, `page: ${answer.page}`];
-  if (answer.verb === "end") return [...before, `run ${basename(answer.run)}: ${answer.state}`, `page: ${answer.page}`];
+  const ended = answer.reused ? " (it had ended so already: answered from the journal)" : "";
+  if (answer.verb === "end") return [...before, `run ${basename(answer.run)}: ${answer.state}${ended}`, `page: ${answer.page}`];
   if (answer.invocation) return [...before, `${attemptLine(answer.invocation.path, { state: answer.invocation.state, ...(answer.invocation.failure ? { failure: answer.invocation.failure } : {}) })}${reused}`];
   const f = answer.firing!;
   const to = f.outcome === "delivered" ? `: to ${f.deliveries.filter((d) => d.status === "delivered").map((d) => d.head).join(", ")}` : "";
