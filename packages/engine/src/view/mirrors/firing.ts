@@ -28,7 +28,7 @@ export function firingPage(ctx: PageContext, firing: Line<FiringEntry>): string 
     itemsTable(firing.entry, definition),
     received(firing.entry, ctx),
     delivered(ctx, firing),
-    definition ? `**Rule.**\n\n${table(["Stage", "Setting", "What the setting means"], ruleRows(definition).map((r) => r.map(cell)))}` : undefined,
+    definition ? `**Rule.**\n\n${table(["Stage", "Setting", "What it does"], ruleRows(definition).map((r) => r.map(cell)))}` : undefined,
     paragraph(`**State.** ${outcomeWords(firing.entry.outcome)}${excluded ? "; it no longer counts" : ""}. Recorded at ${time(firing.entry.at)}.`),
     others(ctx, firing),
     nextActions(next(ctx, firing, excluded !== undefined)),

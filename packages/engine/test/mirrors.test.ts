@@ -4,7 +4,7 @@
  * journals whose inputs these tests write. Commands name the run `<run>`,
  * as the texts in the design do.
  */
-import { CanonicalCombine, CanonicalDistribute, CanonicalSelect, Combine, Distribute, Select } from "@pelagus/spec";
+import { CanonicalCombine, CanonicalDistribute, CanonicalSelect } from "@pelagus/spec";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { releaseLock, takeLock } from "../src/journal/lock.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { firingPage, pageContext, renderPages } from "../src/view/mirrors/index.js";
 import { stepsSentence } from "../src/view/mirrors/steps.js";
-import { COMBINE, described, DISTRIBUTE, SELECT } from "../src/view/mirrors/firing-sentences.js";
+import { COMBINE, DISTRIBUTE, ruleRows, SELECT } from "../src/view/mirrors/firing-sentences.js";
 import type { CanonicalHyperedge } from "@pelagus/spec";
 import type { Unplaced } from "../src/journal/writer.js";
 import { removeTempDirs } from "./fixtures.js";
@@ -30,32 +30,36 @@ const firingAt = (dir: string, line: number) => {
 };
 const lines = (...text: string[]) => `${text.join("\n")}\n`;
 
-const RULE_HEADER = ["**Rule.**", "", "| Stage | Setting | What the setting means |", "| --- | --- | --- |"];
-const ADMIT_ANY = "| admit | `require: any` | all, any, or a minimum number of present tails |";
-const RANK = (order: "min" | "max") =>
-  `| combine | \`rank: uncertainty\`, \`order: ${order}\` | One unit per item, ordered by a numeric field; ties keep declared order. min: lowest first. max: highest first. |`;
-const TOP_1 = "| select | `top-k`, `k: 1` | The first k units of a ranking. |";
-const SINGLE = "| distribute | `single` | The one unit to the one head. |";
-const PASS = "| combine | `pass` | One unit per admissible item, in declared order. |";
-const ALL = "| select | `all` | Every unit. |";
+const RULE_HEADER = ["**Rule.**", "", "| Stage | Setting | What it does |", "| --- | --- | --- |"];
+const ADMIT_ANY = "| admit | `require: any` | goes ahead when at least one source succeeded |";
+const RANK = (order: "min" | "max") => `| combine | \`rank: uncertainty\`, \`order: ${order}\` | orders the accepted results by uncertainty, ${order === "min" ? "smaller" : "larger"} first |`;
+const TOP_1 = "| select | `top-k`, `k: 1` | keeps the first 1 of that order |";
+const SINGLE = "| distribute | `single` | hands the one result to the one receiver |";
+const PASS = "| combine | `pass` | passes each accepted result on as it is |";
+const ALL = "| select | `all` | keeps every result |";
+const ADMIT_ALL = "| admit | `require: all` | goes ahead when every source succeeded |";
 const FROM_SIMS = "`best-of-three/keep-most-precise`, a hand-off from sim-a, sim-b, sim-c to summarize.";
 const SIM_B_ABSENT = "| sim-b | failed: its output did not match its schema | absent: its source failed | not ranked | not chosen |";
 
 describe("the firing sentence table", () => {
-  const kinds = (union: unknown) => (union as { anyOf: { properties: { kind: { const: string } } }[] }).anyOf.map((m) => m.properties.kind.const);
+  const kinds = (union: unknown) => (union as { anyOf: { properties: { kind: { const: string } } }[] }).anyOf.map((m) => m.properties.kind.const).sort();
 
-  it("has a setting for every canonical kind, and the spec describes each", () => {
-    for (const [canonical, table, authored] of [
-      [CanonicalCombine, COMBINE, Combine],
-      [CanonicalSelect, SELECT, Select],
-      [CanonicalDistribute, DISTRIBUTE, Distribute],
-    ] as const) {
-      for (const kind of kinds(canonical)) {
-        expect(Object.keys(table), kind).toContain(kind);
-        expect(described(authored, kind), kind).not.toBe("");
-      }
-      expect(Object.keys(table).sort()).toEqual(kinds(canonical).sort());
-    }
+  it("has an entry for every canonical kind", () => {
+    expect(Object.keys(COMBINE).sort()).toEqual(kinds(CanonicalCombine));
+    expect(Object.keys(SELECT).sort()).toEqual(kinds(CanonicalSelect));
+    expect(Object.keys(DISTRIBUTE).sort()).toEqual(kinds(CanonicalDistribute));
+  });
+
+  it("says what each setting does, in plain words", () => {
+    const rule = (stages: Parameters<typeof edge>[3]) => ruleRows(edge("h", ["a", "b"], ["c", "d"], stages)).map((r) => `${r[0]}: ${r[2]}`);
+    expect(rule({ require: 2, combine: { kind: "collect" }, select: { kind: "first" }, distribute: { kind: "per-item", on_short: "skip" } })).toEqual([
+      "admit: goes ahead when at least 2 sources succeeded",
+      "combine: gathers every accepted result into one list",
+      "select: keeps the first result",
+      "distribute: hands each result to its own receiver; a receiver left without one is not run",
+    ]);
+    const program = { kind: "program" as const, command: ["python3", "x.py"], sources: [], wall_seconds: 60 };
+    expect(rule({ select: program, distribute: program }).slice(2)).toEqual(["select: a program of the team's own chooses which results to keep", "distribute: a program of the team's own decides what each receiver gets"]);
   });
 });
 
@@ -117,10 +121,10 @@ describe("the firing page", () => {
         "**Delivered.** sim-a, sim-b and sim-c each received their input.",
         "",
         ...RULE_HEADER,
-        "| admit | `require: all` | all, any, or a minimum number of present tails |",
+        ADMIT_ALL,
         PASS,
         ALL,
-        '| distribute | `replicate`, `with` sim-a: `{"resolution":2,"seed":1}`, sim-b: `{"inject_fault":true,"resolution":0.5,"seed":2}`, sim-c: `{"resolution":1,"seed":3}` | The one unit to every head. |',
+        '| distribute | `replicate`, `with` sim-a: `{"resolution":2,"seed":1}`, sim-b: `{"inject_fault":true,"resolution":0.5,"seed":2}`, sim-c: `{"resolution":1,"seed":3}` | hands the same result to every receiver, adding each receiver\'s own settings |',
         "",
         "**State.** handed on. Recorded at 2026-12-17 00:22:35.282 UTC.",
         "",
@@ -145,7 +149,7 @@ describe("the firing page", () => {
         "**Delivered.** It reached the team's output.",
         "",
         ...RULE_HEADER,
-        "| admit | `require: all`, `accepts: heads` | all, any, or a minimum number of present tails |",
+        "| admit | `require: all`, `accepts: heads` | goes ahead when every source succeeded; checks each result against what the receivers accept |",
         PASS,
         ALL,
         SINGLE,
@@ -176,8 +180,8 @@ describe("the firing page", () => {
         "**Delivered.** c was not run: a failed earlier.",
         "",
         ...RULE_HEADER,
-        "| admit | `require: all` | all, any, or a minimum number of present tails |",
-        "| combine | `map`: left ← a, right ← b | One unit assembled field by field from named tails. |",
+        ADMIT_ALL,
+        "| combine | `map`: left ← a, right ← b | builds one result, each field taken from the named source |",
         ALL,
         SINGLE,
         "",
@@ -311,7 +315,7 @@ describe("the firing page beyond the example", () => {
         "**Delivered.** b was not run: nothing was handed on.",
         "",
         ...RULE_HEADER,
-        "| admit | `require: all` | all, any, or a minimum number of present tails |",
+        ADMIT_ALL,
         PASS,
         ALL,
         SINGLE,
@@ -339,8 +343,8 @@ describe("the firing page beyond the example", () => {
         "**Delivered.** b was not run: the hand-off failed.",
         "",
         ...RULE_HEADER,
-        "| admit | `require: all` | all, any, or a minimum number of present tails |",
-        "| combine | `program`: `python3 combine.py` | A program that computes the stage; it reads PELAGUS_INPUT and writes PELAGUS_OUTPUT. |",
+        ADMIT_ALL,
+        "| combine | `program`: `python3 combine.py` | a program of the team's own makes the results from the accepted ones |",
         ALL,
         SINGLE,
         "",
@@ -370,8 +374,8 @@ describe("the firing page beyond the example", () => {
         ...head,
         "",
         ...RULE_HEADER,
-        "| admit | `require: all` | all, any, or a minimum number of present tails |",
-        "| combine | `map`: left ← a, right ← b.v | One unit assembled field by field from named tails. |",
+        ADMIT_ALL,
+        "| combine | `map`: left ← a, right ← b.v | builds one result, each field taken from the named source |",
         ALL,
         SINGLE,
         "",
