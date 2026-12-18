@@ -68,7 +68,7 @@ export function byTeamPath(model: RunModel): Record<string, unknown> {
   return Object.fromEntries(
     [...model.teams.values()].map((team) => [
       team.members,
-      { fired: [...team.firings.keys()].sort(), instances: Object.fromEntries([...team.instances].map(([id, o]) => [id, [o.state, o.output]]).sort()), output: team.output },
+      { fired: [...team.firings.keys()].sort(), instances: Object.fromEntries([...team.instances].map(([id, o]) => [id, [o.state, o.output]]).sort()), output: team.output && { value: team.output.value } },
     ]),
   );
 }

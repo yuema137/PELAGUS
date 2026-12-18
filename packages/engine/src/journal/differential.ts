@@ -33,7 +33,7 @@ export function projectModel(model: RunModel): Projection {
   for (const [digest, team] of model.teams) {
     const instances: TeamProjection["instances"] = {};
     for (const [id, outcome] of team.instances) instances[id] = { state: outcome.state, ...(outcome.output !== undefined ? { output: outcome.output } : {}) };
-    projection[digest] = { fired: [...team.firings.keys()].sort(), instances, ...(team.output ? { output: team.output } : {}) };
+    projection[digest] = { fired: [...team.firings.keys()].sort(), instances, ...(team.output ? { output: { value: team.output.value } } : {}) };
   }
   return projection;
 }

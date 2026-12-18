@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { nextAttempt } from "../src/journal/attempts.js";
 import { compareProjections, DifferentialMismatch } from "../src/journal/differential.js";
-import { interpret } from "../src/journal/model.js";
+import { attemptsBudget, interpret } from "../src/journal/model.js";
 import { readJournal } from "../src/journal/reader.js";
 import { createValidator } from "../src/validate.js";
 import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
+import { retried } from "./inspect-fixtures.js";
 import { control, documents, ended, example, failure, firing, id, journalDir, runStarted, started, throughSummarize, ZERO } from "./journal-fixtures.js";
 
 afterAll(removeTempDirs);
@@ -75,7 +76,7 @@ describe("the run model", () => {
     const first = model.teams.get(lines[3]!)!;
     const second = model.teams.get(lines[9]!)!;
     expect([first.members, [...first.firings.keys()], [...first.instances].map(([k, v]) => [k, v.state])]).toEqual(["t/sub", ["in", "out"], [["w", "failed"]]]);
-    expect([second.members, [...second.firings.keys()], [...second.instances].map(([k, v]) => [k, v.state]), second.output]).toEqual(["t/sub#2", ["in", "out"], [["w", "succeeded"]], { value: { x: 1 } }]);
+    expect([second.members, [...second.firings.keys()], [...second.instances].map(([k, v]) => [k, v.state]), second.output?.value, second.output?.firing.line]).toEqual(["t/sub#2", ["in", "out"], [["w", "succeeded"]], { x: 1 }, 14]);
     expect(model.teams.get(lines[1]!)!.instances.get("sub")).toMatchObject({ state: "succeeded", output: { x: 1 } });
   });
 
@@ -230,5 +231,36 @@ describe("a journal written by the first engine of this format (frozen fixture)"
       resolution: 1,
       text: "Estimated value 4.925 ± 0.050, from the run with resolution 1 (seed 3).",
     });
+  });
+});
+
+describe("what the run model exposes for pages and trace", () => {
+  const resumed = (name: string) => readRun(join(import.meta.dirname, "fixtures/resumed-v1", name)).model;
+  const root = (model: ReturnType<typeof resumed>) => [...model.teams.values()].find((t) => t.started.entry.parent === null)!;
+
+  it("names the firing that handed a team attempt's output back: the example's hand-back at line 13", () => {
+    const team = root(readRun(join(import.meta.dirname, "fixtures/journal-v1")).model);
+    expect([team.output?.firing.line, team.output?.firing.entry.path, (team.output?.value as { seed: number }).seed]).toEqual([13, "best-of-three/hand-back", 3]);
+  });
+
+  it("names the counting hand-back after a hand-off was run again (line 15, not an excluded one)", () => {
+    expect(root(resumed("rerun")).output?.firing.line).toBe(15);
+  });
+
+  it("lists the resumes' control entries in journal order", () => {
+    expect(resumed("crash").controls.map((c) => [c.line, c.entry.epoch])).toEqual([[7, 2]]);
+    expect(resumed("rerun").controls.map((c) => [c.line, Object.keys(c.entry.rerun ?? {})])).toEqual([[11, ["best-of-three/keep-most-precise"]]]);
+    const j = journalDir();
+    j.append(runStarted());
+    j.append(control({ epoch: 2 }));
+    j.append(control({ epoch: 3 }));
+    expect(interpret(readJournal(j.file, validator), j.store, false).controls.map((c) => [c.line, c.entry.epoch])).toEqual([[2, 2], [3, 3]]);
+  });
+
+  it("exports each instance's attempt budget, read from its team's own definition in force", () => {
+    const crash = readRun(join(import.meta.dirname, "fixtures/resumed-v1/crash"));
+    expect(crash.model.invocations.get("best-of-three/sim-b")!.map((a) => attemptsBudget(a, "sim-b", crash.store))).toEqual([1, 1]);
+    const retry = readRun(retried().dir);
+    expect(retry.model.invocations.get("retry/flaky")!.map((a) => attemptsBudget(a, "flaky", retry.store))).toEqual([3, 3, 3]);
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, cpSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { FiringRecord, InvocationRecord, RunRecord } from "@pelagus/spec";
@@ -9,6 +10,7 @@ import { createValidator } from "../src/validate.js";
 import { buildView } from "../src/view/index.js";
 import { renderView } from "../src/view/records.js";
 import { deadPid, readRun, removeTempDirs, tempDir } from "./fixtures.js";
+import { singleNode } from "./inspect-fixtures.js";
 
 afterAll(removeTempDirs);
 
@@ -68,6 +70,32 @@ describe("the view of the example", () => {
     expect(realpathSync(events).startsWith(join(realpathSync(exampleRun), "store/sha256/"))).toBe(true);
     expect(`sha256:${readlinkSync(events).split("/").pop()}`).toBe(digestOfFile(events));
     expect(record(exampleRun, "0009-invocation-best-of-three.sim-c").files).toEqual(["files/events.csv"]);
+  });
+});
+
+describe("the pages in the view", () => {
+  it("writes run.md beside run.json and a mirror.md beside each record, inside the view", () => {
+    expect(lstatSync(join(exampleRun, "run.md")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(exampleRun, "run.md"))).toMatch(/^views\/15-[0-9a-f]{4}\/run\.md$/);
+    expect(readFileSync(join(exampleRun, "run.md"), "utf8").split("\n").slice(0, 3)).toEqual([
+      "# best-of-three finished, with 1 of 4 steps failed",
+      "",
+      "Run the same toy measurement with three detector resolutions, keep the most precise result, and",
+    ]);
+    for (const id of readdirSync(join(exampleRun, "records"))) expect(lstatSync(join(exampleRun, "records", id, "mirror.md")).isFile(), id).toBe(true);
+    expect(readFileSync(join(exampleRun, "records/0007-invocation-best-of-three.sim-b/mirror.md"), "utf8").split("\n")[0]).toBe("# sim-b failed: its output did not match its schema");
+  });
+
+  it("links a stored file an output names under values/, where its page points", () => {
+    const csv = "a,b\n1,2\n3,4\n5,6\n";
+    const digest = `sha256:${createHash("sha256").update(csv).digest("hex")}`;
+    const run = singleNode({ report: { $content: digest, media_type: "text/csv", bytes: 16, name: "table.csv" } }, { type: "object" });
+    expect(run.store.putBytes(Buffer.from(csv)).digest).toBe(digest);
+    buildView(run.dir, false);
+    const link = join(run.dir, "records/0005-invocation-t.check/values/report/table.csv");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readFileSync(link, "utf8")).toBe(csv);
+    expect(readFileSync(join(run.dir, "records/0005-invocation-t.check/mirror.md"), "utf8")).toContain("| report | file [table.csv](values/report/table.csv) (16 bytes, text/csv), stored |");
   });
 });
 

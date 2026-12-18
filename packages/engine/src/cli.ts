@@ -6,10 +6,13 @@
  *   pelagus view <run directory>
  *   pelagus verify <run directory>
  *   pelagus resume <run directory> [--manifest <path>] [--rerun-changed] [--accept-changed <path>]... [--assume-stopped]
+ *   pelagus show <run directory> [<target>] [--attempt <n> | --line <n>]
+ *   pelagus trace <run directory> <target> [--attempt <n> | --line <n>] [--forward] [--depth <n>] [--json]
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { inspect } from "./commands/inspect.js";
 import { ConfigError, InputError } from "./errors.js";
 import { LockError } from "./journal/lock.js";
 import { JournalError } from "./journal/reader.js";
@@ -25,6 +28,11 @@ const USAGE = [
   "       pelagus view <run directory>",
   "       pelagus verify <run directory>",
   "       pelagus resume <run directory> [--manifest <manifest.yaml>] [--rerun-changed] [--accept-changed <definition path>]... [--assume-stopped]",
+  "       pelagus show <run directory> [<target>] [--attempt <n> | --line <n>]",
+  "       pelagus trace <run directory> <target> [--attempt <n> | --line <n>] [--forward] [--depth <n>] [--json]",
+  "  <target>      an invocation path, a hand-off path, run, or a digest, as the journal writes it",
+  "  --attempt <n> attempt n of an invocation path (default: its last)",
+  "  --line <n>    the entry at journal line n (any kind)",
 ].join("\n");
 
 async function main(argv: string[]): Promise<number> {
@@ -38,10 +46,15 @@ async function main(argv: string[]): Promise<number> {
       "rerun-changed": { type: "boolean" },
       "accept-changed": { type: "string", multiple: true },
       "assume-stopped": { type: "boolean" },
+      attempt: { type: "string" },
+      line: { type: "string" },
+      forward: { type: "boolean" },
+      depth: { type: "string" },
+      json: { type: "boolean" },
       help: { type: "boolean" },
     },
   });
-  const [command, target] = positionals;
+  const [command, target, what] = positionals;
   if (values.help) {
     console.error(USAGE);
     return 0;
@@ -50,6 +63,7 @@ async function main(argv: string[]): Promise<number> {
   if (target && command === "view") return view(target);
   if (target && command === "verify") return verify(target);
   if (target && command === "run") return run(target, values.input, values.runs!);
+  if (target && (command === "show" || command === "trace")) return inspect(command, target, what, values, { out: (text) => process.stdout.write(text), err: (line) => console.error(line), usage: USAGE });
   if (target && command === "resume") {
     const flags = { acceptChanged: values["accept-changed"] ?? [], rerunChanged: values["rerun-changed"] ?? false, assumeStopped: values["assume-stopped"] ?? false };
     return resume(target, { ...flags, ...(values.manifest ? { manifest: values.manifest } : {}) });
@@ -84,6 +98,7 @@ function reportRun(result: RunResult): number {
   console.log("");
   console.log(`run ${result.run.id}: ${result.run.status}`);
   printView(result.dir, result.run.output);
+  console.log(`page: ${join(result.dir, "run.md")}`);
   if (result.run.error) console.log(`error: ${result.run.error}`);
   return result.run.status === "succeeded" ? 0 : 1;
 }

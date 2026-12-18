@@ -1,0 +1,1 @@
+{"driver":{"command":["python3","summarize.py"],"kind":"program","sources":{"summarize.py":"sha256:fc9557bef88824f1dd1de9b9f32c2a08577e63a1c127c818aa3cdfa9e1c2aada"}},"extensions":{},"format":"pelagus-implementation/1","runtime":{"resources":{},"where":"local"}}

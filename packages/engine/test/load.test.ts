@@ -557,3 +557,62 @@ describe("pelagus review", () => {
     expect(lines[2]).toMatch(/team\.yaml: \/driver\/hyperedges\/back\/from\/0: unknown endpoint 'a9'\. Fix: use input or one of: a1$/);
   });
 });
+
+describe("the outcome annotation", () => {
+  const X = "x-pelagus-outcome";
+  const ok = { in: { from: "input", to: "a1" }, back: { from: "a1", to: "output" } };
+  /** The world's `a` and the team, with `xs.json` (the output schema of both) replaced. */
+  const withOutput = (schema: object) => loadManifest(world(chain(ok), { "s/xs.json": schema }));
+  const scoreField = (annotation: unknown) => ({ type: "object", required: ["x"], properties: { x: { type: "number" }, health: { enum: ["valid", "invalid", "unknown"], [X]: annotation } } });
+  const placed = (result: ReturnType<typeof loadManifest>) => result.problems.map((p) => `${p.at}: ${p.message}. Fix: ${p.fix}`);
+  const FORMS = "x-pelagus-outcome must be { kind: verdict, pass: [values], fail: [values] } or { kind: score, metric: <name>, standing: validated | unvalidated }. Fix: write one of the two forms; see the annotation in packages/spec/REFERENCE.md";
+
+  it("is a known keyword: the example's summary with an annotation loads with no loose point for it", () => {
+    const summary = JSON.parse(readFileSync(join(repo, "examples/best-of-three/schemas/summary.json"), "utf8"));
+    summary.properties.uncertainty[X] = { kind: "score", metric: "uncertainty", standing: "validated" };
+    const result = withOutput({ ...summary, required: ["x"], properties: { ...summary.properties, x: { type: "number" } } });
+    expect(result.problems).toEqual([]);
+    expect(result.loose.map((l) => l.what)).toEqual([NO_SOURCE]);
+  });
+
+  it("refuses each misformed annotation, at its place", () => {
+    const cases: unknown[] = [
+      "verdict",
+      { kind: "grade", pass: ["valid"], fail: ["invalid"] },
+      { kind: "verdict", pass: ["valid"] },
+      { kind: "verdict", pass: [], fail: ["invalid"] },
+      { kind: "score", metric: "m", standing: "maybe" },
+      { kind: "score", metric: "m", standing: "validated", note: "extra" },
+    ];
+    for (const annotation of cases) expect(placed(withOutput(scoreField(annotation)))).toEqual([`/properties/health/x-pelagus-outcome: ${FORMS}`]);
+    expect(placed(withOutput(scoreField({ kind: "verdict", pass: ["valid", "unknown"], fail: ["invalid", "unknown"] })))).toEqual([
+      '/properties/health/x-pelagus-outcome: "unknown" is in both pass and fail. Fix: list each value in pass or in fail, not in both',
+    ]);
+    expect(placed(withOutput(scoreField({ kind: "verdict", pass: ["valid"], fail: ["invalid"] })))).toEqual([]);
+  });
+
+  it("refuses two different annotations of one place in the branches of an allOf", () => {
+    const schema = {
+      type: "object",
+      required: ["x"],
+      properties: { x: { type: "number" } },
+      allOf: [{ properties: { health: { [X]: { kind: "verdict", pass: ["valid"], fail: ["invalid"] } } } }, { properties: { health: { [X]: { kind: "verdict", pass: ["valid"], fail: ["invalid", "unknown"] } } } }],
+    };
+    expect(placed(withOutput(schema))).toEqual([
+      "/allOf/1/properties/health/x-pelagus-outcome: this x-pelagus-outcome differs from the one at /allOf/0/properties/health/x-pelagus-outcome, which annotates the same place. Fix: keep one of the two annotations",
+    ]);
+  });
+
+  it("lists output fields that look like a verdict without it, once per schema file, and not on an input schema", () => {
+    const verdictLike = { type: "object", required: ["x"], properties: { x: { type: "number" }, health: { enum: ["valid", "invalid", "unknown"] }, passed: { type: "boolean" } } };
+    const looks = (name: string) => `output field '${name}' looks like a verdict but has no x-pelagus-outcome annotation (pages show it as an ordinary value)`;
+    expect(withOutput(verdictLike).loose.map((l) => `${l.file.split("/").pop()} ${l.at}: ${l.what}`)).toEqual([
+      `xs.json /properties/health: ${looks("health")}`,
+      `xs.json /properties/passed: ${looks("passed")}`,
+      `a.yaml /driver/command: ${NO_SOURCE}`,
+    ]);
+    expect(withOutput(scoreField({ kind: "verdict", pass: ["valid"], fail: ["invalid"] })).loose.map((l) => l.what)).toEqual([NO_SOURCE]);
+    const asInput = loadManifest(world(chain(ok), { "s/x.json": { ...verdictLike, required: ["x"] }, "s/xs.json": { ...numbers("x", "score"), properties: { x: { type: "number" }, score: { type: "number" }, health: { enum: ["valid", "invalid"] } } } }));
+    expect(asInput.loose.map((l) => `${l.file.split("/").pop()} ${l.at}`)).toEqual(["xs.json /properties/health", "a.yaml /driver/command"]);
+  });
+});

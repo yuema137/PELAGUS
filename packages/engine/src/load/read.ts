@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { SchemaRef } from "@pelagus/spec";
 import { parse as parseYaml } from "yaml";
 import type { LoadContext, Reference } from "./context.js";
+import { checkOutcomeAnnotations } from "./outcome-annotation.js";
 import { unknownKeywords } from "./schema-keywords.js";
 import { type Findings } from "./problems.js";
 
@@ -59,13 +60,13 @@ function schemaFile(file: string, where: Reference, ctx: LoadContext): object | 
   const schema = readSchemaFile(file, where, ctx.findings);
   if (schema) {
     ctx.schemaFiles.set(file, schema);
-    listUnknownKeywords(schema, file, "", ctx);
+    checkKeywords(schema, file, "", ctx);
   }
   return schema;
 }
 
 function inlineSchema(schema: object, where: Reference, ctx: LoadContext): object {
-  listUnknownKeywords(schema, where.file, where.at, ctx);
+  checkKeywords(schema, where.file, where.at, ctx);
   return schema;
 }
 
@@ -87,10 +88,12 @@ function oneSchemaPerId(schema: object, place: string, where: Reference, ctx: Lo
   return undefined;
 }
 
-function listUnknownKeywords(schema: object, file: string, at: string, ctx: LoadContext): void {
+/** Unknown keywords are loose points; a misformed outcome annotation is a problem. */
+function checkKeywords(schema: object, file: string, at: string, ctx: LoadContext): void {
   for (const place of unknownKeywords(schema, at)) {
     ctx.findings.loosePoint(file, place, `unknown schema keyword '${place.split("/").pop()}' (ignored by validation; a misspelling?)`);
   }
+  checkOutcomeAnnotations(schema, file, at, ctx.findings, ctx.validator);
 }
 
 function readSchemaFile(file: string, where: Reference, findings: Findings): object | undefined {

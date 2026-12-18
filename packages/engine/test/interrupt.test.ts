@@ -19,9 +19,11 @@ const cli = join(repo, "packages/engine/dist/cli.js");
 function startRun() {
   const { teamFile, inputFile, pidFile } = sleeperTeam();
   const runs = tempDir("pelagus-runs-");
-  const engine = spawn("node", [cli, "run", teamFile, "--input", inputFile, "--runs", runs], { stdio: "ignore" });
-  const exited = new Promise<number | null>((r) => engine.once("exit", (code) => r(code)));
-  return { engine, exited, pidFile, runs };
+  const engine = spawn("node", [cli, "run", teamFile, "--input", inputFile, "--runs", runs], { stdio: ["ignore", "pipe", "ignore"] });
+  let stdout = "";
+  engine.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+  const exited = new Promise<number | null>((r) => engine.once("close", (code) => r(code)));
+  return { engine, exited, pidFile, runs, stdout: () => stdout };
 }
 
 describe("interrupting a run (real processes)", () => {
@@ -29,13 +31,17 @@ describe("interrupting a run (real processes)", () => {
     ["SIGINT", 130],
     ["SIGTERM", 143],
   ] as const)("on %s stops the node, records its attempt as interrupted, writes no run end and exits %i", async (signal, code) => {
-    const { engine, exited, pidFile, runs } = startRun();
+    const { engine, exited, pidFile, runs, stdout } = startRun();
     const node = await pidOnceWritten(pidFile);
     engine.kill(signal);
     expect(await exited).toBe(code);
     expect(await gone(node)).toBe(true);
     const dir = join(runs, readdirSync(runs)[0]!);
     expect(JSON.parse(readFileSync(join(dir, "run.json"), "utf8"))).toMatchObject({ status: "interrupted", node: "t" });
+    expect(stdout().trimEnd().split("\n").slice(-2)).toEqual([`interrupted: ${signal}; resume with: pelagus resume ${dir}`, `page: ${join(dir, "run.md")}`]);
+    const page = readFileSync(join(dir, "run.md"), "utf8");
+    expect(page.split("\n")[0]).toBe("# t stopped before it finished");
+    expect(page).toContain(`**Next.** \`pelagus resume ${dir}\` continues it from its journal; finished work is not run again.\n`);
     expect(readdirSync(join(dir, "records"))).toEqual(["0003-firing-t.in", "0005-invocation-t.s"]);
     const { model, invocations } = readRun(dir);
     expect(model.state).toBe("interrupted");

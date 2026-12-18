@@ -1,62 +1,60 @@
 /**
- * The view: `records/` and `run.json`, rebuilt from the journal for people
- * to read. Nothing in the engine reads them back.
+ * The view: `records/`, `run.json` and the pages for people (`run.md` and a
+ * `mirror.md` beside each record), rebuilt from the journal. Nothing in the
+ * engine reads them back.
  *
  * Each build goes into a directory of its own, `views/<n>-<random>` (`n`, the
- * journal's last line), never touching a view a reader may be in. `records`
- * and `run.json` at the top of the run are symbolic links; each is replaced
- * in one step by renaming a new link over it (a directory with content cannot
- * be replaced by a rename). Older views, and temporary links left by an
- * engine that died, are then removed. Attachments and logs in the view are
- * links to the stored files.
+ * journal's last line), never touching a view a reader may be in. `records`,
+ * `run.json` and `run.md` at the top of the run are symbolic links; each is
+ * replaced in one step by renaming a new link over it (a directory with
+ * content cannot be replaced by a rename). Older views, and temporary links
+ * left by an engine that died, are then removed. Attachments and logs in the
+ * view are links to the stored files.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { RunRecord } from "@pelagus/spec";
-import { ContentStore } from "../content/store.js";
+import type { ContentStore } from "../content/store.js";
 import { lockHeld } from "../journal/lock.js";
-import { interpret, notStarted } from "../journal/model.js";
-import { type BadFinalLine, readJournal } from "../journal/reader.js";
-import { createValidator } from "../validate.js";
+import { readRunDirectory } from "../read-run.js";
+import { pageContext, renderPages, runName } from "./mirrors/index.js";
+import { finalLineNote } from "./mirrors/vocabulary.js";
 import { type RenderedRecord, renderView } from "./records.js";
 
 /** The links the view keeps at the top of a run directory. */
-const TOP_LINKS = ["records", "run.json"] as const;
+const TOP_LINKS = ["records", "run.json", "run.md"] as const;
 
 /** A view was built, with this run record; or the journal has no entry, there is nothing to show, and no view was written. */
 export type BuiltView = { run: RunRecord } | { notStarted: string };
 
 /**
  * Rebuilds the view of the run in `runDir`. `driving` says whether an engine
- * drives the run now; by default the writer lock is asked.
+ * drives the run now; by default the writer lock is asked. The pages name
+ * the run directory as seen from the current working directory.
  */
 export function buildView(runDir: string, driving: boolean = lockHeld(runDir)): BuiltView {
-  const read = readJournal(join(runDir, "journal.jsonl"), createValidator());
-  const never = notStarted(read, driving);
-  if (never) return { notStarted: never };
-  const store = new ContentStore(runDir);
-  const model = interpret(read, store, driving);
-  const notes = read.finalLine ? [finalLineNote(read.finalLine)] : [];
+  const read = readRunDirectory(runDir, driving);
+  if ("notStarted" in read) return { notStarted: read.notStarted };
+  const { model, store } = read;
+  const notes = read.finalLine ? [finalLineNote(read.finalLine, "view")] : [];
   const view = renderView(model, notes);
-  const name = `${read.lines.at(-1)!.line}-${randomBytes(2).toString("hex")}`;
+  const pages = renderPages(pageContext(read, runName(runDir)));
+  const name = `${model.read.lines.at(-1)!.line}-${randomBytes(2).toString("hex")}`;
   const dir = join(runDir, "views", name);
-  for (const record of view.records) writeRecord(join(dir, "records", record.id), record, store);
+  for (const record of view.records) writeRecord(join(dir, "records", record.id), record, store, pages.records.get(record.id)!);
   mkdirSync(join(dir, "records"), { recursive: true });
   writeFileSync(join(dir, "run.json"), JSON.stringify(view.run, null, 2) + "\n");
+  writeFileSync(join(dir, "run.md"), pages.run);
   for (const link of TOP_LINKS) swapLink(runDir, link, join("views", name, link));
   removeOtherViews(runDir, name);
   return { run: view.run };
 }
 
-function finalLineNote(bad: BadFinalLine): string {
-  const what = bad.shape === "cut" ? `is cut short (${bad.bytes} bytes)` : `is not a valid entry (${bad.why})`;
-  return `journal.jsonl line ${bad.line} ${what}; this view shows the entries before it`;
-}
-
-function writeRecord(dir: string, rendered: RenderedRecord, store: ContentStore): void {
+function writeRecord(dir: string, rendered: RenderedRecord, store: ContentStore, mirror: string): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "record.json"), JSON.stringify(rendered.record, null, 2) + "\n");
+  writeFileSync(join(dir, "mirror.md"), mirror);
   for (const sub of rendered.dirs) mkdirSync(join(dir, sub), { recursive: true });
   for (const link of rendered.links) {
     const path = join(dir, link.path);

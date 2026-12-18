@@ -5,6 +5,7 @@
  * recorded, and the differential check that compares the journal with the
  * engine's live state.
  */
+import { join } from "node:path";
 import { JOURNAL_FORMAT } from "@pelagus/spec";
 import { ingestLogs } from "./content/ingest.js";
 import type { ContentStore } from "./content/store.js";
@@ -116,6 +117,7 @@ function recordStop(engine: Engine, reason: string, groups: Map<string, GroupFat
     process.stderr.write(`the view could not be built: ${(err as Error).message}; rebuild it with pelagus view ${engine.run.dir}\n`);
   }
   engine.log(`interrupted: ${reason}; resume with: pelagus resume ${engine.run.dir}`);
+  engine.log(`page: ${join(engine.run.dir, "run.md")}`);
 }
 
 /** The journal, read back and interpreted, must give the engine's live state. Not checked while the run is stopping. */

@@ -3,7 +3,8 @@
  * record per ended attempt, one firing record per firing, and the run
  * record. A record's number is the journal line that completed it, so
  * `0010-firing-best-of-three.keep-most-precise` is line 10. Values are shown
- * resolved, attachments and logs as links to the stored files. A record a
+ * resolved, attachments, logs and the files an output names as links to
+ * the stored files (an output's under `values/<pointer>/<name>`). A record a
  * resume ran again carries `excluded_by`; one kept under a definition the
  * operator accepted carries `produced_under_earlier_definition`. Nothing here
  * reads anything but the journal (through the model) and the store.
@@ -12,6 +13,7 @@ import type { ContentReference, FiringEntry, FiringRecord, InvocationRecord, Ite
 import type { TreeManifest } from "../content/tree.js";
 import { definitionOf, type HyperedgeDocument } from "../identity/documents.js";
 import { type AttemptLines, definitionPath, type Line, rootPath, type RunModel } from "../journal/model.js";
+import { valueLinks } from "./mirrors/facts.js";
 
 /** A link to a stored object, by its place in the record's directory. */
 export interface RecordLink {
@@ -41,12 +43,12 @@ export function renderView(model: RunModel, notes: string[]): RenderedView {
 }
 
 /** Record ids by the digest they stand for: an attempt's started and ended entries, a firing's id. */
-interface RecordIds {
+export interface RecordIds {
   ofEntry: Map<string, string>;
   ofFiring: Map<string, string>;
 }
 
-function recordIds(model: RunModel): RecordIds {
+export function recordIds(model: RunModel): RecordIds {
   const ids: RecordIds = { ofEntry: new Map(), ofFiring: new Map() };
   for (const attempt of model.attempts.values()) {
     if (!attempt.ended) continue;
@@ -93,7 +95,15 @@ function invocationRecord(attempt: AttemptLines, model: RunModel, ids: RecordIds
     ...(mark ? { produced_under_earlier_definition: mark } : {}),
     ...(excludedBy ? { excluded_by: excludedBy } : {}),
   };
-  return { id, record, dirs: files.dirs, links: [...files.links, ...logs.map((log) => ({ path: log.name!, object: log.$content }))] };
+  const values = output === undefined ? [] : valueLinks(output);
+  const valueDirs = [...new Set(values.flatMap((l) => parents(l.path)))];
+  return { id, record, dirs: [...files.dirs, ...valueDirs], links: [...files.links, ...logs.map((log) => ({ path: log.name!, object: log.$content })), ...values] };
+}
+
+/** Every directory above a relative path, outermost first: `values/a/f` gives `values`, `values/a`. */
+function parents(path: string): string[] {
+  const parts = path.split("/").slice(0, -1);
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
 /** The attempt's files/ tree as directories and links, under `files/` in the record's directory. */

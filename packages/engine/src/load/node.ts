@@ -5,6 +5,7 @@ import type { LoadedNode } from "../model.js";
 import type { LoadContext, Reference } from "./context.js";
 import { pointer } from "../json-pointer.js";
 import type { Findings } from "./problems.js";
+import { listUnannotatedVerdicts } from "./outcome-annotation.js";
 import { readManifest, resolveSchema } from "./read.js";
 import { reportSchemaProblems } from "./schema-problems.js";
 import { effectiveSources } from "./sources.js";
@@ -67,7 +68,12 @@ function loadMembersForProblems(raw: unknown, file: string, dir: string, ctx: Lo
 function interfaceSchema(definition: NodeDefinition, side: "input" | "output", dir: string, file: string, ctx: LoadContext): object | undefined {
   const ref = definition[side];
   if (ref === "any") ctx.findings.loosePoint(file, `/${side}`, `${side}: any (no schema)`);
-  return resolveSchema(ref, dir, { file, at: `/${side}` }, ctx);
+  const schema = resolveSchema(ref, dir, { file, at: `/${side}` }, ctx);
+  if (schema && side === "output") {
+    const inFile = typeof ref === "string" && ref !== "any";
+    listUnannotatedVerdicts(schema, inFile ? resolve(dir, ref) : file, inFile ? "" : "/output", ctx.findings);
+  }
+  return schema;
 }
 
 /**
