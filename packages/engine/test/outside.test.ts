@@ -251,6 +251,8 @@ describe("refusals that say what to do", () => {
     expect(await refusal(fireIn(run, "hand-out", { ...AS_ADA, input }))).toBe(
       "UseRefused: --input: /notes: a supplied value may not name content already in the run; files reach a node only through a hand-off",
     );
+    const files = tempDir("pelagus-files-");
+    expect(await refusal(fireIn(run, "hand-out", { ...AS_ADA, input: { samples: 400, truth: 5, notes: { $file: "missing.txt" } }, files }))).toBe("UseRefused: --input: /notes: $file 'missing.txt' does not exist");
   });
 
   it("a trace names the definitions it met, never a use: hand-out@2 ran under the hyperedge hand-out", () => {
