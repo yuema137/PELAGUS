@@ -95,7 +95,9 @@ run.end(reason="summary delivered")
 A `Run` is only a run directory: `Run("runs/<run-id>")` picks up an existing
 one. Give each use a `key`: run the script again over the same directory, and
 each use it already made is answered from the run's journal instead of being
-made again, so a script that was killed goes on from where it stopped.
+made again, so a script that was killed goes on from where it stopped. Keys are shared
+by everyone using the run, so two scripts working on one run should not
+use the same names.
 `invoke` and `fire` return the `invocation` and `firing` parts of the answer
 (`state`, `output`, `failure`, `deliveries`, ...); `end` and `status` return
 the whole answer.

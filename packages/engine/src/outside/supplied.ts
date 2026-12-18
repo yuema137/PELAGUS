@@ -10,6 +10,7 @@ import { checkLaunchFiles, HASHING, launchFiles, storing } from "../content/refe
 import type { ContentStore } from "../content/store.js";
 import { canonicalJson, EncodingError } from "../digest.js";
 import { UseRefused } from "../errors.js";
+import { pointer } from "../json-pointer.js";
 
 /** Why a supplied value may not name stored content. */
 export const SUPPLIED_CONTENT = "a supplied value may not name content already in the run; files reach a node only through a hand-off";
@@ -22,6 +23,9 @@ export function suppliedValue(value: unknown, files: string | undefined, what: s
     if (err instanceof EncodingError) throw new UseRefused(`${what} cannot be recorded: ${err.message}`);
     throw err;
   }
+  // Any $content is refused as such, well formed or not: what matters is that a supplied value may not name stored content.
+  const named = contentAt(value, "");
+  if (named !== undefined) throw new UseRefused(`${what}: ${named || "/"}: ${SUPPLIED_CONTENT}`);
   const checked = checkLaunchFiles(value, files, SUPPLIED_CONTENT);
   if (!checked.ok) throw new UseRefused(`${what}: ${checked.problem}`);
   return files === undefined ? value : launchFiles(value, files, HASHING);
@@ -31,3 +35,15 @@ export function suppliedValue(value: unknown, files: string | undefined, what: s
 export function storedSupplied(value: unknown, files: string | undefined, store: ContentStore): unknown {
   return files === undefined ? value : launchFiles(value, files, storing(store));
 }
+
+/** The JSON pointer of the first object in `value` that carries `$content`, if any. */
+function contentAt(value: unknown, at: string): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (!Array.isArray(value) && Object.hasOwn(value, "$content")) return at;
+  for (const [key, child] of Object.entries(value)) {
+    const found = contentAt(child, pointer(at, key));
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+

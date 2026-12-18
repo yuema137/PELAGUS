@@ -160,7 +160,11 @@ function waitingDelivery(held: HeldRun, instance: string): Line<FiringEntry> {
   if (waiting.length > 1) throw new UseRefused(`${instance} has ${waiting.length} deliveries waiting (journal lines ${waiting.map((w) => w.firing.line).join(", ")}): name one with --delivery <line>`);
   const feeding = fedBy(held.model, held.root, instance);
   if (feeding.length === 0) throw new UseRefused(`${instance} is fed by no hand-off: give its input with --input <file>`);
-  throw new UseRefused(`${instance} has no delivery waiting: fire ${feeding.join(" or ")} first`);
+  // Another command may have just taken the last one (two commands asked at once; the lock let one go first): say which line took it.
+  const last = held.model.firings.filter((f) => f.entry.parent === held.root.started.digest && f.entry.deliveries.some((d) => d.head === instance && d.status === "delivered")).at(-1);
+  const taker = last && takenUpBy(held.model, last, instance)[0];
+  const taken = taker ? `the last delivery to it (journal line ${last.line}) was taken up by journal line ${taker.started.line}; ` : "";
+  throw new UseRefused(`${instance} has no delivery waiting: ${taken}fire ${feeding.join(" or ")} first`);
 }
 
 /** The refusal of a whole input supplied to an instance a hand-off feeds, in a run whose policy does not allow it. */

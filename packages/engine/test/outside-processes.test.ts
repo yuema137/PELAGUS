@@ -49,7 +49,7 @@ describe("a command killed while its node runs (real processes)", () => {
     copy.edit("nodes/simulate.py", "\n", "\n# a comment\n");
     const before = journalOf(run);
     vi.mocked(releaseLock).mockClear();
-    expect(await refusal(invokeIn(run, "sim-c", AS_ADA))).toMatch(/^ResumeRefused: resume refused: a definition changed that finished work depends on\.\n {2}node best-of-three\/sim-a\n/);
+    expect(await refusal(invokeIn(run, "sim-c", AS_ADA))).toMatch(/^UseRefused: a definition changed that finished work depends on\.\n {2}node best-of-three\/sim-a\n/);
     expect([journalOf(run).equals(before), existsSync(join(run, "lock")), vi.mocked(releaseLock).mock.calls.length]).toEqual([true, false, 1]);
   });
 

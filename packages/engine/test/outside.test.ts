@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { endOutside, fireIn, invokeIn, resumeRun } from "../src/index.js";
 import { verifyRun } from "../src/verify/index.js";
+import { traceBack } from "../src/provenance/backward.js";
+import { resolveTarget } from "../src/provenance/targets.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { firingPage, pageContext } from "../src/view/mirrors/index.js";
 import { readRun, removeTempDirs, tempDir } from "./fixtures.js";
@@ -225,5 +227,35 @@ describe("keys", () => {
     expect(await refusal(fireIn(run, "keep-most-precise", { ...AS_ADA, key: "keep", without: ["sim-b"], tails: { "sim-a": "best-of-three/sim-a" } }))).toBe("UseRefused: --key keep names the use at journal line 10, which was another call: --tail differs; use another key for another call");
     expect(journalOf(run).subarray(0, before.length).equals(before)).toBe(true);
     expect((await verifyRun(run)).findings).toEqual([]);
+  });
+});
+
+describe("refusals that say what to do", () => {
+  it("names the nearest uses for a --tail that names none, and the line that took the last delivery", async () => {
+    const run = await opened();
+    await sessionUpTo(run, 4);
+    const before = journalOf(run);
+    expect(await refusal(fireIn(run, "keep-most-precise", { ...AS_ADA, tails: { "sim-a": "sim-a@2" } }))).toBe(
+      "UseRefused: --tail sim-a=sim-a@2: that is not a use of sim-a in this run that is over; nearest: best-of-three/sim-a",
+    );
+    // What the second of two commands asking for sim-a at once is told: the first took the delivery.
+    expect(await refusal(invokeIn(run, "sim-a", AS_ADA))).toBe(
+      "UseRefused: sim-a has no delivery waiting: the last delivery to it (journal line 3) was taken up by journal line 4; fire hand-out first",
+    );
+    expect(journalOf(run).equals(before)).toBe(true);
+  });
+
+  it("gives the supplied-value message for any $content in a supplied value, well formed or not", async () => {
+    const run = await opened();
+    const input = { samples: 400, truth: 5, notes: { $content: "not a digest" } };
+    expect(await refusal(fireIn(run, "hand-out", { ...AS_ADA, input }))).toBe(
+      "UseRefused: --input: /notes: a supplied value may not name content already in the run; files reach a node only through a hand-off",
+    );
+  });
+
+  it("a trace names the definitions it met, never a use: hand-out@2 ran under the hyperedge hand-out", () => {
+    const model = readRunDirectory(join(import.meta.dirname, "fixtures/open-v1/rounds")) as RunRead;
+    const trace = traceBack(model.model, resolveTarget(model.model, "best-of-three/sim-a@2", {}));
+    expect(trace.definitions.map((d) => d.label)).toEqual(["node simulate", "hyperedge hand-out"]);
   });
 });

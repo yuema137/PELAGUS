@@ -45,7 +45,7 @@ import { ContentStore } from "../content/store.js";
 import { type OrphanHost } from "../resume/orphans.js";
 import { resumeDecision } from "../resume/rule.js";
 import { frozenTeams, recordedInvocation } from "../resume/start.js";
-import { takeUpHeld } from "../resume/take-up.js";
+import { ResumeRefused, takeUpHeld } from "../resume/take-up.js";
 import { RunDirectory } from "../run-dir.js";
 import { letGo, letGoAfterError } from "../run.js";
 import { TeamStates } from "../schedule/states.js";
@@ -159,11 +159,26 @@ function prepare(hold: Hold, ctx: Context): HeldRun {
   const node = loadTeam(model);
   if (mustTakeUp(hold, read, model, node, ctx.options)) {
     // The engine's identity is of the team as the take-up loaded it; the use works with that same team.
-    const taken = takeUpHeld(hold, ctx.validator, ctx.faults, { ...ctx.options, by: ctx.actor });
+    const taken = takenUp(hold, ctx);
     const control = taken.model.controls.find((c) => c.line > read.lines.length);
     return { ...held(hold, ctx, taken.model, taken.node, read.lines.length), ...(control ? { recovered: control.line } : {}) };
   }
   return held(hold, ctx, model, node, read.lines.length);
+}
+
+/** The take-up of a run a command died in, or whose definitions changed; its refusal said as this command's own. */
+function takenUp(hold: Hold, ctx: Context): ReturnType<typeof takeUpHeld> {
+  try {
+    return takeUpHeld(hold, ctx.validator, ctx.faults, { ...ctx.options, by: ctx.actor });
+  } catch (err) {
+    if (err instanceof ResumeRefused) throw new UseRefused(asUseRefusal(err.message));
+    throw err;
+  }
+}
+
+/** Resume's refusal as a command's: without resume's "resume refused: " (the command line says "refused: " itself); its ways on name `pelagus resume`, which recovers such a run. */
+function asUseRefusal(message: string): string {
+  return message.replace(/^resume refused: /, "");
 }
 
 /** Why nothing more can be done in a run that ended. */
@@ -198,7 +213,7 @@ function mustTakeUp(hold: Hold, read: JournalRead, model: RunModel, node: Loaded
   const identity = identify(node);
   const current = { lock: computeLock(identity, node.path, "outside"), definitions: identity.definitions };
   const decision = resumeDecision(model, current, { acceptChanged: options.acceptChanged ?? [], rerunChanged: options.rerunChanged ?? false });
-  if (decision.refusal) throw new UseRefused(decision.refusal);
+  if (decision.refusal) throw new UseRefused(asUseRefusal(decision.refusal));
   return [decision.changed, decision.accepted, decision.rerun].some((d) => Object.keys(d).length > 0) || decision.notes.length > 0;
 }
 

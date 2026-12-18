@@ -15,6 +15,7 @@
  */
 import type { CallResult } from "@pelagus/spec";
 import { UseRefused } from "../errors.js";
+import { nearest } from "../provenance/targets.js";
 import { failures } from "../failures.js";
 import { fire } from "../firing/fire.js";
 import type { Source } from "../firing/types.js";
@@ -112,7 +113,10 @@ function namedUse(held: HeldRun, instance: string, use: string): InstanceOutcome
   const path = line && "path" in line.entry ? line.entry.path : use;
   const end = held.model.invocations.get(path)?.at(-1)?.ended;
   const ours = ownId(path, held.root.members) === instance && end?.entry.path === path;
-  if (!end || !ours || !isOver(held, path, instance)) throw new UseRefused(`--tail ${instance}=${use}: that is not a use of ${instance} in this run that is over`);
+  if (!end || !ours || !isOver(held, path, instance)) {
+    const near = nearest(held.model, path.includes("/") ? path : `${held.root.members}/${path}`);
+    throw new UseRefused(`--tail ${instance}=${use}: that is not a use of ${instance} in this run that is over; nearest: ${near.join(", ")}`);
+  }
   return { state: end.entry.state, ended: end, ...(end.entry.state === "succeeded" ? { output: held.model.value(end.entry, "output") } : {}) };
 }
 

@@ -7,7 +7,7 @@
  * team's input a caller supplied).
  */
 import type { FiringEntry, InvocationStarted } from "@pelagus/spec";
-import type { AttemptLines, Line, RunModel } from "../journal/model.js";
+import { type AttemptLines, definitionPath, type Line, type RunModel } from "../journal/model.js";
 import { hyperedgeDefinition, isTeamDefinition, labelOf, nameIn, programSources } from "../read-run.js";
 import { ruleSummary } from "../view/mirrors/firing-sentences.js";
 import { acceptedRule, NOT_RECORDED_TRACE } from "../view/mirrors/limits.js";
@@ -74,7 +74,7 @@ function setField(w: Walk, attempt: AttemptLines, path: string, value: unknown):
 
 function definedBy(w: Walk, attempt: AttemptLines): TraceStep {
   const node = attempt.started.entry.node;
-  const id = labelOf(w.model, attempt.path)?.id ?? nameIn(w.model, attempt.started.entry);
+  const id = labelOf(w.model, attempt.path)?.id ?? definitionPath(nameIn(w.model, attempt.started.entry));
   const sources = programSources(w.model, node) ?? [];
   w.relate(attempt.path, "defined-by", { object: node }, "recorded");
   w.define(`node ${id}`, node, "node", attempt.path);
@@ -85,7 +85,8 @@ function definedBy(w: Walk, attempt: AttemptLines): TraceStep {
 function firingStep(w: Walk, firing: Line<FiringEntry>, head: string, via: "delivered by" | "handed back by", level: number, receiver: string): TraceStep {
   const name = nameIn(w.model, firing.entry);
   w.paths.add(firing.entry.path);
-  w.define(`hyperedge ${name}`, firing.entry.hyperedge, "hyperedge", firing.entry.path);
+  // A definition, not a use: hand-out@2 ran under the hyperedge hand-out.
+  w.define(`hyperedge ${definitionPath(name)}`, firing.entry.hyperedge, "hyperedge", firing.entry.path);
   w.relate(receiver, via === "delivered by" ? "delivered-by" : "handed-back", { entry: firing.digest, line: firing.line, path: firing.entry.path }, "recorded");
   const step: TraceStep = { label: `${via} the hand-off ${name}`, state: outcomeWords(firing.entry.outcome), evidence: `recorded (line ${firing.line})`, details: [], children: [] };
   const mark = w.model.earlierDefinitions.get(firing.digest);
