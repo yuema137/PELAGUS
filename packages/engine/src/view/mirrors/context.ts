@@ -1,11 +1,12 @@
 /**
  * What every page is written from: the run model and its store, the
  * validator that reads schemas, the view's record ids, and the run directory
- * as the commands on a page name it: as seen from the working directory of
- * the command that writes the page (`runs/<id>` for `pelagus run` in a
- * project directory), or absolute when it lies elsewhere.
+ * as the commands on a page name it: its absolute path, as the command line's
+ * own closing lines print it, so a command copied from a page works from any
+ * directory (until the run directory is moved; `pelagus view` then rebuilds
+ * the pages with the new path).
  */
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { ContentStore } from "../../content/store.js";
 import type { RunModel } from "../../journal/model.js";
 import type { BadFinalLine } from "../../journal/reader.js";
@@ -43,10 +44,9 @@ export function pageContext(read: Pick<RunRead, "model" | "store" | "validator" 
   return { model, store, validator, ids: recordIds(model), run, last: lastEntry(model), ...(finalLine ? { finalLine } : {}) };
 }
 
-/** A run directory as seen from the current working directory, or absolute when it lies outside it. */
+/** A run directory as the commands on a page name it: its absolute path. */
 export function runName(runDir: string): string {
-  const seen = relative(process.cwd(), resolve(runDir));
-  return seen === "" ? "." : seen.startsWith("..") || isAbsolute(seen) ? resolve(runDir) : seen;
+  return resolve(runDir);
 }
 
 /** A command a reader can run next: `pelagus <verb> <run> <arguments>`. */

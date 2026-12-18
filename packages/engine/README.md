@@ -116,6 +116,12 @@ npm run pelagus -- trace runs/<run-id> best-of-three/summarize          # where 
 npm run pelagus -- trace runs/<run-id> best-of-three/sim-a --forward    # what was built on it
 ```
 
+The commands a page suggests name the run by its full path, so they work from
+any directory. A page writes them as `pelagus ...`; from a checkout of this
+repository, run them as `npm run pelagus -- ...` from the repository root. If
+you move a run directory, its pages keep the old path until
+`npm run pelagus -- view <new path>` rebuilds them.
+
 `trace` walks the hand-offs and attempts a result came from, and labels each
 step with how the engine knows it: `recorded` (an entry says so), `derived`
 (the hand-off's stage kinds make it certain, as `rank` and `single` keep a

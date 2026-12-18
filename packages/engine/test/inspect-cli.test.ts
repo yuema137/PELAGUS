@@ -42,7 +42,15 @@ describe("show and trace on a run of the example", () => {
       `result: ${join(project, run, "records/0014-invocation-best-of-three/record.json")}`,
       `page: ${join(project, run, "run.md")}`,
     ]);
-    expect(readFileSync(join(project, run, "run.md"), "utf8")).toContain(`\`pelagus verify ${run}\``);
+    expect(readFileSync(join(project, run, "run.md"), "utf8")).toContain(`\`pelagus verify ${join(project, run)}\``);
+  });
+
+  it("the commands a page prints work when pasted in another directory", () => {
+    const elsewhere = tempDir("pelagus-elsewhere-");
+    const page = readFileSync(join(project, run, "run.md"), "utf8");
+    const pasted = [...page.matchAll(/`pelagus ([^`]+)`/g)].map((m) => m[1]!.split(" "));
+    expect(pasted.map((args) => args[0])).toEqual(["trace", "verify"]);
+    for (const args of pasted) expect(pelagus(elsewhere, ...args).code, args.join(" ")).toBe(0);
   });
 
   it("show prints the run's page and sim-b's page", () => {
