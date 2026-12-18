@@ -39,11 +39,11 @@ export function cell(text: string): string {
   return text.replaceAll("|", "\\|").replaceAll("\r\n", "<br>").replaceAll("\n", "<br>");
 }
 
-/** The closing line of next actions, `**Next.** a · b · c`, wrapped between actions only. */
+/** The closing line of next actions, `**Next.** a · b · c`, wrapped between actions only; the label stays with the first. */
 export function nextActions(actions: string[]): string | undefined {
   if (actions.length === 0) return undefined;
   const units = actions.map((action, i) => (i < actions.length - 1 ? `${action} ·` : action));
-  return wrap(["**Next.**", ...units]).join("\n");
+  return wrap([`**Next.** ${units[0]}`, ...units.slice(1)]).join("\n");
 }
 
 /** A code span. */
