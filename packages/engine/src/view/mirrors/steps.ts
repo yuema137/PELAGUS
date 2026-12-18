@@ -7,10 +7,10 @@
  */
 import type { FiringEntry, InterruptionDetails } from "@pelagus/spec";
 import { definitionOf, type HyperedgeDocument } from "../../identity/documents.js";
-import { type AttemptLines, attemptsBudget, type Line, type TeamAttempt } from "../../journal/model.js";
+import type { AttemptLines, Line, TeamAttempt } from "../../journal/model.js";
 import { isTeamDefinition, nameIn, storedJson } from "../../read-run.js";
 import type { PageContext } from "./context.js";
-import { counted, failureWords, interruptionWords, ordinalWord, outcomeWords, time, uncountedWhy } from "./vocabulary.js";
+import { counted, failureWords, interruptionWords, ordinalWord, outcomeWords, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
 
 /** Every attempt and firing below a team attempt, at every depth, in journal order. */
 export function below(ctx: PageContext, team: string): { attempts: AttemptLines[]; firings: Line<FiringEntry>[] } {
@@ -129,6 +129,5 @@ export function stepState(ctx: PageContext, team: TeamAttempt, step: { kind: "in
   if (failure.class !== "interrupted") return failureWords(failure, ended.state);
   const details = failure.details as InterruptionDetails;
   if (details.interruption !== "stopped") return interruptionWords(details);
-  const n = attemptsBudget(last, step.id, ctx.store);
-  return `stopped by the engine; attempt ${ended.attempt} (stopped; does not count against its ${counted(n, "attempt")}). The engine's note: "${failure.message}"`;
+  return stoppedWords(failure);
 }

@@ -134,7 +134,8 @@ export function firstCause(model: RunModel, root: AttemptLines): string {
   const first = finalFailures(model).find((a) => a.ended!.entry.failure?.class !== "no_output");
   if (!first) return ended?.failure ? `${head} The engine's note: "${ended.failure.message}".` : head;
   const failure = first.ended!.entry.failure!;
-  return `${head} The first cause: ${nameIn(model, first.started.entry)} ${failureWords(failure, first.ended!.entry.state as "failed" | "refused")} (${blameWords(failure.blame)}).`;
+  const what = first.ended!.entry.state === "refused" ? "was not run" : "failed";
+  return `${head} The first cause: node ${nameIn(model, first.started.entry)} ${what}; ${failureCause(failure)} (${failure.message}).`;
 }
 
 /**

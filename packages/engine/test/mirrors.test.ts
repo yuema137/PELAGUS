@@ -769,8 +769,23 @@ describe("pages of the cases beyond the example", () => {
         "",
         "**Next.** `pelagus resume <run>` continues it from its journal; finished work is not run again.",
       );
-    expect(pages(ctrlC().dir).run).toBe(
-      page('stopped by the engine; attempt 1 (stopped; does not count against its 1 attempt). The engine\'s note: "stopped by the engine: SIGINT"', [
+    const stopped = pages(ctrlC().dir);
+    expect(stopped.records.get("0007-invocation-best-of-three.sim-b")!.split("\n").slice(0, 12)).toEqual([
+      "# sim-b attempt 1 was stopped when the run was interrupted",
+      "",
+      "`best-of-three/sim-b`, node `simulate`, attempt 1 of 1. Draw toy events around a true value with a",
+      "given resolution and estimate that value.",
+      "",
+      "**Leading limit.** It was stopped while it ran. Anything it did outside the run directory may have",
+      "happened.",
+      "",
+      "**What happened.** stopped when the run was interrupted (Ctrl-C); this attempt does not count, and",
+      "a resume runs it again.",
+      "",
+      "**What it was given** (by the hand-off hand-out):",
+    ]);
+    expect(stopped.run).toBe(
+      page("stopped when the run was interrupted (Ctrl-C); this attempt does not count, and a resume runs it again", [
         "**Limits.** sim-b was stopped while it ran; anything it did outside the run directory may have",
         "happened.",
       ]),
@@ -790,8 +805,8 @@ describe("pages of the cases beyond the example", () => {
         "",
         "Join two results.",
         "",
-        "**Leading limit.** pair failed: nothing reached its output. The first cause: a failed: the program",
-        "stopped with an error (the step's own fault).",
+        "**Leading limit.** pair failed: nothing reached its output. The first cause: node a failed; the",
+        "program stopped with an error (the program exited with code 1: boom).",
         "",
         "**Steps.** 2 node invocations: 1 finished, 1 failed (a). 4 hand-offs: 2 handed on, 2 did not take",
         "place (join, back).",

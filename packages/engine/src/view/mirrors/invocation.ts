@@ -14,7 +14,7 @@ import { attachments, fieldsTable, type FactsContext } from "./facts.js";
 import { headName } from "./firing-sentences.js";
 import { acceptedNode, excludedWhy, interruptedOwn, leadingLimit, type Limit, notRecordedOfProgram, verdictLimits } from "./limits.js";
 import { heading, list, nextActions, page, paragraph } from "./page.js";
-import { absenceWords, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, span, time, uncountedWhy } from "./vocabulary.js";
+import { absenceWords, blameWords, counted, everyName, failureCause, failureWords, groupSentence, missingFieldWords, names, span, stoppedWords, time, uncountedWhy } from "./vocabulary.js";
 
 export function invocationPage(ctx: PageContext, attempt: AttemptLines): string {
   const all = ctx.model.invocations.get(attempt.path) ?? [attempt];
@@ -47,7 +47,7 @@ function title(ctx: PageContext, attempt: AttemptLines, last: boolean): string {
   const failure = ended.failure!;
   if (failure.class === "interrupted") {
     const stopped = (failure.details as InterruptionDetails).interruption === "stopped";
-    return `${name} attempt ${a} was ${stopped ? "stopped by the engine" : "found unfinished after a crash"}`;
+    return `${name} attempt ${a} was ${stopped ? "stopped when the run was interrupted" : "found unfinished after a crash"}`;
   }
   if (last) return `${name} ${ended.state === "refused" ? "was " : ""}${failureWords(failure, ended.state)}`;
   const n = attemptsBudget(attempt, name, ctx.store);
@@ -103,8 +103,8 @@ export function happened(ctx: PageContext, attempt: AttemptLines): string {
   const failure = ended.failure!;
   if (failure.class === "interrupted") {
     const details = failure.details as InterruptionDetails;
-    const note = details.interruption === "stopped" ? `The engine's note: "${failure.message}".` : undefined;
-    return [`${failureWords(failure, ended.state)}.`, groupSentence(details), note].filter((s) => s !== undefined).join(" ");
+    if (details.interruption === "stopped") return `${stoppedWords(failure)}.`;
+    return [`${failureWords(failure, ended.state)}.`, groupSentence(details)].filter((s) => s !== undefined).join(" ");
   }
   const head = `${failureWords(failure, ended.state)} (${blameWords(failure.blame)})`;
   const reason = missingFieldWords(failure);

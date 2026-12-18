@@ -288,6 +288,9 @@ describe("targets", () => {
     expect(refused("best-of-three/sim-d", {})).toBe(
       "no invocation or hand-off best-of-three/sim-d in this run; nearest: best-of-three/sim-a, best-of-three/sim-b, best-of-three/sim-c, best-of-three, best-of-three/hand-out, best-of-three/summarize, best-of-three/hand-back, best-of-three/keep-most-precise",
     );
+    expect(refused("best-of-three/sim-b#2", {})).toBe(
+      "no invocation or hand-off best-of-three/sim-b#2 in this run; nearest: best-of-three/sim-b, best-of-three/sim-a, best-of-three/sim-c, best-of-three/hand-back, best-of-three/hand-out, best-of-three/summarize, best-of-three, best-of-three/keep-most-precise; # marks an attempt of a team, as in team#2/member: to see an earlier attempt of a node, give its path and --attempt <n>",
+    );
     expect(refused("best-of-three/sim-b", { attempt: 4 })).toBe("best-of-three/sim-b has no attempt 4; its attempts are 1");
     expect(refused("best-of-three/keep-most-precise", { attempt: 1 })).toBe("best-of-three/keep-most-precise is a hand-off, which has no attempts; choose one of its firings with --line");
     expect(refused("best-of-three/sim-a", { line: 10 })).toBe("journal line 10 is an entry of best-of-three/keep-most-precise, not of best-of-three/sim-a");

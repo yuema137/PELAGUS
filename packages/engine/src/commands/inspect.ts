@@ -81,7 +81,7 @@ function answer(runDir: string, print: Printer, body: (read: RunRead) => void): 
   try {
     const read = readRunDirectory(runDir);
     if ("notStarted" in read) {
-      print.err(`information: ${read.notStarted}; there is nothing to show`);
+      print.err(`${read.notStarted}; there is nothing to show`);
       return 2;
     }
     body(read);

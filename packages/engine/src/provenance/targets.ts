@@ -38,7 +38,8 @@ export function resolveTarget(model: RunModel, target: string | undefined, optio
     return { kind: "firing", firing: firings.filter((f) => !model.excluded.has(f.digest)).at(-1) ?? firings.at(-1)! };
   }
   if (target.startsWith("sha256:")) return byDigest(model, target);
-  throw new TargetError(`no invocation or hand-off ${target} in this run; nearest: ${nearest(model, target).join(", ")}`);
+  const hint = target.includes("#") ? `; # marks an attempt of a team, as in team#2/member: to see an earlier attempt of a node, give its path and --attempt <n>` : "";
+  throw new TargetError(`no invocation or hand-off ${target} in this run; nearest: ${nearest(model, target).join(", ")}${hint}`);
 }
 
 function chosenAttempt(path: string, attempts: AttemptLines[], attempt: number | undefined): AttemptLines {

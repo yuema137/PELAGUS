@@ -48,7 +48,7 @@ describe("limits beyond the example", () => {
     const join = firingAt(model, 9);
     expect(shortfall(join.entry, definitionOf(model, join))).toBe('It needs all of its 2 sources; a failed: the program stopped with an error (the step\'s own fault): "the program exited with code 1: boom".');
     const root = model.invocations.get("pair")![0]!;
-    expect(firstCause(model, root)).toBe("pair failed: nothing reached its output. The first cause: a failed: the program stopped with an error (the step's own fault).");
+    expect(firstCause(model, root)).toBe("pair failed: nothing reached its output. The first cause: node a failed; the program stopped with an error (the program exited with code 1: boom).");
   });
 
   it("twelve sources that did not arrive: two named and the count of the others", () => {

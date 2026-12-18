@@ -5,7 +5,7 @@
  * written by hand from the design's texts; ids and times differ per run.
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { removeTempDirs, tempDir } from "./fixtures.js";
@@ -88,6 +88,9 @@ describe("show and trace on a run of the example", () => {
       return [ended.code, ended.stdout, ended.stderr.split("\n")[0]];
     };
     expect(refused("trace", run)).toEqual([2, "", "trace needs a target: an invocation path, a hand-off path, run, or a digest"]);
+    const empty = tempDir("pelagus-empty-");
+    writeFileSync(join(empty, "journal.jsonl"), "");
+    expect(refused("show", empty)).toEqual([2, "", "the run never started: its journal has no entry; there is nothing to show"]);
     expect(refused("show", "nowhere")).toEqual([2, "", "journal error: no journal: nowhere/journal.jsonl does not exist"]);
     expect(refused("show", run, "best-of-three/sim-b", "--forward")).toEqual([2, "", "show takes no --forward, --depth or --json"]);
     expect(refused("show", run, "best-of-three/sim-b", "--attempt", "1", "--line", "7")).toEqual([2, "", "target error: give --attempt or --line, not both"]);

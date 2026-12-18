@@ -68,6 +68,18 @@ export function interruptionWords(details: InterruptionDetails): string {
   }
 }
 
+/**
+ * An attempt the engine stopped because the run was stopped from outside, in
+ * full: why the run stopped (Ctrl-C, SIGTERM, a caller's abort, from the
+ * engine's own message), that the attempt does not count, and that a resume
+ * runs it again.
+ */
+export function stoppedWords(failure: Failure): string {
+  const reason = failure.message.startsWith("stopped by the engine: ") ? failure.message.slice("stopped by the engine: ".length) : failure.message;
+  const why = reason === "SIGINT" ? "Ctrl-C" : reason.startsWith("abort: ") ? `the caller aborted it: ${reason.slice("abort: ".length)}` : reason;
+  return `stopped when the run was interrupted (${why}); this attempt does not count, and a resume runs it again`;
+}
+
 /** What is known of an interrupted attempt's processes, as a sentence; nothing when the engine stopped them itself. */
 export function groupSentence(details: InterruptionDetails): string | undefined {
   switch (details.group) {
