@@ -106,7 +106,7 @@ an agent) decide each step, and PELAGUS runs it, records it and checks it.
 ```bash
 cd examples/best-of-three
 export PYTHONPATH="$(cd ../.. && pwd)/packages/sdk-python/src"
-export PELAGUS_ACTOR='{"kind": "person", "name": "Yue"}'   # who asks; optional
+export PELAGUS_ACTOR='{"kind": "person", "name": "Ada"}'   # who asks; optional
 RUN=$(pelagus open team.yaml --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["run"])')
 pelagus fire "$RUN" hand-out --input input.json --reason "one study at three resolutions"
 pelagus invoke "$RUN" sim-a

@@ -343,7 +343,7 @@ it in the same journal, and checks it as it checks a team run. With the
 example:
 
 ```text
-$ export PELAGUS_ACTOR='{"kind": "person", "name": "Yue"}'
+$ export PELAGUS_ACTOR='{"kind": "person", "name": "Ada"}'
 $ pelagus open examples/best-of-three/team.yaml
 opened /work/study/runs/2026-12-18T04-41-19-388Z-941c over best-of-three (its own schedule is not used)
 page: /work/study/runs/2026-12-18T04-41-19-388Z-941c/run.md
@@ -356,8 +356,8 @@ $ pelagus invoke $RUN sim-b
 FAIL  best-of-three/sim-b: output_invalid: output does not satisfy the output schema: /: must have required property 'uncertainty'
 $ pelagus status $RUN
 state: open
-best-of-three/sim-a  succeeded  journal line 5, asked for by person Yue
-best-of-three/sim-b  failed (output_invalid)  journal line 7, asked for by person Yue
+best-of-three/sim-a  succeeded  journal line 5, asked for by person Ada
+best-of-three/sim-b  failed (output_invalid)  journal line 7, asked for by person Ada
 waiting: a delivery to sim-c (journal line 3)
 $ pelagus invoke $RUN sim-c
 ok    best-of-three/sim-c
