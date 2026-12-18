@@ -180,7 +180,7 @@ export function interpret(read: JournalRead, store: ContentStore, driving: boole
     invocations: fold.invocations,
     teams: withoutExcluded(fold.teams, control.excluded),
     firings: fold.firings,
-    takers: takersOf(fold.attempts.values()),
+    takers: takersIndex(fold.attempts.values()),
     open: [...fold.attempts.values()].filter((a) => !a.ended),
     pending: [],
     citations: fold.citations,
@@ -378,7 +378,7 @@ function applyEnd(team: TeamAttempt, instance: string, end: Line<InvocationEnded
   team.latestEnded.set(instance, outcome);
 }
 
-function takersOf(attempts: Iterable<AttemptLines>): Map<string, AttemptLines[]> {
+function takersIndex(attempts: Iterable<AttemptLines>): Map<string, AttemptLines[]> {
   const takers = new Map<string, AttemptLines[]>();
   for (const a of attempts) {
     const firing = a.started.entry.firing;
@@ -397,11 +397,21 @@ function pendingDeliveries(model: RunModel): PendingDelivery[] {
   return deliveries.filter(({ firing, head }) => takenUpBy(model, firing, head).length === 0);
 }
 
-/** The counting invocation that took up a firing's delivery to `head` (its attempts in order); empty while none did. */
-export function takenUpBy(model: RunModel, firing: Line<FiringEntry>, head: string): AttemptLines[] {
+/**
+ * Every attempt that took up a firing's delivery to `head`, excluded ones
+ * included, in journal order: the attempts citing the firing in its team
+ * whose own id (without `@n`) is `head`. What pages and traces say of a
+ * delivery; `takenUpBy` is the counting part.
+ */
+export function takersOf(model: RunModel, firing: Line<FiringEntry>, head: string): AttemptLines[] {
   const team = model.teams.get(firing.entry.parent);
   if (!team) return [];
-  const taking = (model.takers.get(firing.entry.id) ?? []).filter((a) => a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === head && !model.excluded.has(a.started.digest));
+  return (model.takers.get(firing.entry.id) ?? []).filter((a) => a.started.entry.parent === team.started.digest && ownId(a.path, team.members) === head);
+}
+
+/** The counting invocation that took up a firing's delivery to `head` (its attempts in order); empty while none did. */
+export function takenUpBy(model: RunModel, firing: Line<FiringEntry>, head: string): AttemptLines[] {
+  const taking = takersOf(model, firing, head).filter((a) => !model.excluded.has(a.started.digest));
   const paths = [...new Set(taking.map((a) => a.path))];
   if (paths.length > 1) {
     const lines = paths.map((p) => taking.find((a) => a.path === p)!.started.line);

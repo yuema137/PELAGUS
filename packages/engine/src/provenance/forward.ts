@@ -4,7 +4,7 @@
  * not selected", or "nothing was built on it".
  */
 import type { FiringEntry } from "@pelagus/spec";
-import type { AttemptLines, Line, RunModel } from "../journal/model.js";
+import { type AttemptLines, type Line, type RunModel, takersOf } from "../journal/model.js";
 import { hyperedgeDefinition, nameIn } from "../read-run.js";
 import { excludedMark, excludedWhy } from "../view/mirrors/limits.js";
 import { absenceWords, everyName, ordinal, outcomeWords, sizeWords } from "../view/mirrors/vocabulary.js";
@@ -129,5 +129,5 @@ function takenUp(w: Walk, firing: Line<FiringEntry>, head: string): boolean {
 }
 
 function takers(w: Walk, firing: Line<FiringEntry>, head: string): AttemptLines[] {
-  return (w.model.takers.get(firing.entry.id) ?? []).filter((a) => nameIn(w.model, a.started.entry) === head);
+  return takersOf(w.model, firing, head);
 }

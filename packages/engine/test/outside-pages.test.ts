@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { traceJson, traceText } from "../src/provenance/format.js";
 import { traceBack } from "../src/provenance/backward.js";
+import { traceForward } from "../src/provenance/forward.js";
 import { resolveTarget, TargetError } from "../src/provenance/targets.js";
 import { readRunDirectory, type RunRead } from "../src/read-run.js";
 import { attemptPage, firingPage, pageContext, renderPages, runPage } from "../src/view/mirrors/index.js";
@@ -262,6 +263,29 @@ describe("trace of a run driven from outside", () => {
       "├─ its input                                                         recorded (line 4)",
       "│  /samples = 800, set by person Ada                    recorded (line 4); who: stated",
     ]);
+  });
+
+  it("says a second use took a delivery: hand-out@2's page and its forward trace name sim-a@2", () => {
+    const model = read(ROUNDS).model;
+    const target = resolveTarget(model, "best-of-three/hand-out@2", {});
+    if (target.kind !== "firing") throw new Error("hand-out@2 is not a firing");
+    const page = firingPage(ctx(ROUNDS), target.firing);
+    expect(page).toContain(lines("**Delivered.** sim-a received its input. sim-b and sim-c have not started on it."));
+    expect(page).toContain(
+      lines(
+        `**Next.** \`pelagus show ${R} best-of-three/sim-a@2\` ·`,
+        `\`pelagus trace ${R} best-of-three/sim-a@2\` ·`,
+        "[The record](record.json) (journal line 13)",
+      ),
+    );
+    expect(traceText(traceForward(model, target))).toBe(
+      lines(
+        "What was built on the hand-off hand-out@2 at journal line 13?",
+        "",
+        "best-of-three/hand-out@2  firing                        handed on    recorded (line 13)",
+        "└─ best-of-three/sim-a@2  input, then its output        finished     recorded (line 15)",
+      ),
+    );
   });
 
   it("takes @n targets whole, and says what @n means when one names nothing", () => {

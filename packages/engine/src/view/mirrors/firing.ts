@@ -8,7 +8,7 @@
  * and is now.
  */
 import type { CanonicalHyperedge, FiringEntry } from "@pelagus/spec";
-import type { Line } from "../../journal/model.js";
+import { type Line, takersOf } from "../../journal/model.js";
 import { chose, chosenItems } from "../../provenance/relations.js";
 import { hyperedgeDefinition, nameIn } from "../../read-run.js";
 import { command, type PageContext } from "./context.js";
@@ -164,7 +164,7 @@ function sentenceStart(text: string): string {
 
 /** The invocations a head of this firing took up (their paths), as the journal has them. */
 function headPaths(ctx: PageContext, firing: Line<FiringEntry>, head: string): { taken: string[] } {
-  const taken = (ctx.model.takers.get(firing.entry.id) ?? []).filter((a) => nameIn(ctx.model, a.started.entry) === head).map((a) => a.path);
+  const taken = takersOf(ctx.model, firing, head).map((a) => a.path);
   return { taken: [...new Set(taken)] };
 }
 
