@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "PELAGUS runtime: loads and checks a team, fires its hyperedges, invokes its nodes and records every step.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

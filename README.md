@@ -115,4 +115,4 @@ forms of nodes, hyperedges and teams are in the [spec README](packages/spec).
 
 ## License
 
-[MIT](LICENSE).
+[MITNC-1.0](LICENSE).
